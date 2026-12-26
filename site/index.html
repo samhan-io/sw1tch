@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>sw1tch : traduire Stormshield et FortiGate</title>
+<meta name="description" content="Convertir des règles, interfaces et tunnels IPsec entre Stormshield SNS et FortiGate, sur son propre PC. Ce qui ne se traduit pas est signalé.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231a2131'/%3E%3Cpath d='M3 5.5h9M9.5 3l2.5 2.5L9.5 8M13 10.5H4M6.5 8L4 10.500 6.5 13' fill='none' stroke='%2386a9ff' stroke-width='1.5'/%3E%3C/svg%3E">
+<style>
+/* Deux confs face à face, un rapport en dessous. Palette reprise de l'application. */
+:root{color-scheme:light dark;--bg:#fff;--alt:#f3f5f8;--band:#e2e8f2;--ink:#161b26;--mute:#4f596d;--line:#d2d8e2;--acc:#2450b5;--acc-ink:#fff;--ok:#1a6e40;--warn:#865200;--bad:#b02a23;--bad-bg:#fbeae8;--hl:#dde7fb;
+--nav:#1a2131;--nav2:#141a27;--nav-ink:#e2e7f2;--nav-mute:#a3aec4;--nav-line:#34405a;--nav-acc:#8caeff;--nav-hl:#2b3958;--nav-bad:#ff9d93;--nav-bad-bg:#4a2730;--nav-ok:#7fd6a4;
+--sans:"Segoe UI",system-ui,-apple-system,sans-serif;--mono:Consolas,"Cascadia Mono",ui-monospace,Menlo,monospace}
+@media(prefers-color-scheme:dark){:root{--bg:#141822;--alt:#1b202c;--band:#273045;--ink:#e5e9f1;--mute:#a7b1c4;--line:#343d50;--acc:#8caeff;--acc-ink:#0d1526;--ok:#66c48f;--warn:#dfae5c;--bad:#f0887f;--bad-bg:#33222a;--hl:#27365c;--nav:#0d1119;--nav2:#090c13}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans)}
+h1,h2,h3,p,ul,ol,pre,figure{margin:0}
+h1,h2,h3{line-height:1.15;text-wrap:balance;font-weight:600}
+h2{font-size:clamp(24px,3vw,32px);letter-spacing:-.01em}
+h3{font-size:17px}
+a{color:var(--acc)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.sombre a:focus-visible,.sombre button:focus-visible,.sombre [tabindex]:focus-visible{outline-color:var(--nav-acc)}
+.w{max-width:1160px;margin:0 auto;padding:0 24px}
+.saut{position:absolute;left:-999px;top:0;background:var(--bg);color:var(--ink);padding:10px 14px;z-index:9}.saut:focus{left:0}
+
+.sombre{background:var(--nav);color:var(--nav-ink)}
+.sombre a{color:var(--nav-acc)}
+header .w{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding-top:14px;padding-bottom:14px;border-bottom:1px solid var(--nav-line)}
+.marque{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px;margin-right:auto}
+.marque svg{width:22px;height:22px;fill:none;stroke:var(--nav-acc);stroke-width:1.5}
+.sombre nav{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:14px}
+.sombre nav a{color:var(--nav-ink);text-decoration:none;padding:4px 0}
+.sombre nav a:hover{text-decoration:underline}
+
+.hero{padding:36px 0 44px}
+h1{font-size:clamp(32px,4.6vw,54px);letter-spacing:-.022em;max-width:24ch}
+.intro{display:flex;flex-wrap:wrap;gap:20px 48px;align-items:flex-end;justify-content:space-between;margin-top:16px}
+.intro>p{font-size:18px;max-width:54ch;color:var(--nav-mute)}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+.btn{display:inline-block;padding:11px 18px;border:1px solid var(--nav-acc);text-decoration:none;font-weight:600;font-size:15px}
+.sombre .btn{color:var(--nav-ink)}
+.sombre .btn.pri{background:var(--nav-acc);color:#0d1526}
+.btn:hover{text-decoration:underline}
+.beta{margin-top:18px;font-size:14px;border-left:4px solid #dfae5c;padding:2px 0 2px 12px}
+
+.trad{margin-top:24px;border:1px solid var(--nav-line);background:var(--nav2)}
+.faces{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr)}
+.face h2{font-size:13px;font-weight:600;letter-spacing:0;padding:10px 16px;border-bottom:1px solid var(--nav-line);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.face h2 span{font-weight:400;color:var(--nav-mute)}
+pre{font:13.5px/1.75 var(--mono);padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+pre .l{display:block;padding:0 6px;border-left:3px solid transparent;transition:background-color .25s,opacity .25s,border-color .25s}
+pre .i{padding-left:22px}
+pre .d{color:var(--nav-mute)}
+.on{background:var(--nav-hl);border-left-color:var(--nav-acc)!important}
+.perdu.on,.fini .perdu{background:var(--nav-bad-bg);border-left-color:var(--nav-bad)!important}
+.perdu b{color:var(--nav-bad);font-weight:700}
+.fil{display:flex;align-items:center;justify-content:center;border-left:1px solid var(--nav-line);border-right:1px solid var(--nav-line)}
+.fil svg{width:40px;height:40px;fill:none;stroke:var(--nav-acc);stroke-width:1.5}
+.joue pre.sortie .l{opacity:0}
+.joue pre.sortie .l.vu{opacity:1}
+.joue .rapport{visibility:hidden}.joue .rapport.vu{visibility:visible}
+.rapport{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 24px;padding:14px 16px;border-top:1px solid var(--nav-line);font-size:14px;align-items:baseline}
+.rapport strong{color:var(--nav-bad);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.rapport strong svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5}
+.sous{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;margin-top:10px;font-size:13px;color:var(--nav-mute)}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--nav-line);padding:5px 12px;cursor:pointer}
+button:hover{border-color:var(--nav-acc)}
+
+section{padding:64px 0;border-bottom:1px solid var(--line)}
+.lead{color:var(--mute);max-width:62ch;margin-top:12px}
+.deux{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px;margin-top:32px}
+
+table{border-collapse:collapse;width:100%;margin-top:28px;border:1px solid var(--line)}
+th,td{text-align:left;vertical-align:top;padding:12px 16px;border-bottom:1px solid var(--line)}
+thead th{background:var(--alt);font-size:14px}
+tbody th{font-weight:400}
+tbody tr th{border-left:4px solid var(--bad)}
+tbody tr.coupe th{border-left-color:var(--warn)}
+code{font:.9em var(--mono);background:var(--band);padding:0 4px}
+.apres{margin-top:18px;max-width:75ch}
+
+.local{margin-top:4px;border:1px solid var(--line);align-self:start}
+.local>p{padding:8px 14px;border-bottom:1px solid var(--line);background:var(--alt);font-size:14px;font-weight:600}
+.chaine{display:grid;gap:0;padding:18px;justify-items:stretch;text-align:center}
+.chaine div{border:1px solid var(--line);padding:10px}
+.chaine span{padding:6px;color:var(--mute);font-size:13px}
+.dehors{padding:12px 14px;border-top:2px dashed var(--line);font-size:14px;color:var(--mute)}
+.points{list-style:none;padding:0;display:grid;gap:20px}
+.points li{border-top:2px solid var(--ink);padding-top:10px}
+.points p{color:var(--mute);margin-top:4px}
+
+.ctrl{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:28px;counter-reset:e;border:1px solid var(--line)}
+.ctrl li{padding:18px;counter-increment:e}
+.ctrl li+li{border-left:1px solid var(--line)}
+.ctrl h3::before{content:counter(e) ". ";color:var(--acc)}
+.ctrl p{margin-top:6px;color:var(--mute);font-size:15px}
+
+figure{margin-top:36px}
+figure a{display:block;border:1px solid var(--line)}
+img{display:block;max-width:100%;height:auto}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+
+.liste{list-style:none;padding:0;margin-top:12px}
+.liste li{padding:9px 0;border-bottom:1px solid var(--line)}
+.liste li:first-child{border-top:1px solid var(--line)}
+.cols{columns:2;column-gap:40px}
+.cols li,.liste.cols li:first-child{border-top:0;break-inside:avoid}
+.pas{list-style:none;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-top:16px;counter-reset:p}
+.pas li{border-top:10px solid var(--acc);padding-top:8px;font-size:14px;color:var(--mute);counter-increment:p}
+.pas b{display:block;color:var(--ink)}
+.pas b::before{content:counter(p) ". "}
+.groupe{margin-top:44px}
+.gi{color:var(--mute);max-width:75ch;margin-top:6px}
+.rm{list-style:none;padding:0;margin-top:14px;border-top:2px solid var(--ink)}
+.rm li{display:grid;grid-template-columns:minmax(0,4fr) 190px minmax(0,6fr);gap:6px 24px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
+.av{display:flex;align-items:center;gap:10px;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.av.mute{color:var(--mute)}
+.j{display:flex;gap:3px}
+.j i{width:20px;height:12px;border:1px solid var(--mute)}
+.j i.p{background:var(--acc);border-color:var(--acc)}
+.quoi{font-size:15px;color:var(--mute)}
+.quoi b{color:var(--ink)}
+.non{display:block;margin-top:4px;font-size:14px}
+.quoi code,.fournir code{overflow-wrap:anywhere}
+.fournir{margin-top:48px;border:2px solid var(--acc);padding:22px 24px}
+.fournir>p{margin-top:8px;max-width:75ch}
+.fournir .etapes{max-width:80ch}
+
+.etapes{padding-left:22px;margin-top:20px}
+.etapes li{margin-bottom:14px;padding-left:6px}
+.cmd{background:var(--nav);color:var(--nav-ink);margin-top:8px}
+.cmd+p{margin-top:14px}
+
+.limites{columns:2;column-gap:40px;padding-left:20px;margin-top:24px}
+.limites li{break-inside:avoid;margin-bottom:12px}
+
+footer{padding:36px 0 44px;font-size:14px}
+footer p{color:var(--nav-mute);max-width:70ch;margin-top:8px}
+footer .auteur{color:var(--nav-ink);font-size:18px;font-weight:600;margin-top:0}
+
+@media(max-width:860px){
+.faces{grid-template-columns:minmax(0,1fr)}
+.fil{border:0;border-top:1px solid var(--nav-line);border-bottom:1px solid var(--nav-line);height:52px}
+.fil svg{transform:rotate(90deg);width:30px;height:30px}
+.deux{grid-template-columns:minmax(0,1fr);gap:32px}
+.ctrl{grid-template-columns:minmax(0,1fr)}.ctrl li+li{border-left:0;border-top:1px solid var(--line)}
+.limites,.cols{columns:1}
+.pas{grid-template-columns:minmax(0,1fr);gap:12px}
+.pas li{border-top:0;border-left:8px solid var(--acc);padding:0 0 0 10px}
+.rm li{grid-template-columns:minmax(0,1fr)}
+.fournir{padding:18px 14px}
+}
+@media(max-width:620px){
+.w{padding:0 16px}
+.hero{padding:36px 0 32px}
+section{padding:44px 0}
+pre{font-size:12.5px;padding:12px 8px}
+.rapport{grid-template-columns:minmax(0,1fr)}
+table,tbody,tr,th,td{display:block}
+thead{position:absolute;left:-999px}
+tbody tr{border-bottom:1px solid var(--line)}
+tbody th,tbody td{border-bottom:0;padding:8px 12px}
+tbody td{border-left:4px solid var(--line)}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}pre .l{transition:none}#rejouer{display:none}}
+</style>
+</head>
+<body>
+<a class="saut" href="#contenu">Aller au contenu</a>
+
+<div class="sombre">
+<header>
+<div class="w">
+<span class="marque"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h11M10 2l3 3-3 3M14 11H3M6 8l-3 3 3 3"/></svg>sw1tch</span>
+<nav aria-label="Sections">
+<a href="#ecarts">Les écarts</a>
+<a href="#local">En local</a>
+<a href="#formats">Formats</a>
+<a href="#feuille-de-route">Feuille de route</a>
+<a href="#demarrer">Démarrer</a>
+<a href="#limites">Limites</a>
+<a href="https://github.com/samhan-io/sw1tch">GitHub</a>
+</nav>
+</div>
+</header>
+
+<div class="hero">
+<div class="w">
+<h1>Traduire un pare‑feu, et dire tout ce qui ne passe pas.</h1>
+<div class="intro">
+<p>sw1tch convertit règles, interfaces et tunnels IPsec entre Stormshield SNS et FortiGate, dans les deux sens. Tout se passe sur votre PC.</p>
+<div class="actions">
+<a class="btn pri" href="https://github.com/samhan-io/sw1tch">Voir sur GitHub</a>
+<a class="btn" href="#demarrer">Comment démarrer</a>
+</div>
+</div>
+<p class="beta"><strong>Version bêta.</strong> Jamais testée sur un équipement réel : tout relire avant d'importer.</p>
+
+<div class="trad" id="trad">
+<div class="faces">
+<div class="face">
+<h2>Lu : FortiGate <span>extrait de la conf d'exemple</span></h2>
+<pre><span class="l d" data-s="4">config firewall address</span><span class="l d i" data-s="4">edit "Pays-FR"</span><span class="l i perdu" data-s="4">    set type <b>geography</b></span><span class="l i perdu" data-s="4">    set country "FR"</span><span class="l d i">next</span><span class="l d">end</span><span class="l d">config firewall policy</span><span class="l d i">edit 5</span><span class="l i" data-s="1">    set name "Prestataire"</span><span class="l i" data-s="2">    set srcintf "wan1"</span><span class="l i" data-s="2">    set dstintf "dmz"</span><span class="l i" data-s="1">    set action accept</span><span class="l i perdu" data-s="4">    set srcaddr <b>"Pays-FR"</b></span><span class="l i" data-s="3">    set dstaddr "SRV-WEB"</span><span class="l i" data-s="3">    set service "SSH"</span><span class="l d i">next</span></pre>
+</div>
+<div class="fil" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1 8h13M10 4l4 4-4 4"/></svg></div>
+<div class="face">
+<h2>Écrit : Stormshield <span>une commande, un paramètre par ligne</span></h2>
+<pre class="sortie"><span class="l d" data-s="1">CONFIG FILTER RULE INSERT</span><span class="l d i" data-s="1">index=9 type=filter state=on</span><span class="l i" data-s="1">rulename="Prestataire"</span><span class="l i" data-s="1">action=pass loglevel=none</span><span class="l i" data-s="2">srcif=wan1</span><span class="l i" data-s="2">dstif=dmz</span><span class="l i perdu" data-s="4">srctarget=<b>any</b></span><span class="l i" data-s="3">dsttarget=SRV-WEB</span><span class="l i" data-s="3">dstport=FGT_SSH</span><span class="l i perdu" data-s="4">comment="<b>[A VERIFIER]</b> FGT politique 5"</span></pre>
+</div>
+</div>
+<div class="rapport">
+<strong><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v12H2zM5.5 5.5l5 5M10.500 5.5l-5 5"/></svg>À la main</strong>
+<span>Règle 5, « Prestataire »</span>
+<span>ACCÈS ÉLARGI : source en « any », faute de traduction. À restreindre.</span>
+</div>
+</div>
+<div class="sous">
+<span>Sortie réelle de sw1tch sur sa conf d'exemple, fictive. La règle reste active, et le rapport le dit.</span>
+<button type="button" id="rejouer" hidden>Rejouer la traduction</button>
+</div>
+</div>
+</div>
+</div>
+
+<main id="contenu">
+
+<section id="ecarts">
+<div class="w">
+<h2>Aucune règle désactivée en silence, aucun accès élargi sans le dire</h2>
+<p class="lead">Deux pare-feu ne disent pas tout de la même façon. Quand sw1tch ne peut pas traduire fidèlement, la règle reste active et le rapport explique ce qui change.</p>
+<table>
+<thead><tr><th scope="col">Ce qui bloque la traduction</th><th scope="col">Ce que fait sw1tch</th></tr></thead>
+<tbody>
+<tr><th scope="row">Une règle qui autorise, avec une adresse, un service ou une condition impossible à traduire</th><td>Règle active, <code>any</code> à la place. Signalée <strong>accès élargi</strong>.</td></tr>
+<tr class="coupe"><th scope="row">Une règle de blocage incomplète : <code>any</code> couperait tout le trafic</th><td>Règle active avec l'adresse provisoire <code>A_COMPLETER</code>. Signalée : blocage absent ou incomplet.</td></tr>
+<tr class="coupe"><th scope="row">Une redirection (VIP) ou un tunnel qui n'a pas pu être repris</th><td><code>A_COMPLETER</code> : rien ne passe par cette règle. Signalée : flux coupé.</td></tr>
+<tr class="coupe"><th scope="row">Un flux qui partirait en clair au lieu de passer par son tunnel</th><td>Le flux est coupé, et c'est signalé.</td></tr>
+</tbody>
+</table>
+<p class="apres">La conversion ne désactive aucune règle. Un tunnel IPsec risqué, lui, sort désactivé ou n'est pas créé, avec la raison. Les règles à reprendre sont réunies dans l'onglet « À régler avant la mise en production » et en tête du rapport CSV. Ne pas basculer tant qu'il en reste.</p>
+
+<h3 style="margin-top:40px">La contre-vérification des flux</h3>
+<ol class="ctrl">
+<li><h3>Relire</h3><p>La conf produite est relue, comme une conf source.</p></li>
+<li><h3>Comparer</h3><p>Des flux d'essai sont rejoués sur les règles d'avant et d'après, NAT compris.</p></li>
+<li><h3>Montrer</h3><p>Un accès élargi qu'elle trouve s'affiche en rouge dès la fin de la conversion.</p></li>
+</ol>
+<p class="apres">Elle travaille par échantillonnage, sur le filtrage et le NAT : elle repère des erreurs, elle ne prouve pas leur absence. Lire aussi le rapport.</p>
+
+<figure>
+<a href="rapport.jpg"><img src="rapport.jpg" width="1440" height="900" loading="lazy" alt="Écran Règles de sw1tch : pour chaque règle source, son résultat, son état (Reprise, À vérifier ou À la main) et le détail."></a>
+<figcaption>Le devenir de chaque règle source. Ici sur la conf d'exemple, fictive.</figcaption>
+</figure>
+</div>
+</section>
+
+<section id="local">
+<div class="w">
+<h2>Votre conf reste sur votre PC</h2>
+<div class="deux">
+<ul class="points">
+<li><h3>Rien n'est envoyé</h3><p>L'interface s'affiche dans le navigateur, mais elle ne parle qu'à sw1tch, sur l'adresse locale 127.0.0.1. Aucun appel réseau.</p></li>
+<li><h3>Aucune bibliothèque externe</h3><p>Un seul programme, écrit en Rust. Le code est lisible et sous licence GPLv3.</p></li>
+<li><h3>Les clés ne sont jamais recopiées</h3><p>La place de chaque clé prépartagée reste vide. Vous la saisissez avant d'importer.</p></li>
+</ul>
+<div class="local">
+<p>Votre PC</p>
+<div class="chaine">
+<div>Votre fichier de configuration</div>
+<span aria-hidden="true">&#8595;</span>
+<div>Navigateur</div>
+<span aria-hidden="true">&#8597; 127.0.0.1</span>
+<div><strong>sw1tch</strong></div>
+<span aria-hidden="true">&#8595;</span>
+<div>Fichiers à importer et rapport</div>
+</div>
+<div class="dehors">Vers Internet : rien.</div>
+</div>
+</div>
+<figure>
+<a href="conversion.jpg"><img src="conversion.jpg" width="1440" height="900" loading="lazy" alt="Écran Synthèse de sw1tch : nombre de règles reprises, à vérifier et à traiter à la main, liste de ce qu'il reste à faire avant d'importer et fichiers produits."></a>
+<figcaption>La synthèse : ce qui est repris, ce qu'il reste à faire, les fichiers produits.</figcaption>
+</figure>
+</div>
+</section>
+
+<section id="formats">
+<div class="w">
+<h2>Ce que sw1tch lit et écrit aujourd'hui</h2>
+<table>
+<thead><tr><th scope="col">Sens</th><th scope="col">En entrée</th><th scope="col">En sortie</th></tr></thead>
+<tbody>
+<tr style="--bad:var(--acc)"><th scope="row">Stormshield vers FortiGate</th><td>Objets et règles en CSV, commandes CLI <code>CONFIG …</code></td><td>Script FortiOS</td></tr>
+<tr style="--bad:var(--acc)"><th scope="row">FortiGate vers Stormshield</th><td>Sauvegarde <code>.conf</code> ou <code>show full-configuration</code></td><td>Commandes CLI, objets en CSV</td></tr>
+</tbody>
+</table>
+<h3 style="margin-top:36px">Converti</h3>
+<ul class="liste cols">
+<li>Objets réseau (machines, réseaux, plages, FQDN), groupes et services</li>
+<li>Règles de filtrage, NAT source et destination</li>
+<li>Routes statiques</li>
+<li>VLAN, agrégats (LACP, redondant), loopbacks, avec leurs adresses</li>
+<li>Tunnels IPsec site à site, avec leurs réglages</li>
+<li>Audit de la source : règles masquées ou redondantes, services exposés, objets inutilisés</li>
+</ul>
+</div>
+</section>
+
+<section id="feuille-de-route">
+<div class="w">
+<h2>Feuille de route</h2>
+<p class="lead">Ce qui marche, ce qui arrive, et ce qui bloque. Mise à jour : 26/12/2026. L'ordre peut changer selon les fichiers reçus. Aucune date n'est promise.</p>
+<p class="apres">Les étapes sont les mêmes pour tous les produits. Chaque case pleine est une étape terminée.</p>
+<ol class="pas">
+<li><b>Format étudié</b>On sait à quoi ressemble la conf et quels sont ses pièges.</li>
+<li><b>Lecture</b>sw1tch lit la conf.</li>
+<li><b>Conversion</b>sw1tch écrit la conf du nouvel équipement.</li>
+<li><b>Tests automatiques</b>Le résultat est relu et comparé à l'original, sur des confs fictives.</li>
+<li><b>Essai sur un vrai équipement</b>La conf produite a été importée et vérifiée.</li>
+</ol>
+<p class="apres"><strong>Aucune conversion n'a encore 5 sur 5.</strong> Tout reste à relire avant la production.</p>
+<div class="groupe">
+<h3>Disponible, en bêta</h3>
+<p class="gi">Stormshield ⇄ FortiGate, dans les deux sens.</p>
+<ul class="rm">
+<li><strong>Règles, objets, NAT et routes statiques</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement.</span></li>
+<li><strong>Interfaces, VLAN et agrégats</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement.</span></li>
+<li><strong>Tunnels IPsec site à site</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement.</span></li>
+</ul>
+</div>
+<div class="groupe">
+<h3>En cours</h3>
+<ul class="rm">
+<li><strong>Interfaces FortiGate avancées</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi">Accès d'administration, adresses secondaires, DHCP, zones, VRRP, Wi-Fi, SD-WAN…</span></li>
+<li><strong>BGP et OSPF</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi">Dans les deux sens, Stormshield ⇄ FortiGate.</span></li>
+<li><strong>HAProxy → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi">Première conversion hors pare-feu.</span></li>
+<li><strong>Masquage d'une conf</strong><span class="av mute">sans jauge</span><span class="quoi">Remplacer adresses, noms et secrets avant de partager un fichier.</span></li>
+<li><strong>Installation simple</strong><span class="av mute">sans jauge</span><span class="quoi">Fichiers prêts pour Windows, Linux et macOS, avec leur empreinte SHA-256.</span></li>
+</ul>
+</div>
+<div class="groupe">
+<h3>En attente d'un fichier de test</h3>
+<p class="gi">Le format est étudié, mais la documentation ne dit pas tout. Sans un vrai export, on coderait en partie au hasard. <strong>Un seul fichier de maquette débloque un produit.</strong></p>
+<ul class="rm">
+<li><strong>SonicWall</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> un export texte : <code>export current-config cli</code>, ou la sortie de <code>show current-config</code>. <span class="non">Ne convient pas : un fichier <code>.epf</code> (chiffré).</span></span></li>
+<li><strong>Sophos Firewall (XG, XGS)</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> l'export complet : <i>Backup &amp; firmware &gt; Import export</i>. C'est un <code>.tar</code> qui contient <code>Entities.xml</code>. <span class="non">Ne convient pas : une sauvegarde de <i>Backup &amp; restore</i> (chiffrée).</span></span></li>
+<li><strong>Sophos UTM 9 (SG)</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> le fichier <code>Entities.xml</code> produit par l'utilitaire de migration de Sophos. <span class="non">Ne convient pas : un fichier <code>.abf</code> ou <code>.ebf</code>.</span></span></li>
+<li><strong>Palo Alto</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> le fichier <code>running-config.xml</code>. Si le pare-feu est géré par Panorama, aussi l'export <i>device state</i>, sinon des règles manquent. <span class="non">Ne convient pas : des captures d'écran.</span></span></li>
+<li><strong>OPNsense</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. <span class="non">Ne convient pas : une sauvegarde chiffrée.</span></span></li>
+<li><strong>pfSense</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. <span class="non">Ne convient pas : une sauvegarde chiffrée.</span></span></li>
+</ul>
+</div>
+<div class="groupe">
+<h3>Prévu ensuite</h3>
+<ul class="rm">
+<li><strong>nginx → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
+<li><strong>Apache → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
+<li><strong>Annuaires et comptes : LDAP, RADIUS</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
+<li><strong>Accès distant : VPN SSL FortiGate → F5 APM</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
+<li><strong>Conf FortiGate à plusieurs VDOM, converties ensemble</strong><span class="av"><span class="j" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>0 sur 5</span></span><span class="quoi"></span></li>
+<li><strong>Modifier dans l'outil</strong><span class="av mute">sans jauge</span><span class="quoi">Renommer en lot, fusionner les doublons, corriger une règle.</span></li>
+<li><strong>Rapport PDF et comparaison</strong><span class="av mute">sans jauge</span><span class="quoi">Un rapport à joindre au dossier, et l'écart entre deux conversions.</span></li>
+</ul>
+</div>
+<div class="fournir" id="fournir">
+<h3>Fournir un fichier de test</h3>
+<p><strong>Une maquette, jamais la conf d'un vrai site : un ticket GitHub est public.</strong> Un petit export vaut mieux que rien : même trois règles aident.</p>
+<ol class="etapes">
+<li>Installer le pare-feu dans une machine virtuelle ou sur un équipement de labo, avec des mots de passe jetables.</li>
+<li>Y mettre, si possible : trois interfaces, dont une vers Internet, et un VLAN ; quelques adresses, un groupe, une plage et un nom DNS ; cinq à dix règles, dont un blocage et une règle désactivée ; une redirection de port, un NAT de sortie et une route statique ; un tunnel IPsec.</li>
+<li>N'utiliser que des adresses privées, ou <code>192.0.2.x</code>, <code>198.51.100.x</code> et <code>203.0.113.x</code>.</li>
+<li>Exporter la conf avec la méthode indiquée plus haut, et noter la version exacte du logiciel.</li>
+<li>Retirer mots de passe, clés, certificats, licence et numéro de série. Lire <a href="https://github.com/samhan-io/sw1tch/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</li>
+<li>Ouvrir un ticket « Fichier de test » et y joindre le fichier.</li>
+</ol>
+<p><a href="https://github.com/samhan-io/sw1tch/blob/main/FEUILLE-DE-ROUTE.md">La feuille de route à jour, sur GitHub</a></p>
+</div>
+</div>
+</section>
+
+<section id="demarrer">
+<div class="w">
+<h2>Démarrer</h2>
+<p class="lead">Aucune version à télécharger n'est publiée pour l'instant. Il faut compiler sw1tch avec <a href="https://rustup.rs">Rust</a>.</p>
+<ol class="etapes">
+<li>Récupérer le code sur <a href="https://github.com/samhan-io/sw1tch">github.com/samhan-io/sw1tch</a>, puis compiler. Le programme est dans <code>target/release/</code>.
+<pre class="cmd" tabindex="0">cargo build --release</pre></li>
+<li>Lancer <code>sw1tch</code> : l'interface s'ouvre dans le navigateur.</li>
+<li>Ouvrir ses fichiers, coller une conf, ou cliquer sur « Exemple ».</li>
+<li>Compléter le tableau des interfaces (nom cible des ports physiques, adresse et côté WAN), puis convertir à nouveau.</li>
+<li>Relire les règles « À vérifier » et « À la main », puis télécharger le résultat.</li>
+</ol>
+<p>En ligne de commande, le sens est reconnu tout seul :</p>
+<pre class="cmd" tabindex="0">sw1tch convertir objets.csv regles.csv --interfaces interfaces.txt --sortie resultat</pre>
+</div>
+</section>
+
+<section id="limites">
+<div class="w">
+<h2>À savoir avant d'importer</h2>
+<p class="lead"><strong>Bêta.</strong> Testée sur des confs fictives, jamais sur un équipement réel. Tout relire, et passer par un équipement de test avant la production.</p>
+<ul class="limites">
+<li>Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), utilisateurs, plannings, profils de sécurité, IPv6, routage dynamique, serveurs DHCP.</li>
+<li>À refaire à la main : accès d'administration des interfaces, ponts, interfaces de tunnel, Wi-Fi, PPPoE, VLAN dans un VLAN.</li>
+<li>Le port physique n'est jamais deviné : indiquez son nom sur la cible.</li>
+<li>Les commandes d'interfaces et les tunnels n'ont pas été essayés sur un équipement réel. Vérifier l'adresse des ports avant l'import pour ne pas perdre l'accès.</li>
+<li>Les sauvegardes Stormshield <code>.na</code> ne sont pas lisibles : exporter en CSV.</li>
+<li>Le format CSV des règles Stormshield a été reconstitué. Les colonnes inconnues sont signalées.</li>
+<li>Les noms d'algorithmes IPsec Stormshield sont à contrôler après l'import.</li>
+<li>Vers FortiGate, la version visée est la version recommandée par le constructeur, selon une liste datée du 26/12/2026. Une autre branche est signalée.</li>
+</ul>
+<p class="apres">La liste complète est dans le <a href="https://github.com/samhan-io/sw1tch">README</a>. Le plus utile pour aider : des extraits de vraies confs, anonymisés.</p>
+</div>
+</section>
+
+</main>
+
+<footer class="sombre">
+<div class="w">
+<p class="auteur">Un projet de Thomas SAUTIER @Samhan</p>
+<p>Licence GPLv3. Projet indépendant, sans lien avec les éditeurs cités. Les noms cités sont des marques de leurs propriétaires.</p>
+<p><a href="https://github.com/samhan-io/sw1tch">github.com/samhan-io/sw1tch</a></p>
+</div>
+</footer>
+
+<script>
+// La page est complète sans script : l'animation ne fait que rejouer la traduction, pas à pas.
+(function(){
+var t=document.getElementById('trad'),b=document.getElementById('rejouer'),m=matchMedia('(prefers-reduced-motion: reduce)'),h=[];
+if(m.matches)return;
+var l=t.querySelectorAll('[data-s]'),r=t.querySelector('.rapport');
+function fin(){h.forEach(clearTimeout);h=[];t.classList.remove('joue');t.classList.add('fini');l.forEach(function(e){e.classList.remove('on','vu')});r.classList.remove('vu');b.textContent='Rejouer la traduction'}
+function jouer(){
+fin();t.classList.remove('fini');t.classList.add('joue');b.textContent="Arrêter l'animation";
+[1,2,3,4].forEach(function(s){h.push(setTimeout(function(){l.forEach(function(e){var n=+e.dataset.s;e.classList.toggle('on',n===s);if(n<=s&&e.closest('.sortie'))e.classList.add('vu')});if(s===4)r.classList.add('vu')},300+(s-1)*1000))});
+h.push(setTimeout(fin,5000));
+}
+b.hidden=false;
+b.addEventListener('click',function(){t.classList.contains('joue')?fin():jouer()});
+m.addEventListener('change',fin);
+jouer();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+name: Release
+
+# Un tag vX.Y.Z prépare une release en brouillon. La publication reste manuelle.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Le tag doit correspondre à la version de Cargo.toml
+        run: |
+          version=$(sed -n '/^\[package\]/,/^\[[a-z]/ s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Le tag $GITHUB_REF_NAME ne correspond pas à la version $version de Cargo.toml."
+            exit 1
+          fi
+
+  compilation:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, cible: x86_64-pc-windows-msvc, nom: windows-x64 }
+          - { os: ubuntu-latest, cible: x86_64-unknown-linux-musl, nom: linux-x64 }
+          - { os: macos-latest, cible: aarch64-apple-darwin, nom: macos-arm64 }
+          # Compilé depuis un Mac arm64 : les tests tournent sur la cible arm64 seulement.
+          - { os: macos-latest, cible: x86_64-apple-darwin, nom: macos-x64, sans_tests: true }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      CIBLE: ${{ matrix.cible }}
+      NOM: ${{ matrix.nom }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add "$CIBLE"
+      - name: Tests
+        if: ${{ !matrix.sans_tests }}
+        run: cargo test --release --locked --target "$CIBLE"
+      - name: Compiler
+        env:
+          # Windows : pas besoin d'installer le runtime Visual C++ sur le poste.
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked --target "$CIBLE"
+      - name: Vérifier que le binaire Linux est statique
+        if: matrix.nom == 'linux-x64'
+        run: |
+          file "target/$CIBLE/release/sw1tch"
+          file "target/$CIBLE/release/sw1tch" | grep -Eq 'static(ally|-pie) linked'
+      - name: Préparer l'archive
+        run: |
+          dossier="sw1tch-$GITHUB_REF_NAME-$NOM"
+          mkdir -p "$dossier" dist
+          cp README.md LICENSE "$dossier/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/$CIBLE/release/sw1tch.exe" "$dossier/"
+            7z a -tzip "dist/$dossier.zip" "$dossier"
+          else
+            cp "target/$CIBLE/release/sw1tch" "$dossier/"
+            tar -czf "dist/$dossier.tar.gz" "$dossier"
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ matrix.nom }}
+          path: dist/*
+          if-no-files-found: error
+
+  brouillon:
+    needs: compilation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Sommes SHA-256
+        run: |
+          cd dist
+          sha256sum sw1tch-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Créer la release en brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "sw1tch $GITHUB_REF_NAME" --generate-notes
