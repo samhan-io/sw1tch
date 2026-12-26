@@ -1,0 +1,168 @@
+use bascule::outils::{chiffres, cidr};
+use bascule::{convertir, detecter, serveur, LigneIface, Options};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+const AIDE: &str = "Bascule : convertisseur Stormshield <-> FortiGate, en local.
+
+  bascule                              ouvre l'interface dans le navigateur
+      --port N                         port local à utiliser (libre par défaut)
+      --sans-navigateur                affiche seulement l'adresse
+
+  bascule convertir FICHIER...         convertit sans interface ; le sens est reconnu tout seul
+      --sortie DOSSIER                 où écrire le résultat (dossier courant par défaut)
+      --interfaces FICHIER             une interface par ligne : source;cible;adresse/préfixe;wan
+      --vdom NOM                       VDOM à convertir (le premier par défaut)
+      --politique N                    politique Stormshield à remplir, 1 à 10 (9 par défaut)
+      --garder                         garde les objets inutilisés
+      --ecraser                        remplace les fichiers déjà présents
+
+  Code de retour : 0 terminé, 1 erreur, 2 accès peut-être élargi (à lire avant tout import).";
+
+fn main() -> ExitCode {
+    // Une pile large : les groupes imbriqués sont parcourus récursivement.
+    let t = std::thread::Builder::new().stack_size(serveur::PILE).spawn(|| lancer(&std::env::args().skip(1).collect::<Vec<_>>()));
+    match t.map(|t| t.join()) {
+        Ok(Ok(Ok(c))) => ExitCode::from(c),
+        Ok(Ok(Err(m))) => {
+            eprintln!("Erreur : {m}");
+            ExitCode::from(1)
+        }
+        _ => ExitCode::from(1),
+    }
+}
+fn lancer(args: &[String]) -> Result<u8, String> {
+    match args.first().map(String::as_str) {
+        Some("convertir") => ligne_de_commande(&args[1..]),
+        Some("--aide" | "-h" | "--help" | "/?") => {
+            println!("{AIDE}");
+            Ok(0)
+        }
+        Some("--version" | "-V") => {
+            println!("bascule {}", env!("CARGO_PKG_VERSION"));
+            Ok(0)
+        }
+        _ => interface(args),
+    }
+}
+
+fn interface(args: &[String]) -> Result<u8, String> {
+    let (mut port, mut ouvrir, mut it) = (0, true, args.iter());
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--port" => port = it.next().and_then(|p| p.parse().ok()).ok_or("--port attend un nombre")?,
+            "--sans-navigateur" => ouvrir = false,
+            _ => return Err(format!("option inconnue « {a} ». Voir bascule --aide")),
+        }
+    }
+    let l = serveur::ecouter(port).map_err(|e| format!("port local indisponible : {e}"))?;
+    let url = format!("http://{}/", l.local_addr().map_err(|e| e.to_string())?);
+    println!("Bascule est ouvert sur {url}\nAccessible depuis ce PC seulement. Fermer cette fenêtre pour quitter.");
+    if ouvrir && navigateur(&url).is_err() {
+        println!("Le navigateur ne s'est pas ouvert : copier l'adresse ci-dessus.");
+    }
+    serveur::servir(l).map_err(|e| e.to_string())?;
+    Ok(0)
+}
+fn navigateur(url: &str) -> std::io::Result<()> {
+    let mut c = if cfg!(windows) {
+        let mut c = Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
+    };
+    c.arg(url).spawn().map(|_| ())
+}
+
+/// UTF-8, sinon Windows-1252.
+fn decoder(b: &[u8]) -> String {
+    let b = b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(b);
+    const HAUT: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š',
+        '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+    ];
+    match std::str::from_utf8(b) {
+        Ok(s) => s.into(),
+        Err(_) => b.iter().map(|&x| if (0x80..0xa0).contains(&x) { HAUT[x as usize - 0x80] } else { x as char }).collect(),
+    }
+}
+fn lire(f: &Path) -> Result<String, String> {
+    std::fs::read(f).map(|b| decoder(&b)).map_err(|e| format!("{} : {e}", f.display()))
+}
+fn interfaces(f: &Path) -> Result<Vec<LigneIface>, String> {
+    let mut o = vec![];
+    for (n, l) in lire(f)?.lines().enumerate().filter(|(_, l)| !l.trim().is_empty() && !l.starts_with('#')) {
+        let c: Vec<&str> = l.split(';').map(str::trim).collect();
+        let v = |i: usize| c.get(i).copied().unwrap_or("").to_string();
+        let ici = |m: &str| format!("{}, ligne {} : {m}", f.display(), n + 1);
+        if v(0).is_empty() || c.len() > 4 {
+            return Err(ici("format attendu source;cible;adresse/préfixe;wan"));
+        }
+        if !v(2).is_empty() && (!v(2).contains('/') || cidr(&v(2)).is_none()) {
+            return Err(ici(&format!("adresse invalide « {} »", v(2))));
+        }
+        let wan = match v(3).to_lowercase().as_str() {
+            "" | "non" | "0" | "lan" => false,
+            "wan" | "oui" | "1" => true,
+            x => return Err(ici(&format!("dernière colonne : wan ou rien, pas « {x} »"))),
+        };
+        o.push(LigneIface { src: v(0), dst: v(1), ip: v(2), wan });
+    }
+    Ok(o)
+}
+
+fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
+    let (mut opt, mut sortie, mut ecraser, mut fichiers, mut it) = (Options::default(), PathBuf::from("."), false, vec![], args.iter());
+    while let Some(a) = it.next() {
+        let mut v = || it.next().cloned().ok_or(format!("{a} attend une valeur"));
+        match a.as_str() {
+            "--sortie" => sortie = v()?.into(),
+            "--interfaces" => opt.ifaces = interfaces(Path::new(&v()?))?,
+            "--vdom" => opt.vdom = v()?,
+            "--politique" => opt.slot = Some(v()?).filter(|x| chiffres(x)).and_then(|x| x.parse().ok()).filter(|n| (1..=10).contains(n)).ok_or("--politique attend un nombre de 1 à 10")?,
+            "--garder" => opt.garder = true,
+            "--ecraser" => ecraser = true,
+            x if x.starts_with("--") => return Err(format!("option inconnue « {x} ». Voir bascule --aide")),
+            x => fichiers.push(PathBuf::from(x)),
+        }
+    }
+    if fichiers.is_empty() {
+        return Err("aucun fichier à convertir. Voir bascule --aide".into());
+    }
+    let texte = fichiers.iter().map(|f| lire(f)).collect::<Result<Vec<_>, _>>()?.join("\n");
+    let vd = bascule::lit_fgt::vdoms(&texte);
+    if !opt.vdom.is_empty() && !vd.contains(&opt.vdom) {
+        return Err(format!("VDOM « {} » absent. Présents : {}.", opt.vdom, if vd.is_empty() { "aucun".into() } else { vd.join(", ") }));
+    }
+    let fgt = detecter(&texte).ok_or("ni conf FortiGate ni conf Stormshield reconnue")?;
+    let r = convertir(&texte, fgt, &opt);
+    if r.vide() {
+        return Err(r.ir.issues.first().map_or("aucun objet ni règle reconnu".into(), |i| i.msg.clone()));
+    }
+    let rapport = r.rapport();
+    let mut ecrits: Vec<(PathBuf, &str)> = r.fichiers.iter().filter(|f| !f.texte.trim().is_empty()).map(|f| (sortie.join(f.nom), f.texte.as_str())).collect();
+    ecrits.push((sortie.join("rapport-migration.csv"), &rapport));
+    if let Some((f, _)) = ecrits.iter().find(|(f, _)| !ecraser && f.exists()) {
+        return Err(format!("{} existe déjà. Choisir un autre dossier avec --sortie, ou ajouter --ecraser", f.display()));
+    }
+    std::fs::create_dir_all(&sortie).map_err(|e| format!("{} : {e}", sortie.display()))?;
+    for (f, t) in &ecrits {
+        std::fs::write(f, t).map_err(|e| format!("{} : {e}", f.display()))?;
+        println!("Écrit : {}", f.display());
+    }
+    let s = &r.stats;
+    println!("{} règles reprises, {} à vérifier, {} à traiter à la main.", s.ok, s.check, s.manual);
+    if r.ecarts() > 0 {
+        println!("{} écart(s) à vérifier. L'interface en donne le détail.", r.ecarts());
+    }
+    if r.elargis() > 0 {
+        eprintln!("ATTENTION : accès peut-être élargi sur {} règle(s). Ne pas importer sans vérifier :", r.elargis());
+        for d in r.verif.iter().flat_map(|v| &v.diffs).filter(|d| d.elargi) {
+            eprintln!("  règle {} : {}", d.id, d.ex);
+        }
+        return Ok(2);
+    }
+    println!("À relire, puis à essayer sur un équipement de test.");
+    Ok(0)
+}

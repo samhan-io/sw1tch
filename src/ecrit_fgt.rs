@@ -1,0 +1,415 @@
+//! Écriture d'une conf FortiGate : VIP, NAT source et interfaces déduites.
+
+use crate::modele::*;
+use crate::outils::*;
+
+struct Vip {
+    nom: String,
+    ext: Iv,
+    map: Iv,
+    /// Port public et port interne.
+    ports: Option<(Atom, Atom)>,
+    sif: Vec<String>,
+    nat: usize,
+}
+struct Pol<'a> {
+    r: &'a Regle,
+    src: Vec<String>,
+    dst: Vec<String>,
+    svc: Vec<String>,
+    sif: Vec<String>,
+    dif: Vec<String>,
+    vip: Option<usize>,
+    flags: Vec<Marque>,
+    nat: Option<String>,
+    pool: Option<String>,
+}
+
+fn q(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+fn cites(l: &[String]) -> String {
+    l.iter().map(|s| q(s)).collect::<Vec<_>>().join(" ")
+}
+fn commentaire(k: &str, c: &str) -> Option<String> {
+    let c = clean(c);
+    (!c.is_empty()).then(|| format!("{k} {}", q(&tronque(&c, 250))))
+}
+fn plage(v: Iv) -> String {
+    if v.0 == v.1 { n2ip(v.0) } else { format!("{}-{}", n2ip(v.0), n2ip(v.1)) }
+}
+fn bloc(out: &mut Vec<String>, titre: &str, items: Vec<(String, Vec<String>)>) {
+    if items.is_empty() {
+        return;
+    }
+    out.push(format!("config {titre}"));
+    for (n, l) in items {
+        out.push(format!("    edit {n}"));
+        out.extend(l.iter().map(|x| format!("        set {x}")));
+        out.push("    next".into());
+    }
+    out.extend(["end".into(), String::new()]);
+}
+fn def_svc(atoms: &[Atom]) -> Option<Vec<String>> {
+    if atoms.iter().all(|a| [6, 17, 132].contains(&a.p)) {
+        return Some([(6, "tcp"), (17, "udp"), (132, "sctp")].iter().filter_map(|(p, k)| {
+            let l: Vec<String> = atoms.iter().filter(|a| a.p == *p).map(Atom::ports).collect();
+            (!l.is_empty()).then(|| format!("{k}-portrange {}", l.join(" ")))
+        }).collect());
+    }
+    match atoms {
+        [a] if a.p == 1 => {
+            let mut l = vec!["protocol ICMP".to_string()];
+            if a.a == a.b {
+                l.push(format!("icmptype {}", a.a));
+            }
+            Some(l)
+        }
+        [a] => Some(vec!["protocol IP".into(), format!("protocol-number {}", a.p)]),
+        _ => None,
+    }
+}
+
+/// Redirections (DNAT) vers VIP.
+fn redirections(ir: &Ir, r: &Resolveur, points: &mut Vec<Point>) -> Vec<Vip> {
+    let mut noms = Nommeur::new(79, false);
+    let mut vips = vec![];
+    for (i, n) in ir.nats.iter().enumerate().filter(|(_, n)| n.on) {
+        let Some(vers) = &n.to_dst else { continue };
+        let lieu = format!("Règle {}", n.id);
+        let (e, t, at) = (r.cote(&n.dst, n.dst_neg), r.un(vers), r.svcs(&n.svc));
+        // Port « any » : port inchangé.
+        let pt = n.to_dst_port.as_ref().and_then(|p| r.svcs(std::slice::from_ref(p))).map(|v| v.to_vec());
+        let vise = |a: &Atom| pt.as_ref().and_then(|l| l.iter().find(|z| z.p == a.p).or(l.first()).copied());
+        let refus = if manuel(&n.flags) {
+            Some(n.flags.iter().filter(|f| f.sev == "manual").map(|f| f.msg.clone()).collect::<Vec<_>>().join(" "))
+        } else if !e.op.is_empty() || e.all || n.dst.iter().any(|x| x == "internet") || n.dst_neg || e.iv.len() != 1 {
+            Some("la destination d'origine doit être une adresse unique.".into())
+        } else if !t.op.is_empty() || t.iv.len() != 1 || t.iv[0].1 - t.iv[0].0 != e.iv[0].1 - e.iv[0].0 {
+            Some("adresses publique et interne de tailles différentes.".into())
+        } else if at.as_ref().is_some_and(|l| l.iter().any(|a| !a.avec_ports())) {
+            Some("seuls TCP et UDP peuvent être redirigés par port.".into())
+        } else if pt.is_some() && at.as_ref().is_none_or(|l| l.iter().any(|a| vise(a).is_none_or(|x| x.b - x.a != a.b - a.a))) {
+            Some("les ports publics et internes ne se correspondent pas un pour un.".into())
+        } else {
+            None
+        };
+        if let Some(m) = refus {
+            points.push(point("manual", lieu, format!("Redirection non convertie : {m}")));
+            continue;
+        }
+        if !r.cote(&n.src, n.src_neg).all {
+            points.push(point("verify", lieu, "La redirection était limitée à certaines sources ; sur FortiGate cette limite est portée par la politique associée."));
+        }
+        let base = if n.name.is_empty() { vers } else { &n.name };
+        let mut ajoute = |k: usize, a: Option<Atom>| {
+            let suffixe = a.map_or(String::new(), |a| format!("_{}_{}", pname(a.p).unwrap_or(""), a.a));
+            let ports = a.map(|a| (a, vise(&a).map_or(a, |x| Atom::new(a.p, x.a, x.a + a.b - a.a))));
+            vips.push(Vip { nom: noms.get(&format!("{}:{k}", n.id), &format!("VIP_{base}{suffixe}")), ext: e.iv[0], map: t.iv[0], ports, sif: n.sif.clone(), nat: i });
+        };
+        match &at {
+            None => ajoute(0, None),
+            Some(l) => l.iter().enumerate().for_each(|(k, a)| ajoute(k, Some(*a))),
+        }
+    }
+    vips
+}
+
+pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
+    let r = Resolveur::new(ir);
+    let rt = Routage::new(ir);
+    let mut points = vec![];
+    let vips = redirections(ir, &r, &mut points);
+    let wans = ir.wans();
+    let mut ports_vip: Carte<Atom> = Carte::new();
+
+    // Règles vers politiques
+    let mut pol: Vec<Pol> = vec![];
+    for x in &ir.rules {
+        let at = r.svcs(&x.svc);
+        let touche = |v: &Vip| {
+            let e = Cote::de(v.ext);
+            x.dst.iter().any(|n| n != "any" && n != "internet" && covers(&r.un(n), &e))
+                && s_over(sl(&at), v.ports.as_ref().map(|p| std::slice::from_ref(&p.0)))
+                && if_over(&x.sif, &v.sif)
+        };
+        let hits: Vec<usize> = if x.dst_neg { vec![] } else { (0..vips.len()).filter(|&i| touche(&vips[i])).collect() };
+        let base = || Pol { r: x, src: x.src.clone(), dst: x.dst.clone(), svc: x.svc.clone(), sif: x.sif.clone(), dif: x.dif.clone(), vip: None, flags: vec![], nat: None, pool: None };
+        for &i in &hits {
+            let v = &vips[i];
+            let mut p = Pol { vip: Some(i), dif: vec![], ..base() };
+            if let Some((ep, mp)) = v.ports {
+                let cle = format!("\u{1}{}", mp.nom());
+                if !ports_vip.has(&cle) {
+                    ports_vip.set(&cle, mp);
+                }
+                p.svc = vec![cle];
+                if !s_cov(sl(&at), Some(&[ep])) {
+                    marque(&mut p.flags, "manual", "Le service ne couvre qu'une partie de la redirection.");
+                }
+            }
+            let n = &ir.nats[v.nat];
+            let (ns, rs) = (r.cote(&n.src, n.src_neg), r.cote(&x.src, x.src_neg));
+            if !covers(&ns, &rs) {
+                if !n.src_neg && !x.src_neg && covers(&rs, &ns) {
+                    p.src = n.src.clone();
+                    marque(&mut p.flags, "verify", "La redirection était limitée à certaines sources : la politique est restreinte à ces sources.");
+                } else {
+                    marque(&mut p.flags, "manual", "Les sources de la règle et de la redirection ne se recouvrent qu'en partie.");
+                }
+            }
+            p.dif.extend(rt.iface(v.map.0, v.map.1));
+            pol.push(p);
+        }
+        // Les adresses publiées ont leur politique VIP ; le reste garde une politique ordinaire.
+        let reste: Vec<String> = x.dst.iter().filter(|n| !hits.iter().any(|&i| ir.addr.get(n).and_then(Addr::ip) == Some(vips[i].ext))).cloned().collect();
+        if hits.is_empty() || !reste.is_empty() {
+            pol.push(Pol { dst: if hits.is_empty() { x.dst.clone() } else { reste }, ..base() });
+        }
+    }
+
+    // Interfaces, objets spéciaux et NAT source
+    let nats: Vec<_> = ir.nats.iter().filter(|n| n.on).map(|n| (n, r.cote(&n.src, n.src_neg), r.cote(&n.dst, n.dst_neg), r.svcs(&n.svc))).collect();
+    let mut noms_pool = Nommeur::new(35, false);
+    let mut pools: Carte<(String, Iv)> = Carte::new();
+    for p in pol.iter_mut() {
+        let x = p.r;
+        if p.sif.is_empty() {
+            p.sif = rt.deduire(ir, &r, &p.src, x.src_neg);
+        }
+        if p.dif.is_empty() && p.vip.is_none() {
+            p.dif = rt.deduire(ir, &r, &p.dst, x.dst_neg);
+        }
+        for (l, i, neg, nom) in [(&mut p.src, &p.sif, x.src_neg, "source"), (&mut p.dst, &p.dif, x.dst_neg, "destination")] {
+            if !l.iter().any(|n| n == "internet") {
+                continue;
+            }
+            if l.len() > 1 || neg || wans.is_empty() || i.is_empty() || !i.iter().all(|n| wans.contains(n)) {
+                marque(&mut p.flags, "manual", format!("« internet » en {nom} : indiquer l'interface WAN dans le tableau des interfaces."));
+            } else {
+                *l = vec!["any".into()];
+                marque(&mut p.flags, "info", format!("« internet » en {nom} traduit par « all » limité à l'interface WAN."));
+            }
+        }
+        if p.vip.is_none() && !p.dst.is_empty() && p.dst.iter().all(|n| n == "Firewall_all" || ir.addr.get(n).is_some_and(|o| o.fw)) {
+            marque(&mut p.flags, "manual", "Trafic vers le pare-feu lui-même : à régler avec allowaccess ou une local-in-policy, pas une politique.");
+        }
+        if !x.pass {
+            continue;
+        }
+        let svc = r.svcs(&x.svc);
+        if p.vip.is_none() && (x.dst_neg || p.dst.iter().any(|n| n == "any")) && vips.iter().any(|v| if_over(&v.sif, &p.sif) && s_over(sl(&svc), v.ports.as_ref().map(|z| std::slice::from_ref(&z.0)))) {
+            marque(&mut p.flags, "verify", "Cette règle large autorisait aussi l'accès aux serveurs publiés ; sur FortiGate, « all » ne couvre pas les VIP : ajouter une politique dédiée si c'est voulu.");
+        }
+        if let Some(i) = p.vip {
+            p.nat = ir.nats[vips[i].nat].to_src.clone();
+        } else {
+            let (ps, pd) = (r.cote(&p.src, x.src_neg), r.cote(&p.dst, x.dst_neg));
+            let mut partiel = false;
+            for (n, ns, nd, nv) in &nats {
+                if n.to_dst.is_some() || !if_over(&n.sif, &p.sif) || !if_over(&n.dif, &p.dif) || !s_over(sl(nv), sl(&svc)) || !overlaps(ns, &ps) || !overlaps(nd, &pd) {
+                    continue;
+                }
+                let vers_wan = n.dst.first().is_some_and(|d| d == "internet") && !p.dif.is_empty() && p.dif.iter().all(|i| wans.contains(i));
+                let complet = covers(ns, &ps) && (covers(nd, &pd) || vers_wan) && s_cov(sl(nv), sl(&svc)) && if_cov(&n.sif, &p.sif) && if_cov(&n.dif, &p.dif);
+                if n.keep {
+                    if complet {
+                        break;
+                    }
+                    partiel = true;
+                    continue;
+                }
+                p.nat = n.to_src.clone();
+                partiel |= !complet;
+                break;
+            }
+            if partiel {
+                marque(&mut p.flags, "verify", if p.nat.is_some() { "Le NAT ne concernait qu'une partie de ce flux ; ici il s'applique à toute la politique." } else { "Une exception de NAT recouvre partiellement cette politique." });
+            }
+            if let Some(i) = p.nat.as_ref().and_then(|n| n.strip_prefix("@if:")) {
+                if !p.dif.is_empty() && !p.dif.iter().any(|d| d == i) {
+                    marque(&mut p.flags, "verify", "L'interface de NAT diffère de l'interface de sortie.");
+                }
+            }
+        }
+        if let Some(n) = p.nat.clone().filter(|n| !n.starts_with('@')) {
+            let o = r.un(&n);
+            if o.iv.len() == 1 && o.op.is_empty() {
+                if !pools.has(&n) {
+                    pools.set(&n, (noms_pool.get(&n, &format!("POOL_{n}")), o.iv[0]));
+                }
+                p.pool = pools.get(&n).map(|x| x.0.clone());
+            } else {
+                marque(&mut p.flags, "manual", format!("Adresse de NAT « {n} » non résolue."));
+            }
+        }
+    }
+
+    // Écriture
+    let (ua, us) = utilises(ir, garder);
+    let (mut na, mut ns, mut nr) = (Nommeur::new(79, false), Nommeur::new(79, false), Nommeur::new(35, false));
+    let (mut place, mut place_s) = (false, false);
+    fn a_nom(na: &mut Nommeur, n: &str) -> String {
+        if n == "any" { "all".into() } else { na.get(n, n) }
+    }
+    let s_nom = |ns: &mut Nommeur, n: &str| if n == "any" { "ALL".to_string() } else { ns.get(n, n.strip_prefix('\u{1}').unwrap_or(n)) };
+    let svc_ok = |n: &str| ir.svc.get(n).is_some_and(|s| !s.vide());
+    let svc_defini = |n: &str| ir.svc.get(n).is_some_and(|s| s.atoms.as_ref().is_some_and(|a| !a.is_empty()));
+
+    let mut adresses: Vec<(String, Vec<String>)> = vec![];
+    for o in ua.iter().filter_map(|n| ir.addr.get(n)) {
+        let n = &o.name;
+        let mut l = match &o.genre {
+            Genre::Bad(_) => continue,
+            Genre::Fqdn(f) => vec!["type fqdn".into(), format!("fqdn {}", q(f))],
+            Genre::Ip(a, b) => match span_len(*a, *b) {
+                Some(l) => vec![format!("subnet {} {}", n2ip(*a), n2ip(len2mask(l)))],
+                None => vec!["type iprange".into(), format!("start-ip {}", n2ip(*a)), format!("end-ip {}", n2ip(*b))],
+            },
+        };
+        l.extend(commentaire("comment", &o.comment));
+        adresses.push((q(&a_nom(&mut na, n)), l));
+    }
+    let groupes: Vec<(String, Vec<String>)> = topo(&ir.agrp, &ua).into_iter().map(|n| {
+        let tous = uniq(ir.agrp.get(&n).unwrap().members.clone());
+        let m: Vec<String> = tous.iter().filter(|x| ir.ok_a(x)).cloned().collect();
+        if m.len() < tous.len() || m.is_empty() {
+            points.push(point("verify", format!("Groupe {n}"), "Des membres non convertibles ont été retirés."));
+        }
+        place |= m.is_empty();
+        (n, m)
+    }).collect();
+
+    let mut trace = vec![];
+    let mut politiques = vec![];
+    for (k, p) in pol.iter().enumerate() {
+        let x = p.r;
+        let mut fl = x.flags.clone();
+        fl.extend(p.flags.iter().cloned());
+        let man = manuel(&fl);
+        let mut services: Vec<String> = uniq(p.svc.iter().filter(|n| *n == "any" || n.starts_with('\u{1}') || ir.sgrp.has(n) || svc_ok(n)).map(|n| {
+            if ir.svc.get(n).is_some_and(|s| s.atoms.is_none()) { "ALL".into() } else { s_nom(&mut ns, n) }
+        }).collect::<Vec<_>>());
+        if services.is_empty() {
+            place_s = true;
+            services.push(PLACE_S.into());
+        }
+        let mut cible = |na: &mut Nommeur, l: &[String]| {
+            let mut o = uniq(l.iter().filter(|n| *n == "any" || ir.ok_a(n)).map(|n| a_nom(na, n)).collect::<Vec<_>>());
+            if o.is_empty() {
+                place = true;
+                o.push(PLACE_A.into());
+            }
+            cites(&o)
+        };
+        let ifs = |l: &[String]| if l.is_empty() { "\"any\"".into() } else { cites(&uniq(l.iter().map(|n| ir.map_if(n)))) };
+        let voulu = [x.name.clone(), tronque(&clean(&x.comment), 28)].into_iter().find(|s| !s.is_empty()).unwrap_or(format!("Regle_{}", x.id));
+        let mut l = vec![
+            format!("name {}", q(&nr.get(&format!("p{k}"), &voulu))),
+            format!("srcintf {}", ifs(&p.sif)),
+            format!("dstintf {}", ifs(&p.dif)),
+            format!("action {}", if x.pass { "accept" } else { "deny" }),
+            format!("srcaddr {}", cible(&mut na, &p.src)),
+            format!("dstaddr {}", match p.vip { Some(i) => q(&vips[i].nom), None => cible(&mut na, &p.dst) }),
+            "schedule \"always\"".into(),
+            format!("service {}", cites(&services)),
+        ];
+        let mut si = |c: bool, t: &str| if c { l.push(t.into()) };
+        si(x.src_neg, "srcaddr-negate enable");
+        si(x.dst_neg, "dstaddr-negate enable");
+        si(x.log, "logtraffic all");
+        si(x.pass && !x.log, "logtraffic utm");
+        si(x.reset, "send-deny-packet enable");
+        si(!x.pass && p.vip.is_none(), "match-vip enable");
+        si(p.nat.is_some(), "nat enable");
+        if let Some(n) = &p.pool {
+            l.extend(["ippool enable".into(), format!("poolname {}", q(n))]);
+        }
+        if !x.on || man {
+            l.push("status disable".into());
+        }
+        let com = if x.comment.is_empty() { String::new() } else { format!(" - {}", x.comment) };
+        l.extend(commentaire("comments", &format!("{}SNS regle {}{com}", if man { "[A VERIFIER] " } else { "" }, x.id)));
+        politiques.push(((k + 1).to_string(), l));
+        trace.push(Trace { de: x.id.clone(), nom: x.name.clone(), on: x.on, vers: format!("Politique {}", k + 1), flags: fl, off: man });
+    }
+
+    let defs: Vec<_> = us.iter().filter(|n| svc_defini(n)).map(|n| {
+        let s = ir.svc.get(n).unwrap();
+        (n, def_svc(s.atoms.as_ref().unwrap()), &s.comment)
+    }).collect();
+    for (n, _, _) in defs.iter().filter(|d| d.1.is_none()) {
+        points.push(point("manual", format!("Service {n}"), "Mélange de protocoles à recréer en groupe."));
+    }
+    if place {
+        adresses.push((q(PLACE_A), vec!["subnet 192.0.2.1 255.255.255.255".into(), "comment \"Objet provisoire : a remplacer\"".into()]));
+    }
+    let mut out = vec![];
+    bloc(&mut out, "firewall address", adresses);
+    let g = groupes.iter().map(|(n, m)| {
+        let nom = q(&a_nom(&mut na, n));
+        let l = if m.is_empty() { q(PLACE_A) } else { cites(&m.iter().map(|x| a_nom(&mut na, x)).collect::<Vec<_>>()) };
+        (nom, [format!("member {l}")].into_iter().chain(commentaire("comment", &ir.agrp.get(n).unwrap().comment)).collect())
+    }).collect();
+    bloc(&mut out, "firewall addrgrp", g);
+    let mut s: Vec<(String, Vec<String>)> = vec![];
+    for (n, d, c) in defs {
+        if let Some(mut d) = d {
+            d.extend(commentaire("comment", c));
+            s.push((q(&s_nom(&mut ns, n)), d));
+        }
+    }
+    for (n, a) in ports_vip.iter() {
+        s.push((q(&s_nom(&mut ns, n)), def_svc(&[*a]).unwrap()));
+    }
+    if place_s {
+        s.push((q(PLACE_S), vec!["tcp-portrange 1".into(), "comment \"Service provisoire : a remplacer\"".into()]));
+    }
+    bloc(&mut out, "firewall service custom", s);
+    let g = topo(&ir.sgrp, &us).iter().map(|n| {
+        let m = uniq(ir.sgrp.get(n).unwrap().members.iter().filter(|x| ir.sgrp.has(x) || svc_defini(x)).cloned());
+        let nom = q(&s_nom(&mut ns, n));
+        (nom, m.iter().map(|x| s_nom(&mut ns, x)).collect::<Vec<_>>())
+    }).filter(|x| !x.1.is_empty()).map(|(n, m)| (n, vec![format!("member {}", cites(&m))])).collect();
+    bloc(&mut out, "firewall service group", g);
+    bloc(&mut out, "firewall ippool", pools.values().map(|(n, v)| (q(n), vec![format!("startip {}", n2ip(v.0)), format!("endip {}", n2ip(v.1))])).collect());
+    bloc(&mut out, "firewall vip", vips.iter().map(|v| {
+        let ext = if let [i] = v.sif.as_slice() { q(&ir.map_if(i)) } else { "\"any\"".into() };
+        let mut l = vec![format!("extip {}", plage(v.ext)), format!("mappedip {}", q(&plage(v.map))), format!("extintf {ext}")];
+        if let Some((e, m)) = v.ports {
+            l.extend(["portforward enable".into(), format!("protocol {}", pname(e.p).unwrap_or("")), format!("extport {}", e.ports()), format!("mappedport {}", m.ports())]);
+        }
+        (q(&v.nom), l)
+    }).collect());
+    bloc(&mut out, "firewall policy", politiques);
+
+    let mut routes = vec![];
+    let l = ir.routes.iter().filter(|x| x.len == 0 || x.gw.is_some() || !x.ifc.is_empty() || x.blackhole).enumerate().map(|(k, x)| {
+        let i = ir.route_if(x);
+        if i.is_none() && !x.blackhole {
+            points.push(point("verify", format!("Route {}/{}", n2ip(x.net), x.len), "Interface de sortie inconnue : compléter « device »."));
+        }
+        let mut l = vec![format!("dst {} {}", n2ip(x.net), n2ip(len2mask(x.len)))];
+        if x.blackhole {
+            l.push("blackhole enable".into());
+        } else {
+            l.extend(x.gw.filter(|&g| g != 0).map(|g| format!("gateway {}", n2ip(g))));
+            l.extend(i.map(|i| format!("device {}", q(&ir.map_if(&i)))));
+        }
+        if !x.on {
+            l.push("status disable".into());
+        }
+        l.extend(commentaire("comment", &x.comment));
+        ((k + 1).to_string(), l)
+    }).collect();
+    bloc(&mut routes, "router static", l);
+    Sortie {
+        fichiers: vec![
+            Fichier { id: "conf", nom: "fortigate-regles.conf", label: "Objets et règles", texte: out.join("\n") },
+            Fichier { id: "routes", nom: "fortigate-routes.conf", label: "Routes", texte: routes.join("\n") },
+        ],
+        trace,
+        renommes: na.map.iter().chain(ns.map.iter()).filter(|(a, b)| a != b && !a.starts_with('\u{1}')).map(|(a, b)| (a.clone(), b.clone())).collect(),
+        points,
+    }
+}

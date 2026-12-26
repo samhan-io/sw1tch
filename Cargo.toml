@@ -1,0 +1,13 @@
+[package]
+name = "bascule"
+version = "0.1.0"
+edition = "2021"
+authors = ["tsautier"]
+description = "Convertisseur de confs Stormshield et FortiGate, en local"
+license = "GPL-3.0-only"
+publish = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

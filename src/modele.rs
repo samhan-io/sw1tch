@@ -1,0 +1,693 @@
+//! Modèle commun aux deux constructeurs, et résolution des objets.
+
+use crate::outils::*;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+pub const PLACE_A: &str = "A_COMPLETER";
+pub const PLACE_S: &str = "A_COMPLETER_SVC";
+
+pub fn proto(n: &str) -> Option<i64> {
+    Some(match n {
+        "icmp" => 1,
+        "igmp" => 2,
+        "tcp" => 6,
+        "udp" => 17,
+        "gre" => 47,
+        "esp" => 50,
+        "ah" => 51,
+        "ospf" => 89,
+        "vrrp" => 112,
+        "sctp" => 132,
+        _ => return None,
+    })
+}
+pub fn pname(p: i64) -> Option<&'static str> {
+    Some(match p {
+        1 => "icmp",
+        2 => "igmp",
+        6 => "tcp",
+        17 => "udp",
+        47 => "gre",
+        50 => "esp",
+        51 => "ah",
+        89 => "ospf",
+        112 => "vrrp",
+        132 => "sctp",
+        _ => return None,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Atom {
+    pub p: i64,
+    pub a: i64,
+    pub b: i64,
+}
+impl Atom {
+    pub fn new(p: i64, a: i64, b: i64) -> Self {
+        Atom { p, a, b }
+    }
+    pub fn ports(&self) -> String {
+        if self.a == self.b { self.a.to_string() } else { format!("{}-{}", self.a, self.b) }
+    }
+    /// Nom d'objet service : `tcp_443`, `udp_1000-2000`.
+    pub fn nom(&self) -> String {
+        let p = pname(self.p).map_or(format!("ip{}", self.p), str::to_string);
+        if self.b > self.a { format!("{p}_{}-{}", self.a, self.b) } else { format!("{p}_{}", self.a) }
+    }
+    pub fn avec_ports(&self) -> bool {
+        self.p == 6 || self.p == 17
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Genre {
+    Ip(i64, i64),
+    Fqdn(String),
+    /// Objet non convertible, avec la raison.
+    Bad(String),
+}
+#[derive(Clone, Debug)]
+pub struct Addr {
+    pub name: String,
+    pub genre: Genre,
+    pub comment: String,
+    pub dynamique: bool,
+    pub fw: bool,
+}
+impl Addr {
+    pub fn new(name: &str, genre: Genre, comment: &str) -> Self {
+        Addr { name: name.into(), genre, comment: comment.into(), dynamique: false, fw: false }
+    }
+    pub fn ip(&self) -> Option<Iv> {
+        if let Genre::Ip(a, b) = self.genre { Some((a, b)) } else { None }
+    }
+    pub fn bad(&self) -> bool {
+        matches!(self.genre, Genre::Bad(_))
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Groupe {
+    pub members: Vec<String>,
+    pub comment: String,
+}
+#[derive(Clone, Debug)]
+pub struct Svc {
+    pub name: String,
+    /// `None` : tous les services.
+    pub atoms: Option<Vec<Atom>>,
+    pub comment: String,
+    pub why: Option<String>,
+    /// Service usuel, absent de la conf lue.
+    pub auto: bool,
+}
+impl Svc {
+    pub fn new(name: &str, atoms: Vec<Atom>, comment: &str) -> Self {
+        Svc { name: name.into(), atoms: Some(atoms), comment: comment.into(), why: None, auto: false }
+    }
+    pub fn vide(&self) -> bool {
+        self.atoms.as_ref().is_some_and(|a| a.is_empty())
+    }
+}
+#[derive(Clone, Debug, Default)]
+pub struct Iface {
+    pub name: String,
+    pub alias: String,
+    pub wan: bool,
+    pub ip: Option<(i64, i64)>,
+    pub to: String,
+}
+#[derive(Clone, Debug)]
+pub struct Route {
+    pub on: bool,
+    pub net: i64,
+    pub len: i64,
+    pub gw: Option<i64>,
+    pub ifc: String,
+    pub comment: String,
+    pub blackhole: bool,
+}
+
+/// Gravité : `manual` (règle désactivée), `verify` ou `info`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marque {
+    pub sev: &'static str,
+    pub msg: String,
+}
+pub fn marque(l: &mut Vec<Marque>, sev: &'static str, msg: impl Into<String>) {
+    let msg = msg.into();
+    if !l.iter().any(|f| f.msg == msg) {
+        l.push(Marque { sev, msg });
+    }
+}
+pub fn manuel(l: &[Marque]) -> bool {
+    l.iter().any(|f| f.sev == "manual")
+}
+
+/// Règle de filtrage ou de NAT.
+#[derive(Clone, Debug)]
+pub struct Regle {
+    pub id: String,
+    pub name: String,
+    pub on: bool,
+    pub pass: bool,
+    pub reset: bool,
+    pub src: Vec<String>,
+    pub dst: Vec<String>,
+    pub svc: Vec<String>,
+    pub src_neg: bool,
+    pub dst_neg: bool,
+    pub sif: Vec<String>,
+    pub dif: Vec<String>,
+    pub log: bool,
+    pub comment: String,
+    pub flags: Vec<Marque>,
+    // NAT seulement
+    pub keep: bool,
+    /// Objet, ou `@if:nom` pour l'adresse d'une interface.
+    pub to_src: Option<String>,
+    pub to_dst: Option<String>,
+    pub to_dst_port: Option<String>,
+    /// Politique FortiGate qui porte ce NAT.
+    pub regle: Option<usize>,
+}
+impl Default for Regle {
+    fn default() -> Self {
+        let any = || vec!["any".to_string()];
+        Regle {
+            id: String::new(), name: String::new(), on: true, pass: true, reset: false, src: any(), dst: any(), svc: any(),
+            src_neg: false, dst_neg: false, sif: vec![], dif: vec![], log: false, comment: String::new(), flags: vec![],
+            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None,
+        }
+    }
+}
+impl Regle {
+    pub fn flag(&mut self, sev: &'static str, msg: impl Into<String>) {
+        marque(&mut self.flags, sev, msg);
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Point {
+    pub sev: &'static str,
+    pub lieu: String,
+    pub msg: String,
+}
+pub fn point(sev: &'static str, lieu: impl Into<String>, msg: impl Into<String>) -> Point {
+    Point { sev, lieu: lieu.into(), msg: msg.into() }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Ir {
+    pub fgt: bool,
+    pub addr: Carte<Addr>,
+    pub agrp: Carte<Groupe>,
+    pub svc: Carte<Svc>,
+    pub sgrp: Carte<Groupe>,
+    pub ifaces: Carte<Iface>,
+    pub routes: Vec<Route>,
+    pub rules: Vec<Regle>,
+    pub nats: Vec<Regle>,
+    pub issues: Vec<Point>,
+    pub skipped: Vec<(String, usize)>,
+}
+
+/// Ligne du tableau des interfaces saisi par l'utilisateur.
+#[derive(Clone, Debug, Default)]
+pub struct LigneIface {
+    pub src: String,
+    pub dst: String,
+    pub ip: String,
+    pub wan: bool,
+}
+
+impl Ir {
+    pub fn point(&mut self, sev: &'static str, lieu: impl Into<String>, msg: impl Into<String>) {
+        self.issues.push(point(sev, lieu, msg));
+    }
+    pub fn ok_a(&self, n: &str) -> bool {
+        self.agrp.has(n) || self.addr.get(n).is_some_and(|o| !o.bad())
+    }
+    pub fn map_if(&self, n: &str) -> String {
+        match self.ifaces.get(n) {
+            Some(i) if !i.to.is_empty() => i.to.clone(),
+            _ => n.to_string(),
+        }
+    }
+    pub fn est_wan(&self, n: &str) -> bool {
+        self.ifaces.get(n).is_some_and(|i| i.wan)
+    }
+    pub fn wans(&self) -> Vec<String> {
+        self.ifaces.values().filter(|i| i.wan).map(|i| i.name.clone()).collect()
+    }
+    pub fn appliquer_ifaces(&mut self, t: &[LigneIface]) {
+        for l in t.iter().filter(|l| !l.src.is_empty()) {
+            if !self.ifaces.has(&l.src) {
+                self.ifaces.set(&l.src, Iface { name: l.src.clone(), ..Default::default() });
+            }
+            let i = self.ifaces.get_mut(&l.src).unwrap();
+            i.wan = l.wan;
+            i.ip = cidr(&l.ip).filter(|c| c.0 != 0);
+            i.to = l.dst.clone();
+        }
+    }
+    pub fn route_if(&self, r: &Route) -> Option<String> {
+        if !r.ifc.is_empty() {
+            return Some(r.ifc.clone());
+        }
+        let g = r.gw?;
+        self.ifaces.values().find(|i| i.ip.is_some_and(|(a, l)| net_start(a, l) == net_start(g, l))).map(|i| i.name.clone())
+    }
+    pub fn internes(&self) -> Vec<Iv> {
+        let mut o = vec![];
+        let mut inn = HashSet::new();
+        for i in self.ifaces.values().filter(|i| !i.wan) {
+            if let Some((a, l)) = i.ip {
+                inn.insert(i.name.clone());
+                let s = net_start(a, l);
+                o.push((s, s + taille(l) - 1));
+            }
+        }
+        if o.is_empty() {
+            return o;
+        }
+        for r in self.routes.iter().filter(|r| r.on && r.len > 0) {
+            if self.route_if(r).is_some_and(|i| inn.contains(&i)) {
+                o.push((r.net, r.net + taille(r.len) - 1));
+            }
+        }
+        o
+    }
+    pub fn verifier_refs(&mut self) {
+        fn feuilles_a(ir: &Ir, n: &str, vus: &mut HashSet<String>, o: &mut Vec<String>) {
+            if n == "any" || n == "internet" {
+                return;
+            }
+            if let Some(g) = ir.agrp.get(n) {
+                if vus.insert(n.into()) {
+                    g.members.iter().for_each(|m| feuilles_a(ir, m, vus, o));
+                }
+                return;
+            }
+            match ir.addr.get(n) {
+                None => o.push(format!("{n} (absent)")),
+                Some(Addr { genre: Genre::Bad(w), .. }) => o.push(format!("{n} ({w})")),
+                _ => {}
+            }
+        }
+        fn feuilles_s(ir: &Ir, n: &str, vus: &mut HashSet<String>, o: &mut Vec<String>) {
+            if n == "any" {
+                return;
+            }
+            if let Some(g) = ir.sgrp.get(n) {
+                if vus.insert(n.into()) {
+                    g.members.iter().for_each(|m| feuilles_s(ir, m, vus, o));
+                }
+                return;
+            }
+            match ir.svc.get(n) {
+                None => o.push(format!("{n} (absent)")),
+                Some(Svc { why: Some(w), .. }) => o.push(format!("{n} ({w})")),
+                _ => {}
+            }
+        }
+        let verdict = |ir: &Ir, r: &Regle| {
+            let mut f = vec![];
+            let mut bad = vec![];
+            for n in r.src.iter().chain(&r.dst) {
+                feuilles_a(ir, n, &mut HashSet::new(), &mut bad);
+            }
+            let bad = uniq(bad);
+            if !bad.is_empty() {
+                f.push(format!("Objet non résolu : {}.", premiers(&bad, 5)));
+            }
+            if r.src.is_empty() || r.dst.is_empty() {
+                f.push("Source ou destination vide.".into());
+            }
+            let mut bs = vec![];
+            for n in &r.svc {
+                feuilles_s(ir, n, &mut HashSet::new(), &mut bs);
+            }
+            let bs = uniq(bs);
+            if !bs.is_empty() || r.svc.is_empty() {
+                f.push(format!("Service non résolu : {}.", if bs.is_empty() { "vide".into() } else { premiers(&bs, 5) }));
+            }
+            f
+        };
+        let fr: Vec<_> = self.rules.iter().map(|r| verdict(self, r)).collect();
+        // Le NAT d'une politique FortiGate suit le sort de sa politique.
+        let fnat: Vec<_> = self.nats.iter().map(|r| if r.regle.is_some() { vec![] } else { verdict(self, r) }).collect();
+        for (r, f) in self.rules.iter_mut().zip(fr).chain(self.nats.iter_mut().zip(fnat)) {
+            f.into_iter().for_each(|m| r.flag("manual", m));
+        }
+    }
+    /// Adresse déjà connue pour cet intervalle, sinon nouvel objet.
+    pub fn nouvelle_addr(&mut self, base: &str, a: i64, b: i64) -> String {
+        if let Some(o) = self.addr.values().find(|o| o.genre == Genre::Ip(a, b)) {
+            return o.name.clone();
+        }
+        let (mut n, mut i) = (base.to_string(), 2);
+        while self.addr.has(&n) || self.agrp.has(&n) {
+            n = format!("{base}_{i}");
+            i += 1;
+        }
+        self.addr.set(&n, Addr::new(&n, Genre::Ip(a, b), ""));
+        n
+    }
+    pub fn nouveau_svc(&mut self, nom: &str, atoms: Vec<Atom>) -> String {
+        if !self.svc.has(nom) {
+            self.svc.set(nom, Svc::new(nom, atoms, ""));
+        }
+        nom.to_string()
+    }
+}
+
+/* ---------- ensembles d'adresses et de services ---------- */
+
+#[derive(Clone, Debug, Default)]
+pub struct Cote {
+    pub iv: Vec<Iv>,
+    /// Éléments sans adresse connue : `fqdn:nom`, `internet`.
+    pub op: Vec<String>,
+    pub all: bool,
+    /// « internet » : un FQDN est présumé joignable de ce côté.
+    pub ext: bool,
+    pub missing: bool,
+}
+impl Cote {
+    pub fn de(iv: Iv) -> Self {
+        Cote { iv: vec![iv], ..Default::default() }
+    }
+    fn fqdn(&self) -> bool {
+        self.op.iter().any(|t| t.starts_with("fqdn:"))
+    }
+}
+pub fn covers(a: &Cote, b: &Cote) -> bool {
+    b.iv.iter().all(|y| a.iv.iter().any(|x| x.0 <= y.0 && x.1 >= y.1)) && (a.all || b.op.iter().all(|t| a.op.contains(t)))
+}
+pub fn overlaps(a: &Cote, b: &Cote) -> bool {
+    a.iv.iter().any(|x| b.iv.iter().any(|y| x.0 <= y.1 && y.0 <= x.1))
+        || (a.all && !b.op.is_empty())
+        || (b.all && !a.op.is_empty())
+        || (a.ext && b.fqdn())
+        || (b.ext && a.fqdn())
+        || a.op.iter().any(|t| b.op.contains(t))
+}
+pub type Services = Option<Rc<Vec<Atom>>>;
+pub fn s_cov(a: Option<&[Atom]>, b: Option<&[Atom]>) -> bool {
+    match (a, b) {
+        (None, _) => true,
+        (_, None) => false,
+        (Some(a), Some(b)) => b.iter().all(|s| a.iter().any(|t| t.p == s.p && t.a <= s.a && t.b >= s.b)),
+    }
+}
+pub fn s_over(a: Option<&[Atom]>, b: Option<&[Atom]>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.iter().any(|s| b.iter().any(|t| t.p == s.p && t.a <= s.b && s.a <= t.b)),
+        _ => true,
+    }
+}
+pub fn sl(s: &Services) -> Option<&[Atom]> {
+    s.as_ref().map(|v| v.as_slice())
+}
+pub fn if_cov(a: &[String], b: &[String]) -> bool {
+    a.is_empty() || (!b.is_empty() && b.iter().all(|x| a.contains(x)))
+}
+pub fn if_over(a: &[String], b: &[String]) -> bool {
+    a.is_empty() || b.is_empty() || a.iter().any(|x| b.contains(x))
+}
+
+pub struct Resolveur<'a> {
+    ir: &'a Ir,
+    ca: RefCell<HashMap<String, Rc<Cote>>>,
+    cs: RefCell<HashMap<String, Services>>,
+}
+impl<'a> Resolveur<'a> {
+    pub fn new(ir: &'a Ir) -> Self {
+        Resolveur { ir, ca: Default::default(), cs: Default::default() }
+    }
+    fn addr(&self, n: &str) -> Rc<Cote> {
+        if n == "any" {
+            return Rc::new(Cote { iv: vec![(0, MAX)], all: true, ..Default::default() });
+        }
+        if let Some(r) = self.ca.borrow().get(n) {
+            return r.clone();
+        }
+        let mut r = Cote::default();
+        if n == "internet" {
+            let i = self.ir.internes();
+            if i.is_empty() { r.op.push("internet".into()) } else { r.iv = invert(&i) }
+            r.ext = true;
+        } else if self.ir.agrp.has(n) {
+            // Un seul parcours par groupe : juste même si deux groupes se contiennent l'un l'autre.
+            let mut feuilles = vec![];
+            self.feuilles(n, &mut HashSet::new(), &mut feuilles);
+            r = self.liste(&feuilles);
+        } else {
+            match self.ir.addr.get(n).map(|o| &o.genre) {
+                None | Some(Genre::Bad(_)) => r.missing = true,
+                Some(Genre::Fqdn(f)) => r.op.push(format!("fqdn:{}", f.to_lowercase())),
+                Some(Genre::Ip(a, b)) => r.iv.push((*a, *b)),
+            }
+        }
+        let r = Rc::new(r);
+        self.ca.borrow_mut().insert(n.into(), r.clone());
+        r
+    }
+    fn feuilles(&self, n: &str, vus: &mut HashSet<String>, o: &mut Vec<String>) {
+        if vus.insert(n.into()) {
+            match self.ir.agrp.get(n) {
+                Some(g) => g.members.iter().for_each(|m| self.feuilles(m, vus, o)),
+                None => o.push(n.into()),
+            }
+        }
+    }
+    fn liste(&self, noms: &[String]) -> Cote {
+        let mut r = Cote::default();
+        for n in noms {
+            let x = self.addr(n);
+            r.iv.extend(&x.iv);
+            for t in &x.op {
+                if !r.op.contains(t) {
+                    r.op.push(t.clone());
+                }
+            }
+            r.all |= x.all;
+            r.ext |= x.ext;
+            r.missing |= x.missing;
+        }
+        r.iv = merge(&r.iv);
+        r
+    }
+    pub fn cote(&self, noms: &[String], neg: bool) -> Cote {
+        let r = self.liste(noms);
+        if !neg {
+            return r;
+        }
+        let op = if r.op.is_empty() { vec![] } else { vec![format!("!{}", r.op.join(","))] };
+        Cote { iv: invert(&r.iv), op, missing: r.missing, ..Default::default() }
+    }
+    pub fn un(&self, n: &str) -> Cote {
+        self.cote(&[n.to_string()], false)
+    }
+    pub fn svcs(&self, noms: &[String]) -> Services {
+        fn rec(ir: &Ir, noms: &[String], vus: &mut HashSet<String>) -> Option<Vec<Atom>> {
+            if noms.iter().any(|n| n == "any") {
+                return None;
+            }
+            let mut o = vec![];
+            for n in noms {
+                if let Some(g) = ir.sgrp.get(n) {
+                    if vus.insert(n.clone()) {
+                        o.extend(rec(ir, &g.members, vus)?);
+                    }
+                } else if let Some(s) = ir.svc.get(n) {
+                    o.extend(s.atoms.as_ref()?);
+                }
+            }
+            Some(o)
+        }
+        let k = noms.join("\0");
+        if let Some(r) = self.cs.borrow().get(&k) {
+            return r.clone();
+        }
+        let r = rec(self.ir, noms, &mut HashSet::new()).map(Rc::new);
+        self.cs.borrow_mut().insert(k, r.clone());
+        r
+    }
+}
+
+/// Table de routage déduite des interfaces et des routes.
+pub struct Routage(Vec<(i64, i64, String)>);
+impl Routage {
+    pub fn new(ir: &Ir) -> Self {
+        let mut t = vec![];
+        for i in ir.ifaces.values() {
+            if let Some((a, l)) = i.ip {
+                t.push((net_start(a, l), l, i.name.clone()));
+            }
+        }
+        for r in ir.routes.iter().filter(|r| r.on && !r.blackhole) {
+            if let Some(i) = ir.route_if(r) {
+                t.push((r.net, r.len, i));
+            }
+        }
+        if !t.is_empty() && !t.iter().any(|x| x.1 == 0) {
+            if let [w] = ir.wans().as_slice() {
+                t.push((0, 0, w.clone()));
+            }
+        }
+        t.sort_by_key(|x| -x.1);
+        Routage(t)
+    }
+    /// Interface derrière laquelle se trouve un intervalle. `None` : indécidable.
+    pub fn iface(&self, a: i64, b: i64) -> Option<String> {
+        for (s, l, i) in &self.0 {
+            let e = s + taille(*l) - 1;
+            if a >= *s && b <= e {
+                return Some(i.clone());
+            }
+            if a <= e && b >= *s {
+                return None; // à cheval sur plusieurs réseaux
+            }
+        }
+        None
+    }
+    pub fn deduire(&self, ir: &Ir, r: &Resolveur, noms: &[String], neg: bool) -> Vec<String> {
+        if neg || noms.iter().any(|n| n == "any") {
+            return vec![];
+        }
+        if noms.len() == 1 && noms[0] == "internet" {
+            return ir.wans();
+        }
+        let s = r.cote(noms, false);
+        if !s.op.is_empty() || s.missing || s.iv.is_empty() {
+            return vec![];
+        }
+        s.iv.iter().map(|&(a, b)| self.iface(a, b)).collect::<Option<Vec<_>>>().map_or(vec![], uniq)
+    }
+}
+
+/* ---------- aides communes à l'écriture ---------- */
+
+/// Objets et services utilisés par les règles et le NAT.
+pub fn utilises(ir: &Ir, tout: bool) -> (Ens, Ens) {
+    fn rec(g: &Carte<Groupe>, e: &mut Ens, n: &str) {
+        if e.add(n) {
+            if let Some(x) = g.get(n) {
+                x.members.iter().for_each(|m| rec(g, e, m));
+            }
+        }
+    }
+    let (mut a, mut s) = (Ens::new(), Ens::new());
+    for r in ir.rules.iter().chain(&ir.nats) {
+        r.src.iter().chain(&r.dst).for_each(|n| rec(&ir.agrp, &mut a, n));
+        r.svc.iter().for_each(|n| rec(&ir.sgrp, &mut s, n));
+        if let Some(n) = &r.to_dst {
+            rec(&ir.agrp, &mut a, n);
+        }
+        if let Some(n) = r.to_src.as_ref().filter(|n| !n.starts_with('@')) {
+            rec(&ir.agrp, &mut a, n);
+        }
+        if let Some(n) = &r.to_dst_port {
+            rec(&ir.sgrp, &mut s, n);
+        }
+    }
+    if tout {
+        ir.addr.keys().filter(|n| !implicite(n)).for_each(|n| {
+            a.add(n);
+        });
+        ir.agrp.keys().for_each(|n| rec(&ir.agrp, &mut a, n));
+        ir.svc.iter().filter(|(_, o)| !o.auto).for_each(|(n, _)| {
+            s.add(n);
+        });
+        ir.sgrp.keys().for_each(|n| rec(&ir.sgrp, &mut s, n));
+    }
+    (a, s)
+}
+/// Groupes dans l'ordre où ils peuvent être créés : les sous-groupes d'abord.
+pub fn topo(g: &Carte<Groupe>, noms: &Ens) -> Vec<String> {
+    fn rec(g: &Carte<Groupe>, vus: &mut HashSet<String>, o: &mut Vec<String>, n: &str) {
+        if let Some(x) = g.get(n) {
+            if vus.insert(n.into()) {
+                x.members.iter().for_each(|m| rec(g, vus, o, m));
+                o.push(n.into());
+            }
+        }
+    }
+    let (mut vus, mut o) = (HashSet::new(), vec![]);
+    noms.iter().for_each(|n| rec(g, &mut vus, &mut o, n));
+    o
+}
+
+/// Noms de services probablement déjà présents sur un SNS : on préfixe pour ne rien écraser.
+const SNS_RESERVES: &str = " http https ssh telnet ftp smtp smtps pop3 pop3s imap imaps ldap ldaps dns dns_udp dns_tcp ntp snmp syslog microsoft-ds microsoft-ts firewall_srv http_proxy any internet broadcast ephemeral_fw sip mysql mssql bgp rdp smb dhcp tftp ike radius kerberos nfs rtsp pptp l2tp samba socks squid winrm ping traceroute vnc h323 irc nntp rip whois finger gopher talk uucp rlogin rsh rexec ";
+
+/// Attribue des noms valides et uniques pour l'équipement cible.
+pub struct Nommeur {
+    max: usize,
+    sns: bool,
+    pris: HashSet<String>,
+    pub map: Carte<String>,
+}
+impl Nommeur {
+    pub fn new(max: usize, sns: bool) -> Self {
+        Nommeur { max, sns, pris: HashSet::new(), map: Carte::new() }
+    }
+    pub fn get(&mut self, cle: &str, voulu: &str) -> String {
+        if let Some(n) = self.map.get(cle) {
+            return n.clone();
+        }
+        let mut b = if self.sns {
+            let s: String = voulu.chars().filter_map(sans_accent).collect();
+            remplace_suites(&s, |c| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')), '_')
+        } else {
+            remplace_suites(voulu, |c| matches!(c, '"' | '\'' | '\\' | '<' | '>' | '(' | ')' | '#' | '\r' | '\n'), '_')
+        };
+        if self.sns && (SNS_RESERVES.contains(&format!(" {} ", b.to_lowercase())) || a_prefixe(&b, &["Firewall_", "Network_"])) {
+            b = format!("FGT_{b}");
+        }
+        if !self.sns && matches!(b.to_lowercase().as_str(), "all" | "none" | "always") {
+            b = format!("SNS_{b}");
+        }
+        b = tronque(&b, self.max);
+        if b.is_empty() {
+            b = "objet".into();
+        }
+        let (mut n, mut i) = (b.clone(), 2);
+        while self.pris.contains(&n.to_lowercase()) {
+            let s = format!("_{i}");
+            n = tronque(&b, self.max - s.len()) + &s;
+            i += 1;
+        }
+        self.pris.insert(n.to_lowercase());
+        self.map.set(cle, n.clone());
+        n
+    }
+}
+
+/// Devenir d'une règle source.
+#[derive(Clone, Debug)]
+pub struct Trace {
+    pub de: String,
+    pub nom: String,
+    pub on: bool,
+    pub vers: String,
+    pub flags: Vec<Marque>,
+    pub off: bool,
+}
+#[derive(Clone, Debug)]
+pub struct Fichier {
+    pub id: &'static str,
+    pub nom: &'static str,
+    pub label: &'static str,
+    pub texte: String,
+}
+pub struct Sortie {
+    pub fichiers: Vec<Fichier>,
+    pub trace: Vec<Trace>,
+    pub renommes: Vec<(String, String)>,
+    pub points: Vec<Point>,
+}

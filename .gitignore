@@ -6,3 +6,6 @@
 .vscode/
 Thumbs.db
 .DS_Store
+
+/target/
+/bascule.exe

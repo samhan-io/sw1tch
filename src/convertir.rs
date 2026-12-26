@@ -1,0 +1,171 @@
+//! Enchaînement complet : lecture, audit, écriture, contre-vérification et rapport.
+
+use crate::audit::{auditer, Constat};
+use crate::json::J;
+use crate::modele::*;
+use crate::outils::*;
+use crate::verif::{verifier, Ecart, Verif};
+use crate::{ecrit_fgt, ecrit_sns, lit_fgt, lit_sns};
+use std::collections::HashSet;
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub ifaces: Vec<LigneIface>,
+    pub vdom: String,
+    /// Politique de filtrage Stormshield à remplir (1 à 10).
+    pub slot: i64,
+    pub garder: bool,
+}
+impl Default for Options {
+    fn default() -> Self {
+        Options { ifaces: vec![], vdom: String::new(), slot: 9, garder: false }
+    }
+}
+#[derive(Clone, Debug, Default)]
+pub struct Stats {
+    pub rules: usize,
+    pub ok: usize,
+    pub check: usize,
+    pub manual: usize,
+    pub addr: usize,
+    pub svc: usize,
+    pub nats: usize,
+    pub routes: usize,
+}
+pub struct Resultat {
+    pub ir: Ir,
+    /// `(ligne, alias)` de chaque interface.
+    pub ifaces: Vec<(LigneIface, String)>,
+    pub fichiers: Vec<Fichier>,
+    pub trace: Vec<Trace>,
+    pub renommes: Vec<(String, String)>,
+    pub audit: Vec<Constat>,
+    pub verif: Option<Verif>,
+    pub stats: Stats,
+}
+
+/// `Some(true)` pour FortiGate, `Some(false)` pour Stormshield.
+pub fn detecter(t: &str) -> Option<bool> {
+    let section = |l: &str| {
+        l.trim_start().strip_prefix("config ").is_some_and(|r| {
+            ["system", "firewall", "vdom", "global", "router"].iter().any(|s| r.strip_prefix(s).is_some_and(|f| !f.chars().next().is_some_and(est_mot)))
+        })
+    };
+    if t.lines().any(section) {
+        return Some(true);
+    }
+    let bas = t.to_lowercase();
+    let sns = bas.contains("type_slot") || bas.contains("srctarget")
+        || t.lines().any(|l| l.trim_start().strip_prefix("CONFIG ").is_some_and(|r| ["OBJECT ", "FILTER ", "NETWORK "].iter().any(|s| r.starts_with(s))))
+        || bas.lines().any(|l| ["host,", "network,", "service,", "range,", "group,"].iter().any(|s| l.starts_with(s)));
+    sns.then_some(false)
+}
+
+pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
+    let mut ir = if de_fgt { lit_fgt::lire(texte, &opt.vdom) } else { lit_sns::lire(texte, &opt.ifaces) };
+    if de_fgt {
+        ir.appliquer_ifaces(&opt.ifaces);
+    }
+    let audit = auditer(&ir);
+    let s = if de_fgt { ecrit_sns::ecrire(&ir, opt.garder, opt.slot.clamp(1, 10)) } else { ecrit_fgt::ecrire(&ir, opt.garder) };
+    ir.issues.extend(s.points);
+    let ifaces: Vec<(LigneIface, String)> = ir.ifaces.values().map(|i| (
+        LigneIface { src: i.name.clone(), dst: ir.map_if(&i.name), ip: i.ip.map_or(String::new(), |(a, l)| format!("{}/{l}", n2ip(a))), wan: i.wan },
+        i.alias.clone(),
+    )).collect();
+    let tbl: Vec<LigneIface> = ifaces.iter().map(|x| x.0.clone()).collect();
+    let verif = (!ir.rules.is_empty()).then(|| {
+        let mut v = verifier(&ir, &s.fichiers[0].texte, !de_fgt, &tbl);
+        let off: HashSet<&str> = s.trace.iter().filter(|t| t.off).map(|t| t.de.as_str()).collect();
+        v.diffs.iter_mut().for_each(|d| d.attendu = !d.elargi && off.contains(d.id.as_str()));
+        let parle_nat = |m: &str| ["NAT", "VIP", "redirection"].iter().any(|x| m.contains(x));
+        v.nat_diffs.iter_mut().for_each(|d| d.attendu = s.trace.iter().any(|t| t.de == d.id && t.flags.iter().any(|f| f.sev != "info" && parle_nat(&f.msg))));
+        v
+    });
+    let mut par: Carte<usize> = Carte::new();
+    for t in &s.trace {
+        let w = if t.off { 2 } else { usize::from(t.flags.iter().any(|f| f.sev == "verify")) };
+        let w = w.max(par.get(&t.de).copied().unwrap_or(0));
+        par.set(&t.de, w);
+    }
+    let nb = |k: usize| par.values().filter(|&&w| w == k).count();
+    let stats = Stats {
+        rules: par.len(), ok: nb(0), check: nb(1), manual: nb(2),
+        addr: ir.addr.len() + ir.agrp.len(), svc: ir.svc.values().filter(|s| !s.auto).count() + ir.sgrp.len(),
+        nats: ir.nats.iter().filter(|x| !x.keep).count(), routes: ir.routes.len(),
+    };
+    Resultat { ir, ifaces, fichiers: s.fichiers, trace: s.trace, renommes: s.renommes, audit, verif, stats }
+}
+
+fn etat(t: &Trace) -> &'static str {
+    if t.off {
+        "À la main"
+    } else if t.flags.iter().any(|f| f.sev == "verify") {
+        "À vérifier"
+    } else {
+        "Reprise"
+    }
+}
+fn niveau(s: &str) -> &'static str {
+    match s {
+        "manual" => "À la main",
+        "verify" => "À vérifier",
+        "high" => "Haute",
+        "medium" => "Moyenne",
+        _ => "Info",
+    }
+}
+
+impl Resultat {
+    pub fn elargis(&self) -> usize {
+        self.verif.as_ref().map_or(0, |v| v.diffs.iter().filter(|d| d.elargi).count())
+    }
+    /// Écarts non expliqués, hors accès élargis.
+    pub fn ecarts(&self) -> usize {
+        self.verif.as_ref().map_or(0, |v| v.diffs.iter().filter(|d| !d.elargi && !d.attendu).count() + v.nat_diffs.iter().filter(|d| !d.attendu).count())
+    }
+    pub fn vide(&self) -> bool {
+        let s = &self.stats;
+        s.rules + s.addr + s.svc + s.routes == 0
+    }
+    /// Rapport CSV, lisible dans un tableur.
+    pub fn rapport(&self) -> String {
+        // Une cellule qui commence par = + - @ serait prise pour une formule.
+        let c = |s: &str| format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@', '\t']) { "'" } else { "" }, s.replace('"', "\"\""));
+        let mut l = vec!["Type;Source;Nom;Résultat;État;Détail".split(';').map(str::to_string).collect::<Vec<_>>()];
+        let mut ligne = |x: [&str; 6]| l.push(x.map(str::to_string).into());
+        for t in &self.trace {
+            ligne(["Règle", &t.de, &t.nom, &t.vers, etat(t), &t.flags.iter().map(|f| f.msg.clone()).collect::<Vec<_>>().join(" | ")]);
+        }
+        self.ir.issues.iter().for_each(|i| ligne(["Attention", &i.lieu, "", "", niveau(i.sev), &i.msg]));
+        self.ir.skipped.iter().for_each(|(s, n)| ligne(["Non repris", s, "", "", "", &n.to_string()]));
+        self.audit.iter().for_each(|a| ligne(["Audit", &a.id, a.genre, "", niveau(a.sev), &a.msg]));
+        "\u{feff}".to_string() + &l.iter().map(|r| r.iter().map(|x| c(x)).collect::<Vec<_>>().join(";")).collect::<Vec<_>>().join("\r\n")
+    }
+    pub fn json(&self) -> J {
+        let t = |s: &str| J::T(s.into());
+        let n = |x: usize| J::N(x as f64);
+        let ecarts = |l: &[Ecart], cle: &'static str| J::L(l.iter().map(|d| J::O(vec![
+            ("id", t(&d.id)), ("from", t(&d.de)), ("to", t(&d.vers)), ("count", n(d.count)), ("ex", t(&d.ex)), ("wider", J::B(d.elargi)), (cle, J::B(d.attendu)),
+        ])).collect());
+        let marques = |l: &[Marque]| J::L(l.iter().map(|f| J::O(vec![("sev", t(f.sev)), ("msg", t(&f.msg))])).collect());
+        let s = &self.stats;
+        J::O(vec![
+            ("ifaces", J::L(self.ifaces.iter().map(|(i, a)| J::O(vec![("src", t(&i.src)), ("alias", t(a)), ("dst", t(&i.dst)), ("ip", t(&i.ip)), ("wan", J::B(i.wan))])).collect())),
+            ("files", J::L(self.fichiers.iter().map(|f| J::O(vec![("id", t(f.id)), ("name", t(f.nom)), ("label", t(f.label)), ("text", t(&f.texte))])).collect())),
+            ("trace", J::L(self.trace.iter().map(|x| J::O(vec![("from", t(&x.de)), ("name", t(&x.nom)), ("on", J::B(x.on)), ("to", t(&x.vers)), ("flags", marques(&x.flags)), ("off", J::B(x.off))])).collect())),
+            ("renamed", J::L(self.renommes.iter().map(|(a, b)| J::L(vec![t(a), t(b)])).collect())),
+            ("audit", J::L(self.audit.iter().map(|a| J::O(vec![("type", t(a.genre)), ("sev", t(a.sev)), ("id", t(&a.id)), ("msg", t(&a.msg))])).collect())),
+            ("issues", J::L(self.ir.issues.iter().map(|i| J::O(vec![("sev", t(i.sev)), ("where", t(&i.lieu)), ("msg", t(&i.msg))])).collect())),
+            ("skipped", J::L(self.ir.skipped.iter().map(|(w, k)| J::O(vec![("what", t(w)), ("count", n(*k))])).collect())),
+            ("verify", self.verif.as_ref().map_or(J::Nul, |v| J::O(vec![
+                ("n", n(v.n)), ("same", n(v.same)), ("diffs", ecarts(&v.diffs, "expected")), ("blind", J::B(v.aveugle)),
+                ("nat", J::O(vec![("n", n(v.nat_n)), ("same", n(v.nat_same)), ("diffs", ecarts(&v.nat_diffs, "known"))])),
+            ]))),
+            ("stats", J::O(vec![
+                ("rules", n(s.rules)), ("ok", n(s.ok)), ("check", n(s.check)), ("manual", n(s.manual)), ("addr", n(s.addr)), ("svc", n(s.svc)), ("nats", n(s.nats)), ("routes", n(s.routes)),
+            ])),
+            ("rapport", t(&self.rapport())),
+        ])
+    }
+}

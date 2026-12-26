@@ -1,0 +1,133 @@
+//! Interface graphique : petit serveur HTTP limité à ce PC (127.0.0.1).
+//!
+//! Il ne garde rien en mémoire entre deux demandes et n'écrit rien sur le disque.
+
+use crate::json::J;
+use crate::modele::LigneIface;
+use crate::{convertir, detecter, exemples, lit_fgt, Options};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::thread;
+use std::time::Duration;
+
+const PAGE: &str = include_str!("../ui/index.html");
+const MAX_CORPS: u64 = 200_000_000;
+/// Les groupes imbriqués sont parcourus récursivement.
+pub const PILE: usize = 256 << 20;
+
+struct Reponse(u16, &'static str, String);
+fn json(j: J) -> Reponse {
+    Reponse(200, "application/json", j.ecrire())
+}
+fn erreur(code: u16, m: &str) -> Reponse {
+    Reponse(code, "application/json", J::O(vec![("erreur", J::T(m.into()))]).ecrire())
+}
+
+pub fn ecouter(port: u16) -> io::Result<TcpListener> {
+    TcpListener::bind(("127.0.0.1", port))
+}
+pub fn servir(l: TcpListener) -> io::Result<()> {
+    let port = l.local_addr()?.port();
+    for c in l.incoming().flatten() {
+        // Si le thread ne démarre pas, la connexion est simplement fermée.
+        let _ = thread::Builder::new().stack_size(PILE).spawn(move || traiter(c, port));
+    }
+    Ok(())
+}
+
+fn traiter(mut c: TcpStream, port: u16) {
+    let _ = c.set_read_timeout(Some(Duration::from_secs(30)));
+    let _ = c.set_write_timeout(Some(Duration::from_secs(30)));
+    let Ok(Reponse(code, genre, corps)) = repondre(&mut c, port) else { return };
+    let texte = match code {
+        200 => "OK",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        413 => "Content Too Large",
+        _ => "Internal Server Error",
+    };
+    let tete = format!(
+        "HTTP/1.1 {code} {texte}\r\nContent-Type: {genre}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
+        corps.len()
+    );
+    if c.write_all(tete.as_bytes()).is_ok() {
+        let _ = c.write_all(corps.as_bytes());
+    }
+}
+
+fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
+    let mut r = BufReader::new(c);
+    let (mut ligne, mut tete) = (String::new(), (&mut r).take(32_768));
+    tete.read_line(&mut ligne)?;
+    let mut m = ligne.split_whitespace();
+    let (methode, chemin) = (m.next().unwrap_or("").to_string(), m.next().unwrap_or("").to_string());
+    let (mut hote, mut origine, mut genre, mut taille) = (String::new(), None, String::new(), 0u64);
+    loop {
+        let mut l = String::new();
+        if tete.read_line(&mut l)? == 0 {
+            return Ok(erreur(400, "Demande incomplète."));
+        }
+        let l = l.trim_end();
+        if l.is_empty() {
+            break;
+        }
+        let Some((k, v)) = l.split_once(':') else { continue };
+        let v = v.trim();
+        match k.to_ascii_lowercase().as_str() {
+            "host" => hote = v.into(),
+            "origin" => origine = Some(v.to_string()),
+            "content-type" => genre = v.into(),
+            "content-length" => taille = v.parse().unwrap_or(u64::MAX),
+            _ => {}
+        }
+    }
+    // Un site web ouvert à côté ne doit pas pouvoir appeler ce serveur.
+    if hote != format!("127.0.0.1:{port}") && hote != format!("localhost:{port}") {
+        return Ok(erreur(403, "Adresse refusée."));
+    }
+    if origine.is_some_and(|o| o != format!("http://{hote}")) {
+        return Ok(erreur(403, "Origine refusée."));
+    }
+    match (methode.as_str(), chemin.as_str()) {
+        ("GET", "/") => Ok(Reponse(200, "text/html", PAGE.into())),
+        ("GET", "/api/exemple/sns") => Ok(json(exemple(false))),
+        ("GET", "/api/exemple/fgt") => Ok(json(exemple(true))),
+        ("POST", "/api/convertir") => {
+            if !genre.starts_with("application/json") {
+                return Ok(erreur(400, "Format inattendu."));
+            }
+            if taille > MAX_CORPS {
+                return Ok(erreur(413, "Conf trop volumineuse."));
+            }
+            let mut b = vec![];
+            r.take(taille).read_to_end(&mut b)?;
+            let Some(q) = String::from_utf8(b).ok().and_then(|s| J::lire(&s)) else { return Ok(erreur(400, "Demande illisible.")) };
+            Ok(catch_unwind(AssertUnwindSafe(|| json(conversion(&q)))).unwrap_or_else(|_| erreur(500, "erreur interne sur cette conf.")))
+        }
+        _ => Ok(erreur(404, "Page inconnue.")),
+    }
+}
+
+fn nom(fgt: bool) -> J {
+    J::T(if fgt { "fgt" } else { "sns" }.into())
+}
+fn exemple(fgt: bool) -> J {
+    let l = exemples::ifaces(fgt).into_iter().map(|i| J::O(vec![("src", J::T(i.src)), ("dst", J::T(i.dst)), ("ip", J::T(i.ip)), ("wan", J::B(i.wan))])).collect();
+    J::O(vec![("text", J::T(if fgt { exemples::FORTIGATE } else { exemples::STORMSHIELD }.into())), ("ifaces", J::L(l))])
+}
+fn conversion(q: &J) -> J {
+    let texte = q.get("text").texte();
+    let fgt = detecter(texte).unwrap_or(q.get("dir").texte() == "fgt");
+    let opt = Options {
+        ifaces: q.get("ifaces").liste().iter().map(|i| LigneIface {
+            src: i.get("src").texte().into(), dst: i.get("dst").texte().into(), ip: i.get("ip").texte().into(), wan: i.get("wan").vrai(),
+        }).collect(),
+        vdom: q.get("vdom").texte().into(),
+        slot: if let J::N(n) = q.get("slot") { *n as i64 } else { 9 },
+        garder: q.get("keep").vrai(),
+    };
+    let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
+    J::O(vec![("dir", nom(fgt)), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())])
+}

@@ -1,0 +1,547 @@
+//! Lecture d'une conf Stormshield : CSV d'objets, CSV de règles et commandes CLI.
+
+use crate::modele::*;
+use crate::outils::*;
+use std::collections::HashMap;
+
+type Champs = HashMap<String, String>;
+
+/// Champs d'une ligne CSV.
+fn csv_ligne(l: &str, d: char) -> Vec<String> {
+    let (mut o, mut c, mut q) = (vec![], String::new(), false);
+    let mut it = l.chars().peekable();
+    while let Some(x) = it.next() {
+        if q {
+            if x == '"' {
+                if it.peek() == Some(&'"') {
+                    c.push('"');
+                    it.next();
+                } else {
+                    q = false;
+                }
+            } else {
+                c.push(x);
+            }
+        } else if x == '"' {
+            q = true;
+        } else if x == d {
+            o.push(std::mem::take(&mut c));
+        } else {
+            c.push(x);
+        }
+    }
+    o.push(c);
+    o
+}
+fn separateur(l: &str) -> char {
+    if l.matches(';').count() > l.matches(',').count() { ';' } else { ',' }
+}
+/// Paires `cle=valeur` ou `cle="valeur"`.
+fn cles_valeurs(s: &str) -> Champs {
+    let c: Vec<char> = s.chars().collect();
+    let (mut o, mut i) = (Champs::new(), 0);
+    while i < c.len() {
+        let mut j = i;
+        while j < c.len() && est_mot(c[j]) {
+            j += 1;
+        }
+        if !c[i].is_ascii_alphabetic() || c.get(j) != Some(&'=') {
+            i += 1;
+            continue;
+        }
+        let k: String = c[i..j].iter().collect::<String>().to_lowercase();
+        let d = j + 1;
+        let fin = (c.get(d) == Some(&'"')).then(|| c[d + 1..].iter().position(|&x| x == '"')).flatten();
+        let (v, n) = match fin {
+            Some(p) => (d + 1..d + 1 + p, d + p + 2),
+            None => {
+                let e = c[d..].iter().position(|x| x.is_whitespace()).map_or(c.len(), |p| d + p);
+                (d..e, e)
+            }
+        };
+        o.insert(k, c[v].iter().collect());
+        i = n;
+    }
+    o
+}
+/// Commande CLI sans ses paramètres : `OBJECT HOST NEW`.
+fn commande(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let mut fin = c.len();
+    for i in 0..c.len() {
+        if c[i].is_whitespace() {
+            let a = (i..c.len()).find(|&k| !c[k].is_whitespace()).unwrap_or(c.len());
+            let b = (a..c.len()).find(|&k| !est_mot(c[k])).unwrap_or(c.len());
+            if b > a && c.get(b) == Some(&'=') {
+                fin = i;
+                break;
+            }
+        }
+    }
+    c[..fin].iter().collect::<String>().to_uppercase().trim().to_string()
+}
+fn colonne(h: &str) -> String {
+    let h = h.trim();
+    let h = remplace_suites(&h.strip_prefix('#').unwrap_or(h).to_lowercase(), |c| c.is_whitespace() || c == '-', '_');
+    match h.as_str() {
+        "type_slot" | "slot" => "type",
+        "name" | "rule_name" => "rulename",
+        "from" | "src" | "source" => "srctarget",
+        "to" | "dst" | "destination" => "dsttarget",
+        "port" | "dst_port" => "dstport",
+        "src_port" => "srcport",
+        "protocol" => "ipproto",
+        "status" => "state",
+        "log" | "log_level" => "loglevel",
+        "comments" | "description" => "comment",
+        "src_if" => "srcif",
+        "dst_if" => "dstif",
+        "nat_src" => "natsrctarget",
+        "nat_dst" => "natdsttarget",
+        "nat_src_port" => "natsrcport",
+        "nat_dst_port" => "natdstport",
+        _ => return h,
+    }
+    .to_string()
+}
+const COLONNES: &str = " type state action loglevel noconnlog count rate synproxy settos qosid ackqosid qosfairness route inspection antivirus sandboxing antispam ftpfiltering urlfiltering mailfiltering sslfiltering fwservice webportalexcept inbound schedule securityinspection tos ipstate ipproto icmptype icmpcode proto etherproto srcuser srcusertype srcuserdomain srcusermethod srctarget srcportop srcport srcif srcgeo srciprep srchostrep srchostrepop via dsttarget dstportop dstport dstif dstgeo dstiprep dsthostrep dsthostrepop natsrctarget natsrclb natsrcarp natsrcportop natsrcport natsrcportlb natdsttarget natdstlb natdstarp natdstportop natdstport natdstportlb beforevpn enforceipsecforward enforceipsecreverse comment rulename nohasync index position global output ruleid rankid folder smc_folder_prio ";
+
+fn usuels() -> Vec<(&'static str, Vec<Atom>)> {
+    let t = |x| Atom::new(6, x, x);
+    let u = |x| Atom::new(17, x, x);
+    vec![
+        ("http", vec![t(80)]), ("https", vec![t(443)]), ("ssh", vec![t(22)]), ("telnet", vec![t(23)]), ("ftp", vec![t(21)]), ("smtp", vec![t(25)]),
+        ("smtps", vec![t(465)]), ("pop3", vec![t(110)]), ("pop3s", vec![t(995)]), ("imap", vec![t(143)]), ("imaps", vec![t(993)]), ("ldap", vec![t(389)]),
+        ("ldaps", vec![t(636)]), ("dns", vec![t(53), u(53)]), ("dns_udp", vec![u(53)]), ("dns_tcp", vec![t(53)]), ("ntp", vec![u(123)]), ("snmp", vec![u(161)]),
+        ("syslog", vec![u(514)]), ("microsoft-ds", vec![t(445)]), ("microsoft-ts", vec![t(3389)]), ("firewall_srv", vec![t(1300)]), ("http_proxy", vec![t(8080)]),
+    ]
+}
+
+impl Ir {
+    fn ip_v6(&mut self, n: &str) {
+        self.addr.set(n, Addr::new(n, Genre::Bad("objet IPv6 seul".into()), ""));
+    }
+    fn plage(&mut self, n: &str, iv: Option<Iv>, comment: &str, dynamique: bool) {
+        match iv {
+            Some((a, b)) => self.addr.set(n, Addr { dynamique, ..Addr::new(n, Genre::Ip(a, b), comment) }),
+            None => self.ip_v6(n),
+        }
+    }
+    fn reseau(&mut self, n: &str, ip: &str, masque: &str, comment: &str) {
+        let iv = cidr(&format!("{ip}/{masque}")).map(|(ip, l)| (net_start(ip, l), net_start(ip, l) + taille(l) - 1));
+        self.plage(n, iv, comment, false);
+    }
+    fn service(&mut self, n: &str, pr: &str, a: &str, b: &str, comment: &str) {
+        let ps = if pr.to_lowercase().contains("any") { vec![6, 17] } else { proto(&pr.to_lowercase()).into_iter().collect() };
+        let bornes = num(a).zip(num(if b.is_empty() { a } else { b }));
+        let s = match bornes {
+            Some((a, b)) if !ps.is_empty() => Svc::new(n, ps.into_iter().map(|p| Atom::new(p, a, b)).collect(), comment),
+            _ => Svc { why: Some("définition illisible".into()), ..Svc::new(n, vec![], "") },
+        };
+        self.svc.set(n, s);
+    }
+    fn protocole(&mut self, n: &str, p: &str, comment: &str) {
+        let s = match num(p) {
+            Some(p) => Svc::new(n, vec![Atom::new(p, 0, if p == 1 { 255 } else { 65535 })], comment),
+            None => Svc { why: Some("définition illisible".into()), ..Svc::new(n, vec![], "") },
+        };
+        self.svc.set(n, s);
+    }
+    fn voir_iface(&mut self, n: &str) {
+        if !n.is_empty() && !n.eq_ignore_ascii_case("any") && !n.eq_ignore_ascii_case("all") && !self.ifaces.has(n) {
+            self.ifaces.set(n, Iface { name: n.into(), wan: a_prefixe(n, &["out", "wan", "internet"]), ..Default::default() });
+        }
+    }
+}
+
+fn liste(v: Option<&String>) -> Vec<String> {
+    let v = v.map(String::as_str).filter(|v| !v.is_empty()).unwrap_or("any");
+    v.split([',', '|', ';']).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
+}
+fn champ<'a>(o: &'a Champs, k: &str) -> &'a str {
+    o.get(k).map_or("", String::as_str)
+}
+/// Nom d'interface dans `Firewall_x`.
+fn iface_fw(n: &str) -> Option<&str> {
+    sans_prefixe(n, "Firewall_").filter(|x| !x.is_empty())
+}
+fn section_iface(s: &str) -> bool {
+    ["ethernet", "vlan", "bridge", "agg", "wifi", "gretun", "gretap", "ipsec", "loopback", "dialup"]
+        .iter().any(|p| sans_prefixe(s, p).is_some_and(|r| r.chars().all(est_mot)))
+}
+/// `action=` précédé d'un début de mot.
+fn a_cle(l: &str, k: &str) -> bool {
+    l.match_indices(k).any(|(i, _)| l[i + k.len()..].starts_with('=') && !l[..i].chars().next_back().is_some_and(est_mot))
+}
+
+pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
+    let mut ir = Ir::default();
+    if texte.contains('\0') {
+        ir.point("manual", "Fichier", "Fichier binaire : une sauvegarde .na ne peut pas être lue ici. Exporter plutôt les objets et les règles en CSV.");
+        return ir;
+    }
+    let texte = texte.strip_prefix('\u{feff}').unwrap_or(texte);
+    for (n, a) in usuels() {
+        ir.svc.set(n, Svc { auto: true, ..Svc::new(n, a, "") });
+    }
+    let (mut regles, mut csv, mut cli): (Vec<Champs>, Vec<&str>, Vec<&str>) = (vec![], vec![], vec![]);
+    let mut entete: Option<Vec<String>> = None;
+    let (mut delim, mut ignorees, mut inconnues) = (',', 0, Ens::new());
+    let mut ini: Vec<(String, Champs)> = vec![];
+    let mut dans_ini = false;
+    for ligne in texte.split('\n') {
+        let l = ligne.trim();
+        if l.is_empty() {
+            continue;
+        }
+        if let Some(c) = sans_prefixe(l, "CONFIG").filter(|c| c.starts_with(char::is_whitespace)) {
+            cli.push(c.trim_start());
+            entete = None;
+            continue;
+        }
+        let objet = ["host", "range", "fqdn", "network", "service", "protocol", "group", "servicegroup", "router", "time"]
+            .iter().any(|p| sans_prefixe(l, p).is_some_and(|r| r.starts_with([',', ';'])));
+        // Avec une colonne type en tête, une règle commence par filter ou nat.
+        if objet && !entete.as_ref().is_some_and(|h| h[0] != "type" && h.len() > 12) {
+            csv.push(l);
+            continue;
+        }
+        let bas = l.to_lowercase();
+        if (bas.contains("type_slot") || bas.contains("srctarget")) && !l.contains('=') {
+            delim = separateur(l);
+            let h: Vec<String> = csv_ligne(l, delim).iter().map(|x| colonne(x)).collect();
+            h.iter().filter(|x| !COLONNES.contains(&format!(" {x} "))).for_each(|x| {
+                inconnues.add(x);
+            });
+            entete = Some(h);
+            continue;
+        }
+        let sans_diese = bas.strip_prefix('#').unwrap_or(&bas);
+        if sans_diese.starts_with("type,name") || sans_diese.starts_with("type,#name") {
+            continue;
+        }
+        if a_cle(l, "action") && ["srctarget", "dsttarget", "position"].iter().any(|k| a_cle(l, k)) {
+            regles.push(cles_valeurs(l));
+            continue;
+        }
+        if let Some(s) = l.strip_prefix('[').and_then(|x| x.strip_suffix(']')).filter(|x| !x.is_empty()) {
+            dans_ini = section_iface(s);
+            if dans_ini {
+                ini.push((s.into(), Champs::new()));
+            }
+            entete = None;
+            continue;
+        }
+        if dans_ini {
+            if let Some((k, v)) = l.split_once('=').filter(|(k, _)| !k.is_empty() && k.chars().all(est_mot)) {
+                ini.last_mut().unwrap().1.insert(k.to_lowercase(), v.trim().into());
+                continue;
+            }
+        }
+        if let Some(h) = &entete {
+            let o: Champs = h.iter().cloned().zip(csv_ligne(l, delim)).filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k, v.trim().to_string())).collect();
+            if !champ(&o, "action").is_empty() || !champ(&o, "srctarget").is_empty() {
+                regles.push(o);
+                continue;
+            }
+        }
+        if !l.starts_with('#') {
+            ignorees += 1;
+        }
+    }
+    if ignorees > 0 {
+        ir.point("verify", "Fichier", format!("{ignorees} ligne(s) non reconnue(s), ignorée(s)."));
+    }
+    if !inconnues.is_empty() {
+        let l: Vec<_> = inconnues.iter().cloned().collect();
+        ir.point("verify", "CSV de règles", format!("Colonnes inconnues, non prises en compte : {}.", l.join(", ")));
+    }
+    csv.iter().for_each(|l| objet_csv(&mut ir, l));
+
+    let mut slots = Ens::new();
+    let (mut routes, mut ignorees_cli, mut position): (Vec<Champs>, usize, bool) = (vec![], 0, false);
+    for c in cli {
+        let o = cles_valeurs(c);
+        let v = |k| champ(&o, k);
+        let (n, com) = (v("name"), v("comment"));
+        match commande(c).as_str() {
+            "OBJECT HOST NEW" if !v("begin").is_empty() => ir.plage(n, ip2n(v("begin")).zip(ip2n(v("end"))), com, false),
+            "OBJECT HOST NEW" => ir.plage(n, ip2n(v("ip")).map(|a| (a, a)), com, v("resolve") == "dynamic"),
+            "OBJECT NETWORK NEW" => ir.reseau(n, v("ip"), if v("mask").is_empty() { v("prefixlen") } else { v("mask") }, com),
+            "OBJECT FQDN NEW" => ir.addr.set(n, Addr::new(n, Genre::Fqdn(n.into()), com)),
+            "OBJECT SERVICE NEW" => ir.service(n, if v("proto").is_empty() { "any" } else { v("proto") }, v("port"), v("toport"), com),
+            "OBJECT PROTOCOL NEW" => ir.protocole(n, v("protonumber"), com),
+            "OBJECT GROUP NEW" => ir.agrp.set(n, Groupe { members: vec![], comment: com.into() }),
+            "OBJECT SERVICEGROUP NEW" => ir.sgrp.set(n, Groupe { members: vec![], comment: com.into() }),
+            "OBJECT GROUP ADDTO" => {
+                if let Some(g) = ir.agrp.get_mut(v("group")) {
+                    g.members.push(v("node").into());
+                }
+            }
+            "OBJECT SERVICEGROUP ADDTO" => {
+                if let Some(g) = ir.sgrp.get_mut(v("group")) {
+                    g.members.push(v("node").into());
+                }
+            }
+            "FILTER RULE INSERT" => {
+                slots.add(v("index"));
+                position |= !v("position").is_empty() && v("position") != "end";
+                regles.push(o);
+            }
+            "NETWORK ROUTE ADD" => routes.push(o),
+            "NETWORK DEFAULTROUTE SET" => {
+                if v("type") != "ipv6" && !n.is_empty() {
+                    routes.push([("remote", "any"), ("gateway", n)].map(|(a, b)| (a.to_string(), b.to_string())).into());
+                }
+            }
+            h if ["ACTIVATE", "ADDSEP", "FILTER EXPLICIT", "FILTER EXPORT"].iter().any(|x| h.contains(x)) => {}
+            _ => ignorees_cli += 1,
+        }
+    }
+    if ignorees_cli > 0 {
+        ir.skipped.push(("Commandes CLI hors objets, règles et routes".into(), ignorees_cli));
+    }
+    if slots.len() > 1 {
+        ir.point("verify", "Règles", "Plusieurs politiques (index) dans le fichier : elles sont mises bout à bout.");
+    }
+    if position {
+        ir.point("verify", "Règles", "Des commandes INSERT utilisent position= : l'ordre repris est celui du fichier.");
+    }
+
+    // Interfaces : fichier réseau (au mieux), noms vus dans les règles, puis saisie de l'utilisateur.
+    for (s, c) in &ini {
+        let n = if champ(c, "name").is_empty() { s.as_str() } else { champ(c, "name") };
+        let ip = cidr(&format!("{}/{}", champ(c, "address"), champ(c, "mask"))).filter(|_| !champ(c, "mask").is_empty());
+        ir.ifaces.set(n, Iface { name: n.into(), alias: s.clone(), wan: champ(c, "protected") == "0" || a_prefixe(n, &["out", "wan"]), ip, to: String::new() });
+    }
+    for o in &regles {
+        liste(o.get("srcif")).iter().chain(&liste(o.get("dstif"))).for_each(|n| ir.voir_iface(n));
+        for k in ["srctarget", "dsttarget", "natsrctarget", "natdsttarget"] {
+            for n in liste(o.get(k)) {
+                let n = n.strip_prefix('!').unwrap_or(&n);
+                if let Some(i) = iface_fw(n).or_else(|| sans_prefixe(n, "Network_").filter(|x| !x.is_empty())) {
+                    if !["all", "internals", "bridge"].iter().any(|x| i.eq_ignore_ascii_case(x)) && !ir.addr.has(n) {
+                        ir.voir_iface(i);
+                    }
+                }
+            }
+        }
+    }
+    routes.iter().for_each(|o| ir.voir_iface(champ(o, "interface")));
+    ir.appliquer_ifaces(ifaces);
+    for i in ir.ifaces.values().cloned().collect::<Vec<_>>() {
+        let Some((ip, l)) = i.ip else { continue };
+        let (f, n) = (format!("Firewall_{}", i.name), format!("Network_{}", i.name));
+        if !ir.addr.has(&f) {
+            ir.plage(&f, Some((ip, ip)), "Adresse du pare-feu", false);
+        }
+        if !ir.addr.has(&n) {
+            let s = net_start(ip, l);
+            ir.plage(&n, Some((s, s + taille(l) - 1)), &format!("Réseau de l'interface {}", i.name), false);
+        }
+    }
+    ir.addr.values_mut().filter(|o| a_prefixe(&o.name, &["Firewall_"])).for_each(|o| o.fw = true);
+    for o in &routes {
+        let (dest, passe, ifc) = (champ(o, "remote"), champ(o, "gateway"), champ(o, "interface"));
+        let a = if dest == "any" { Some((0, MAX)) } else { ir.addr.get(dest).and_then(Addr::ip) };
+        let l = a.and_then(|(a, b)| Some((a, span_len(a, b)?)));
+        let bh = passe.contains("blackhole") || ifc.contains("blackhole");
+        let gw = if passe.is_empty() || bh { None } else { ip2n(passe).or_else(|| ir.addr.get(passe).and_then(Addr::ip).filter(|(a, b)| a == b).map(|x| x.0)) };
+        match l {
+            Some((net, len)) if passe.is_empty() || bh || gw.is_some() => ir.routes.push(Route {
+                on: champ(o, "state") != "0", net, len, gw, ifc: if bh { String::new() } else { ifc.into() }, comment: champ(o, "comment").into(), blackhole: bh,
+            }),
+            _ => ir.point("manual", format!("Route {dest}"), "Destination ou passerelle non résolue (groupe, routeur ou objet absent)."),
+        }
+    }
+    let ints: Vec<String> = ir.ifaces.values().filter(|i| !i.wan && i.ip.is_some()).map(|i| format!("Network_{}", i.name)).collect();
+    if !ints.is_empty() && !ir.agrp.has("Network_internals") {
+        ir.agrp.set("Network_internals", Groupe { members: ints, comment: "Réseaux internes".into() });
+    }
+    for o in &regles {
+        regle(&mut ir, o);
+    }
+    let dy: Vec<String> = ir.addr.values().filter(|o| o.dynamique && !o.bad()).map(|o| o.name.clone()).collect();
+    for n in dy {
+        ir.point("info", format!("Objet {n}"), "Résolution DNS dynamique : converti avec son adresse IP actuelle.");
+    }
+    ir.verifier_refs();
+    ir
+}
+
+fn objet_csv(ir: &mut Ir, l: &str) {
+    let f = csv_ligne(l, separateur(l));
+    let c = |i: usize| f.get(i).map_or("", String::as_str);
+    let (n, dernier) = (c(1), f.last().map_or("", String::as_str));
+    let membres = || c(2).split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>();
+    match c(0).to_lowercase().as_str() {
+        "host" => ir.plage(n, ip2n(c(2)).map(|a| (a, a)), dernier, c(4).to_lowercase().contains("dynamic")),
+        "range" => ir.plage(n, ip2n(c(2)).zip(ip2n(c(3))), dernier, false),
+        "fqdn" => ir.addr.set(n, Addr::new(n, Genre::Fqdn(n.into()), dernier)),
+        "network" => ir.reseau(n, c(2), if c(3).is_empty() { c(4) } else { c(3) }, dernier),
+        "service" => {
+            let p: Vec<&String> = f[..f.len() - 1].iter().skip(3).filter(|x| chiffres(x)).collect();
+            let b = |i: usize| p.get(i).map_or("", |s| s.as_str());
+            ir.service(n, c(2), b(0), b(1), dernier);
+        }
+        "protocol" => ir.protocole(n, c(2), dernier),
+        "group" => ir.agrp.set(n, Groupe { members: membres(), comment: c(3).into() }),
+        "servicegroup" => ir.sgrp.set(n, Groupe { members: membres(), comment: c(3).into() }),
+        t => ir.addr.set(n, Addr::new(n, Genre::Bad(if t == "router" { "objet routeur" } else { "objet temps" }.into()), "")),
+    }
+}
+
+fn regle(ir: &mut Ir, o: &Champs) {
+    let v = |k: &str| champ(o, k);
+    let nat = v("type").to_lowercase().contains("nat") || v("action") == "nat";
+    let mut r = Regle { name: v("rulename").into(), comment: v("comment").into(), ..Default::default() };
+    r.id = if nat { format!("NAT {}", ir.nats.len() + 1) } else { (ir.rules.len() + 1).to_string() };
+    r.on = !["off", "0", "disable", "disabled", "false"].contains(&v("state").to_lowercase().as_str());
+    let act = if v("action").is_empty() { "pass".into() } else { v("action").to_lowercase() };
+    r.pass = act == "pass";
+    r.reset = act == "reset";
+    let cible = |r: &mut Regle, k: &str| {
+        let mut l = liste(o.get(k));
+        let neg = l.iter().any(|x| x.starts_with('!'));
+        if neg {
+            if l.len() > 1 {
+                r.flag("verify", "Négation sur plusieurs objets : appliquée à toute la liste.");
+            }
+            l.iter_mut().for_each(|x| *x = x.strip_prefix('!').unwrap_or(x).to_string());
+        }
+        for x in l.iter_mut() {
+            let b = x.to_lowercase();
+            if b == "any" || b == "all" {
+                *x = "any".into();
+            } else if b == "internet" {
+                *x = b;
+            }
+        }
+        if l.iter().any(|x| x == "any") {
+            l = vec!["any".into()];
+        }
+        (l, neg)
+    };
+    (r.src, r.src_neg) = cible(&mut r, "srctarget");
+    (r.dst, r.dst_neg) = cible(&mut r, "dsttarget");
+    r.sif = liste(o.get("srcif")).into_iter().filter(|x| x != "any").collect();
+    r.dif = liste(o.get("dstif")).into_iter().filter(|x| x != "any").collect();
+    r.log = ["log", "minor", "major"].contains(&v("loglevel"));
+
+    let pr = if v("ipproto").is_empty() { "any".into() } else { v("ipproto").to_lowercase() };
+    let pn = proto(&pr).or_else(|| ir.svc.get(&pr).and_then(|s| s.atoms.as_ref()).filter(|a| a.len() == 1).map(|a| a[0].p)).filter(|&p| p != 0);
+    let op = if v("dstportop").is_empty() { "eq".into() } else { v("dstportop").to_lowercase() };
+    r.svc = liste(o.get("dstport"));
+    if r.svc.iter().any(|x| x.eq_ignore_ascii_case("any")) {
+        r.svc = vec!["any".into()];
+    }
+    let tous = r.svc.first().is_some_and(|x| x == "any");
+    if tous && pr != "any" {
+        match pn {
+            None => r.flag("manual", format!("Protocole IP « {pr} » inconnu.")),
+            Some(1) => {
+                let t = v("icmptype");
+                r.svc = vec![if t.is_empty() {
+                    ir.nouveau_svc("icmp_all", vec![Atom::new(1, 0, 255)])
+                } else {
+                    let x = num(t).unwrap_or(-1);
+                    if x < 0 {
+                        r.flag("manual", format!("Type ICMP « {t} » non reconnu."));
+                    }
+                    ir.nouveau_svc(&format!("icmp_type_{t}"), vec![Atom::new(1, x, x)])
+                }];
+                if !v("icmpcode").is_empty() {
+                    r.flag("manual", "Code ICMP précis non repris.");
+                }
+            }
+            Some(p @ (6 | 17)) => r.svc = vec![ir.nouveau_svc(&format!("{pr}_all"), vec![Atom::new(p, 1, 65535)])],
+            Some(p) => r.svc = vec![ir.nouveau_svc(&format!("proto_{pr}"), vec![Atom::new(p, 0, 65535)])],
+        }
+    } else if let (false, Some(p @ (6 | 17))) = (tous, pn) {
+        let at = Resolveur::new(ir).svcs(&r.svc).map_or(vec![], |a| a.to_vec());
+        let garde: Vec<Atom> = at.iter().filter(|x| x.p == p).copied().collect();
+        if !garde.is_empty() && garde.len() < at.len() {
+            r.svc = garde.iter().map(|x| ir.nouveau_svc(&format!("{pr}_{}", x.ports()), vec![*x])).collect();
+        }
+    }
+    if op != "eq" && r.svc.first().is_some_and(|x| x != "any") {
+        let at = Resolveur::new(ir).svcs(&r.svc).map_or(vec![], |a| a.to_vec());
+        let debuts = uniq(at.iter().map(|x| x.a.to_string())).len();
+        if at.is_empty() {
+            r.flag("manual", format!("Opérateur de port « {op} » non repris."));
+        } else if at.len() > 2 || (op == "ne" && debuts > 1) {
+            r.flag("manual", format!("Opérateur de port « {op} » sur plusieurs services."));
+        } else {
+            let mut l = vec![];
+            for x in at {
+                let plages = match op.as_str() {
+                    "gt" => vec![(x.b + 1, 65535)],
+                    "lt" => vec![(1, x.a - 1)],
+                    _ => vec![(1, x.a - 1), (x.b + 1, 65535)],
+                };
+                for (a, b) in plages.into_iter().filter(|(a, b)| a <= b) {
+                    l.push(ir.nouveau_svc(&format!("{}_{a}-{b}", pname(x.p).unwrap_or("ip")), vec![Atom::new(x.p, a, b)]));
+                }
+            }
+            r.svc = l;
+        }
+    }
+    let pose = |k: &str| !["", "any", "auto", "none", "0", "off"].contains(&v(k).to_lowercase().as_str());
+    if nat {
+        let t = |k| if v(k) == "original" { "" } else { v(k) };
+        let (s, d) = (t("natsrctarget"), t("natdsttarget"));
+        if !s.is_empty() {
+            r.to_src = Some(iface_fw(s).filter(|i| ir.ifaces.has(i)).map_or(s.to_string(), |i| format!("@if:{i}")));
+        }
+        if !d.is_empty() {
+            r.to_dst = Some(d.into());
+            let p = t("natdstport");
+            if !p.is_empty() {
+                let (a, b) = p.split_once('-').unwrap_or((p, p));
+                r.to_dst_port = Some(match num(a).zip(num(b)) {
+                    Some((a, b)) => ir.nouveau_svc(&format!("port_{p}"), vec![Atom::new(6, a, b), Atom::new(17, a, b)]),
+                    None => p.into(),
+                });
+            }
+        }
+        r.keep = s.is_empty() && d.is_empty();
+        if s.contains(',') || d.contains(',') || pose("natdstlb") || (pose("natsrclb") && v("natsrclb") != "random") {
+            r.flag("manual", "Répartition de charge NAT non reprise.");
+        }
+        ir.nats.push(r);
+        return;
+    }
+    if !["pass", "block", "reset"].contains(&act.as_str()) {
+        r.flag("manual", format!("Action « {act} » sans équivalent direct."));
+    }
+    for (k, l) in [
+        ("srcuser", "utilisateur"), ("srcgeo", "géolocalisation source"), ("dstgeo", "géolocalisation destination"), ("srciprep", "réputation source"),
+        ("dstiprep", "réputation destination"), ("srchostrep", "score de la machine source"), ("dsthostrep", "score de la machine destination"),
+        ("via", "provenance (via)"), ("tos", "champ DSCP"), ("fwservice", "redirection vers un service du pare-feu"), ("srcport", "port source"), ("etherproto", "protocole Ethernet"),
+    ] {
+        if pose(k) {
+            r.flag("manual", format!("Critère non repris : {l} ({}).", v(k)));
+        }
+    }
+    if !["", "anytime", "any"].contains(&v("schedule").to_lowercase().as_str()) {
+        r.flag("manual", format!("Planning « {} » à recréer.", v("schedule")));
+    }
+    if pose("proto") {
+        r.flag("verify", format!("Protocole applicatif « {} » imposé : à reproduire avec le contrôle applicatif.", v("proto")));
+    }
+    if pose("route") {
+        r.flag("verify", format!("Routage par politique vers « {} » à recréer (router policy).", v("route")));
+    }
+    let utm: Vec<&str> = ["antivirus", "sandboxing", "antispam", "ftpfiltering"].into_iter().filter(|k| v(k) == "on")
+        .chain(["urlfiltering", "mailfiltering", "sslfiltering"].into_iter().filter(|k| !v(k).is_empty())).collect();
+    if !utm.is_empty() {
+        r.flag("verify", format!("Inspections à recréer en profils FortiGate : {}.", utm.join(", ")));
+    }
+    if v("inspection") == "firewall" || v("inspection") == "ids" {
+        r.flag("info", format!("Niveau d'inspection Stormshield : {}.", v("inspection")));
+    }
+    if pose("qosid") {
+        r.flag("info", "QoS non reprise.");
+    }
+    ir.rules.push(r);
+}

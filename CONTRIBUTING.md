@@ -15,4 +15,4 @@ Un ticket est public. Ne jamais y joindre une conf complète.
 
 - Pas de dépendance ni d'appel réseau.
 - En cas de doute sur une traduction, la règle sort désactivée et signalée.
-- Ajouter un test dans `tests.html` et vérifier qu'ils passent tous.
+- Ajouter un test dans `tests/conversion.rs` et vérifier que `cargo test` passe.

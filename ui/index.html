@@ -3,101 +3,112 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Aucune connexion sortante possible : la conf ne quitte pas la page. -->
-<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; img-src data:; font-src 'none'; object-src 'none'; frame-src 'none'">
+<!-- La page ne peut parler qu'à Bascule, sur ce PC. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Bascule : convertisseur Stormshield ⇄ FortiGate</title>
 <style>
-:root{--bg:#f4f6f7;--card:#fff;--ink:#17242b;--mute:#5a6b74;--line:#d5dde1;--acc:#0b6e75;--acc-ink:#fff;--ok:#1d7a46;--warn:#96600a;--bad:#b3322b;--code:#f9fafb}
-@media(prefers-color-scheme:dark){:root{--bg:#12191d;--card:#1a2429;--ink:#e4ebee;--mute:#9aabb4;--line:#2f3d44;--acc:#4fb6bd;--acc-ink:#0b1a1c;--ok:#62c48c;--warn:#e0ac55;--bad:#f0857d;--code:#151e22}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
-main{max-width:1440px;margin:0 auto;padding:24px 20px 60px}
-h1{font-size:24px;margin:0;line-height:1.25}h2{font-size:16px;margin:0}
-.sub{color:var(--mute);margin:4px 0 20px}
-.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+:root{color-scheme:light dark;--bg:#fff;--alt:#f4f5f6;--ink:#15191c;--mute:#59636b;--line:#cdd3d7;--acc:#0b5c63;--acc-ink:#fff;--ok:#1a6e40;--warn:#8a5600;--bad:#b02a23}
+@media(prefers-color-scheme:dark){:root{--bg:#14181b;--alt:#1c2226;--ink:#e6eaec;--mute:#9ba7ae;--line:#38434a;--acc:#5cbcc3;--acc-ink:#0b1a1c;--ok:#66c48f;--warn:#dfae5c;--bad:#f0887f}}
+*{box-sizing:border-box;border-radius:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1440px;margin:0 auto;padding:0 24px 48px}
+h1{font-size:20px;line-height:1.2;margin:0}h2{font-size:14px;margin:0;white-space:nowrap}
+p{margin:0}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:20px 0 4px}
+.sub{color:var(--mute);margin-bottom:16px}
 .sp{flex:1}
+.box{border:1px solid var(--line)}
+.block{margin-top:24px}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:49px}
+.tools{flex-wrap:wrap;gap:8px 12px;background:var(--alt)}
 button,select,input{font:inherit;color:inherit}
-button{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:7px 13px;cursor:pointer}
-button:hover{border-color:var(--acc)}button:disabled{opacity:.5;cursor:default}
-:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.seg button{border:0;border-radius:0}.seg [aria-pressed=true]{background:var(--acc);color:var(--acc-ink);font-weight:600}
-.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
-textarea,pre{width:100%;height:400px;margin:10px 0 0;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--code);color:var(--ink);font:12.5px/1.55 Consolas,"Cascadia Mono",monospace;white-space:pre;overflow:auto;resize:vertical;tab-size:4}
-textarea.drag{outline:2px dashed var(--acc)}
-.stats{display:flex;flex-wrap:wrap;gap:8px 32px;margin-top:16px;align-items:baseline}
-.stat b{font-size:26px;font-variant-numeric:tabular-nums;margin-right:6px}
+button,select,input[type=number]{height:32px;border:1px solid var(--line);background:var(--bg);white-space:nowrap}
+button{padding:0 12px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}button:disabled{color:var(--mute);opacity:.55;cursor:default}
+select{padding:0 6px;min-width:0;flex:0 1 auto}
+input[type=number]{width:56px;padding:0 6px}
+input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--acc);vertical-align:middle}
+:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.pri,.seg [aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+.pri{min-width:112px;margin-left:auto}.pri:focus-visible,.seg [aria-pressed=true]:focus-visible{outline-color:var(--ink)}
+.seg{display:flex}.seg button+button{border-left:0}
+label{display:inline-flex;gap:8px;align-items:center}
+#msg{border:1px solid var(--line);border-top:0;padding:7px 12px;min-height:36px;font-weight:600}
+#msg:empty::before{content:"Ouvrir ou coller une conf, puis convertir.";font-weight:400;color:var(--mute)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.grid>section{display:flex;flex-direction:column;min-width:0}.grid>section+section{border-left:0}
+textarea,pre{display:block;width:100%;height:clamp(300px,46vh,600px);margin:0;padding:10px 12px;border:solid var(--line);border-width:1px 0;background:var(--alt);color:var(--ink);font:12.5px/1.55 Consolas,"Cascadia Mono",monospace;white-space:pre;overflow:auto;resize:none;tab-size:4}
+textarea.drag{outline:2px dashed var(--acc);outline-offset:-4px}
+.note{padding:10px 12px;color:var(--mute);font-size:13px;min-height:60px}
 .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.mute{color:var(--mute)}
 .scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%;margin-top:10px}
-th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--mute);font-weight:600;font-size:13px}
-td input[type=text]{width:100%;min-width:110px;padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--code)}
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:20px 0 0;flex-wrap:wrap}
-.tabs button{border:0;background:none;border-bottom:3px solid transparent;border-radius:0;padding:9px 12px}
-.tabs [aria-selected=true]{border-color:var(--acc);font-weight:600}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:7px 12px;border:1px solid var(--line);vertical-align:top}
+th{background:var(--alt);color:var(--mute);font-weight:600;font-size:13px;white-space:nowrap}
+.ifs table{table-layout:fixed;min-width:560px}.ifs th:last-child,.ifs td:last-child{width:72px;text-align:center;vertical-align:middle}
+.ifs th,.ifs td{border-bottom:0}.ifs th:first-child,.ifs td:first-child{border-left:0}.ifs th:last-child,.ifs td:last-child{border-right:0}
+.ifs td{padding:0}.ifs td input[type=text]{width:100%;height:34px;padding:0 11px;border:1px solid transparent;background:none}
+.stats{display:grid;grid-template-columns:repeat(3,1fr) 2fr;border:1px solid var(--line)}
+.stats>*{padding:10px 12px}.stats>*+*{border-left:1px solid var(--line)}
+.stats>span{align-self:stretch;display:flex;align-items:center}
+.stat b{display:block;font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums}
+.tabs{display:flex;flex-wrap:wrap;margin-top:24px;border:1px solid var(--line);border-bottom:0;background:var(--alt)}
+.tabs button{height:38px;border:0;border-right:1px solid var(--line);background:none}
+.tabs [aria-selected=true]{background:var(--bg);font-weight:600;box-shadow:inset 0 2px var(--acc)}
+#panel{padding:12px}#panel>*+*{margin-top:12px}
 .tag{font-weight:600;white-space:nowrap}
-#msg{min-height:22px;margin-top:10px}
-label.chk{display:inline-flex;gap:6px;align-items:center}
-input[type=number]{width:58px;padding:5px;border:1px solid var(--line);border-radius:5px;background:var(--code)}
-select{padding:6px;border:1px solid var(--line);border-radius:5px;background:var(--card)}
-ul{margin:8px 0;padding-left:20px}
+ul{padding-left:20px;margin-bottom:0}
 [hidden]{display:none!important}
-@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}textarea,pre{height:280px}}
+@media(max-width:820px){main{padding:0 12px 32px}.grid{grid-template-columns:minmax(0,1fr)}.grid>section+section{border-left:1px solid var(--line);border-top:0}textarea,pre{height:280px}.stats{grid-template-columns:repeat(3,1fr)}.stats>span{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}.tools .sp{display:none}.tools .seg{flex:1 1 100%}.seg button{flex:1;padding:0 4px}.grid .bar{flex-wrap:wrap}#which{flex:1 1 100%;order:1}.ifs .bar{flex-wrap:wrap}}
 </style>
 </head>
 <body>
 <main>
-  <h1>Bascule <span class="mute">Stormshield ⇄ FortiGate</span></h1>
-  <p class="sub">Tout se passe dans cette page : aucune donnée n'est envoyée. Une règle impossible à traduire fidèlement sort désactivée et signalée.</p>
-  <p class="sub warn">Version bêta : testée sur des confs fictives, jamais sur un équipement réel. Tout relire avant d'importer.</p>
+  <header class="top"><h1>Bascule</h1><span class="mute">Stormshield ⇄ FortiGate</span><span class="sp"></span><span class="warn">Version bêta, jamais testée sur un équipement réel : tout relire avant d'importer.</span></header>
+  <p class="sub">Aucune donnée ne quitte ce PC. Une règle impossible à traduire fidèlement sort désactivée et signalée.</p>
 
-  <div class="bar">
+  <div class="bar tools box">
     <div class="seg" role="group" aria-label="Sens de conversion">
       <button id="d-sns" aria-pressed="true">Stormshield → FortiGate</button>
       <button id="d-fgt" aria-pressed="false">FortiGate → Stormshield</button>
     </div>
-    <button id="sample">Charger un exemple</button>
+    <button id="sample">Exemple</button>
     <span class="sp"></span>
     <label id="vwrap" hidden>VDOM <select id="vdom"></select></label>
     <label id="swrap" hidden>Politique n° <input id="slot" type="number" min="1" max="10" value="9"></label>
-    <label class="chk"><input id="keep" type="checkbox"> Garder les objets inutilisés</label>
+    <label><input id="keep" type="checkbox"> Garder les objets inutilisés</label>
     <button class="pri" id="go">Convertir</button>
   </div>
   <div id="msg" role="status"></div>
 
-  <div class="grid">
-    <section class="card">
+  <div class="grid block">
+    <section class="box">
       <div class="bar"><h2 id="t-in">Conf Stormshield</h2><span class="sp"></span><button id="pick">Ouvrir des fichiers</button><input id="file" type="file" multiple hidden></div>
       <textarea id="in" spellcheck="false" aria-labelledby="t-in"></textarea>
-      <p class="mute" id="hint"></p>
+      <p class="note" id="hint"></p>
     </section>
-    <section class="card">
+    <section class="box">
       <div class="bar"><h2 id="t-out">Conf FortiGate</h2><span class="sp"></span><select id="which" aria-label="Fichier affiché"></select><button id="copy" disabled>Copier</button><button id="dl" disabled>Télécharger</button></div>
       <pre id="out" tabindex="0" aria-labelledby="t-out"></pre>
-      <p class="mute" id="apply"></p>
+      <p class="note" id="apply"></p>
     </section>
   </div>
 
-  <section class="card" style="margin-top:16px">
-    <div class="bar"><h2>Interfaces</h2><span class="mute">L'adresse et le côté WAN servent à déduire les interfaces de chaque règle. Compléter, puis convertir à nouveau.</span><span class="sp"></span><button id="addif">Ajouter une interface</button></div>
+  <section class="box block ifs">
+    <div class="bar"><h2>Interfaces</h2><span class="mute">L'adresse et le côté WAN servent à déduire les interfaces de chaque règle.</span><span class="sp"></span><button id="addif">Ajouter une interface</button></div>
     <div class="scroll"><table><thead><tr><th>Nom source</th><th>Nom cible</th><th>Adresse IP / préfixe</th><th>WAN</th></tr></thead><tbody id="ifs"></tbody></table></div>
   </section>
 
-  <div id="res" hidden>
+  <div id="res" class="block" hidden>
     <div class="stats" id="stats"></div>
     <div class="tabs" role="tablist" id="tabs"></div>
-    <section class="card" id="panel" role="tabpanel" style="border-top:0;border-radius:0 0 8px 8px"></section>
+    <section class="box" id="panel" role="tabpanel"></section>
   </div>
 </main>
-<script src="engine.js"></script>
-<script src="samples.js"></script>
 <script>
 const $ = i => document.getElementById(i);
 const el = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; e.append(...k.filter(x => x !== null && x !== undefined)); return e; };
-let dir = 'sns', res = null, tab = 'rules', stale = false;
+let dir = 'sns', res = null, tab = 'rules', stale = false, turn = 0;
 const V = { sns: 'Stormshield', fgt: 'FortiGate' };
 const HINT = { sns: 'Accepte ensemble : objets exportés en CSV, règles exportées en CSV (CONFIG FILTER EXPORT ou interface web) et commandes CLI « CONFIG … ». Les sauvegardes .na ne sont pas lisibles.', fgt: 'Coller la sauvegarde .conf ou le résultat de « show full-configuration ».' };
 
@@ -109,7 +120,7 @@ function addRow(r) {
   tr.c.forEach(i => tr.append(el('td', '', i))); $('ifs').append(tr);
 }
 function setRows(l) { $('ifs').replaceChildren(); l.forEach(addRow); }
-function touched() { if (res && !stale) { stale = true; msg('Modifications non prises en compte : cliquer sur Convertir.', 'warn'); } }
+function touched() { turn++; if (res && !stale) { stale = true; msg('Modifications non prises en compte : cliquer sur Convertir.', 'warn'); } }
 function msg(t, c) { $('msg').textContent = t; $('msg').className = c || 'mute'; }
 
 function setDir(d, keep) {
@@ -118,20 +129,26 @@ function setDir(d, keep) {
   $('swrap').hidden = d === 'sns'; $('vwrap').hidden = true;
   if (!keep) { $('in').value = ''; setRows([]); } clear();
 }
-function clear() { res = null; stale = false; $('res').hidden = true; $('out').textContent = ''; $('which').replaceChildren(); $('which').hidden = true; $('copy').disabled = $('dl').disabled = true; $('apply').textContent = ''; msg(''); }
+function clear() { turn++; res = null; stale = false; $('res').hidden = true; $('out').textContent = ''; $('which').replaceChildren(); $('which').hidden = true; $('copy').disabled = $('dl').disabled = true; $('apply').textContent = ''; msg(''); }
 
-function run() {
+async function api(path, body) {
+  let r; try { r = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+  catch { throw Error('Bascule ne répond plus. Relancer bascule.exe, puis recharger cette page.'); }
+  const j = await r.json(); if (!r.ok) throw Error(j.erreur); return j;
+}
+async function run() {
   const text = $('in').value; if (!text.trim()) return msg('Coller une conf ou charger un exemple.', 'warn');
-  const g = FW.detect(text); if (g && g !== dir) setDir(g, true);
   for (const r of $('ifs').children) { const v = r.c[2].value.trim(); if (v && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(v)) { r.c[2].style.borderColor = 'var(--bad)'; return msg('Adresse d\'interface invalide : ' + v + '. Format attendu : 10.0.0.1/24.', 'bad'); } }
-  if (dir === 'fgt') {
-    const vd = FW.fgtVdoms(text), cur = $('vdom').value; $('vwrap').hidden = vd.length < 2;
-    $('vdom').replaceChildren(...vd.map(x => new Option(x, x))); if (vd.includes(cur)) $('vdom').value = cur;
-  }
-  try { res = FW.convert(text, dir, { ifaces: rows(), vdom: $('vdom').value, slot: Math.min(10, Math.max(1, +$('slot').value || 9)), keepUnused: $('keep').checked }); }
-  catch (e) { clear(); console.error(e); return msg('La conversion a échoué : ' + e.message, 'bad'); }
+  const me = ++turn; let j; msg('Conversion en cours…');
+  try { j = await api('/api/convertir', { text, dir, ifaces: rows(), vdom: $('vdom').value, slot: +$('slot').value || 9, keep: $('keep').checked }); }
+  catch (e) { if (me === turn) { clear(); msg('La conversion a échoué : ' + e.message, 'bad'); } return; }
+  // Une saisie ou une autre conversion est passée entre-temps : ce résultat est périmé.
+  if (me !== turn) { if ($('msg').textContent === 'Conversion en cours…') msg('Modifications non prises en compte : cliquer sur Convertir.', 'warn'); return; }
+  if (j.dir !== dir) setDir(j.dir, true);
+  $('vwrap').hidden = j.vdoms.length < 2; const vd = $('vdom').value; $('vdom').replaceChildren(...j.vdoms.map(x => new Option(x, x))); if (j.vdoms.includes(vd)) $('vdom').value = vd;
+  res = j.res;
   stale = false; setRows(res.ifaces);
-  if (!res.stats.rules && !res.stats.addr && !res.stats.svc && !res.stats.routes) { const i = res.ir.issues[0]; clear(); return msg(i ? i.msg : 'Aucun objet ni règle reconnu dans ce texte.', 'bad'); }
+  if (!res.stats.rules && !res.stats.addr && !res.stats.svc && !res.stats.routes) { const i = res.issues[0]; clear(); return msg(i ? i.msg : 'Aucun objet ni règle reconnu dans ce texte.', 'bad'); }
   $('which').hidden = false; $('which').replaceChildren(...res.files.map(f => new Option(f.label, f.id))); show();
   $('apply').textContent = dir === 'sns' ? 'À relire, puis importer sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.' : 'À relire, puis exécuter sur un équipement de test. Choisir un numéro de politique inactif : le script y ajoute ses règles. Sauvegarder la conf avant.';
   const v = res.verify, w = v ? v.diffs.filter(d => d.wider).length : 0, o = v ? v.diffs.filter(d => !d.wider && !d.expected).length + v.nat.diffs.filter(d => !d.known).length : 0;
@@ -151,16 +168,16 @@ const table = (h, r) => { const t = el('table'), th = el('tr'); h.forEach(x => t
 const lines = l => { const d = el('div'); l.forEach(x => d.append(el('div', '', x))); return d; };
 const ST = t => t.off ? ['À la main', 'bad'] : t.flags.some(f => f.sev === 'verify') ? ['À vérifier', 'warn'] : ['Reprise', 'ok'];
 function tabs() {
-  const v = res.verify, T = [['rules', `Règles (${res.trace.length})`], ['issues', `Points d'attention (${res.ir.issues.length + res.ir.skipped.length})`], ['audit', `Audit (${res.audit.length})`], ['verify', 'Contre-vérification'], ['names', `Renommages (${res.renamed.length})`]];
+  const v = res.verify, T = [['rules', `Règles (${res.trace.length})`], ['issues', `Points d'attention (${res.issues.length + res.skipped.length})`], ['audit', `Audit (${res.audit.length})`], ['verify', 'Contre-vérification'], ['names', `Renommages (${res.renamed.length})`]];
   $('tabs').replaceChildren(...T.map(([k, l]) => { const b = el('button', '', l); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', k === tab); b.onclick = () => { tab = k; tabs(); }; return b; }));
   const P = $('panel'); P.replaceChildren();
   if (tab === 'rules') {
     const b = el('button', '', 'Exporter le rapport (CSV)'); b.onclick = report; P.append(b);
-    P.append(table(['Règle source', 'Nom', 'Résultat', 'État', 'Détail'], res.trace.map(t => { const [l, c] = ST(t); return [t.from, t.r.name || '', t.to, el('span', 'tag ' + c, l), t.flags.length ? lines(t.flags.map(f => f.msg)) : (t.r.on ? '' : 'Déjà désactivée à l\'origine.')]; })));
+    P.append(table(['Règle source', 'Nom', 'Résultat', 'État', 'Détail'], res.trace.map(t => { const [l, c] = ST(t); return [t.from, t.name, t.to.replace(/ /g, '\u00a0'), el('span', 'tag ' + c, l), t.flags.length ? lines(t.flags.map(f => f.msg)) : (t.on ? '' : 'Déjà désactivée à l\'origine.')]; })));
   } else if (tab === 'issues') {
-    if (!res.ir.issues.length && !res.ir.skipped.length) P.append(el('p', 'ok', 'Rien à signaler en dehors des règles.'));
-    if (res.ir.issues.length) P.append(table(['Niveau', 'Élément', 'Détail'], res.ir.issues.map(i => [el('span', 'tag ' + { manual: 'bad', verify: 'warn', info: 'mute' }[i.sev], { manual: 'À la main', verify: 'À vérifier', info: 'Info' }[i.sev]), i.where, i.msg])));
-    if (res.ir.skipped.length) { P.append(el('h2', '', 'Présent dans la conf source, non repris')); const u = el('ul'); res.ir.skipped.forEach(s => u.append(el('li', '', `${s.what} : ${s.count}`))); P.append(u); }
+    if (!res.issues.length && !res.skipped.length) P.append(el('p', 'ok', 'Rien à signaler en dehors des règles.'));
+    if (res.issues.length) P.append(table(['Niveau', 'Élément', 'Détail'], res.issues.map(i => [el('span', 'tag ' + { manual: 'bad', verify: 'warn', info: 'mute' }[i.sev], { manual: 'À la main', verify: 'À vérifier', info: 'Info' }[i.sev]), i.where, i.msg])));
+    if (res.skipped.length) { P.append(el('h2', '', 'Présent dans la conf source, non repris')); const u = el('ul'); res.skipped.forEach(s => u.append(el('li', '', `${s.what} : ${s.count}`))); P.append(u); }
   } else if (tab === 'audit') {
     P.append(el('p', 'mute', 'Analyse de la conf d\'origine. Rien n\'est supprimé automatiquement.'));
     P.append(res.audit.length ? table(['Constat', 'Gravité', 'Règle', 'Détail'], res.audit.map(a => [a.type, el('span', 'tag ' + { high: 'bad', medium: 'warn', info: 'mute' }[a.sev], { high: 'Haute', medium: 'Moyenne', info: 'Info' }[a.sev]), a.id, a.msg])) : el('p', 'ok', 'Aucun constat.'));
@@ -170,27 +187,21 @@ function tabs() {
     P.append(el('p', 'mute', 'Simulation interne sur source, destination, service, interfaces et NAT. Elle ne couvre ni l\'inspection, ni le comportement réel des équipements.'));
     if (v.diffs.length) P.append(table(['Règle source', 'Avant', 'Après', 'Flux', 'Exemple', 'Lecture'], v.diffs.map(d => [d.id, d.from, d.to, String(d.count), d.ex, el('span', 'tag ' + (d.wider ? 'bad' : d.expected ? 'mute' : 'warn'), d.wider ? 'Accès élargi : à corriger' : d.expected ? 'Attendu : règle désactivée' : 'Plus strict : à vérifier')])));
     if (v.blind) P.append(el('p', 'warn', 'Aucune adresse d\'interface connue : le chemin des flux est tiré au hasard. Compléter le tableau des interfaces pour un résultat plus sûr.'));
-    const hn = el('h2', '', 'NAT'); hn.style.marginTop = '20px'; P.append(hn, el('p', '', v.nat.n ? `Sur ${v.nat.n} flux autorisés des deux côtés, ${v.nat.same} ont la même translation, ${v.nat.n - v.nat.same} diffèrent.` : 'Aucun flux autorisé des deux côtés à comparer.'));
+    P.append(el('h2', '', 'NAT'), el('p', '', v.nat.n ? `Sur ${v.nat.n} flux autorisés des deux côtés, ${v.nat.same} ont la même translation, ${v.nat.n - v.nat.same} diffèrent.` : 'Aucun flux autorisé des deux côtés à comparer.'));
     if (v.nat.diffs.length) P.append(table(['Règle source', 'Translation avant', 'Translation après', 'Flux', 'Exemple', 'Lecture'], v.nat.diffs.map(d => [d.id, d.from, d.to, String(d.count), d.ex, el('span', 'tag ' + (d.known ? 'mute' : 'warn'), d.known ? 'Déjà signalé sur la règle' : v.blind ? 'Incertain : compléter les interfaces' : 'À vérifier')])));
   } else P.append(res.renamed.length ? table(['Nom d\'origine', 'Nom produit'], res.renamed) : el('p', 'ok', 'Aucun objet renommé.'));
 }
 function save(name, text, type) { const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/plain;charset=utf-8' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
-function report() {
-  const N = { manual: 'À la main', verify: 'À vérifier', info: 'Info', high: 'Haute', medium: 'Moyenne' };
-  const q = s => { s = String(s || ''); if (/^[=+\-@\t]/.test(s)) s = '\'' + s; return '"' + s.replace(/"/g, '""') + '"'; }, L = [['Type', 'Source', 'Nom', 'Résultat', 'État', 'Détail']];
-  res.trace.forEach(t => L.push(['Règle', t.from, t.r.name, t.to, ST(t)[0], t.flags.map(f => f.msg).join(' | ')]));
-  res.ir.issues.forEach(i => L.push(['Attention', i.where, '', '', N[i.sev], i.msg])); res.ir.skipped.forEach(s => L.push(['Non repris', s.what, '', '', '', s.count])); res.audit.forEach(a => L.push(['Audit', a.id, a.type, '', N[a.sev], a.msg]));
-  save('rapport-migration.csv', '\uFEFF' + L.map(r => r.map(q).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
-}
+const report = () => save('rapport-migration.csv', res.rapport, 'text/csv;charset=utf-8');
 async function read(files) {
   try { await load(files); } catch (e) { console.error(e); clear(); msg('Lecture impossible (dossier, fichier déplacé ou accès refusé) : ' + e.message, 'bad'); }
 }
 async function load(files) {
   const t = []; for (const f of files) { if (f.size > 60e6) { msg(f.name + ' dépasse 60 Mo.', 'bad'); return; } const b = new Uint8Array(await f.arrayBuffer()); let s = new TextDecoder('utf-8').decode(b); if (s.includes('\uFFFD')) s = new TextDecoder('windows-1252').decode(b); t.push(s); }
-  if (!t.length) return; clear(); setRows([]); $('in').value = t.join('\n'); run();
+  if (!t.length) return; clear(); setRows([]); $('in').value = t.join('\n'); await run();
 }
 $('d-sns').onclick = () => dir !== 'sns' && setDir('sns'); $('d-fgt').onclick = () => dir !== 'fgt' && setDir('fgt');
-$('sample').onclick = () => { clear(); $('in').value = SAMPLES[dir].text; setRows(SAMPLES[dir].ifaces); run(); };
+$('sample').onclick = async () => { try { const s = await api('/api/exemple/' + dir); clear(); $('in').value = s.text; setRows(s.ifaces); run(); } catch (e) { msg(e.message, 'bad'); } };
 $('go').onclick = run; $('in').oninput = touched; $('which').onchange = show; $('addif').onclick = () => { addRow({}); $('ifs').lastChild.c[0].focus(); };
 $('slot').onchange = $('keep').onchange = $('vdom').onchange = () => res && run();
 $('pick').onclick = () => $('file').click(); $('file').onchange = e => { read([...e.target.files]); e.target.value = ''; };

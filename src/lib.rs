@@ -1,0 +1,24 @@
+//! Convertisseur Stormshield SNS <-> FortiGate.
+//!
+//! Chaque conf est lue vers un modèle commun, puis écrite dans l'autre syntaxe.
+//! Le modèle raisonne AVANT NAT, comme Stormshield : une règle qui publie un serveur
+//! vise l'adresse publique, et la translation est décrite à part dans `Ir::nats`.
+//!
+//! Principe : ne jamais élargir un accès en silence. Une règle qui ne peut pas être
+//! traduite fidèlement est écrite DÉSACTIVÉE et signalée (sévérité `manual`).
+
+pub mod audit;
+pub mod convertir;
+pub mod ecrit_fgt;
+pub mod ecrit_sns;
+pub mod exemples;
+pub mod json;
+pub mod lit_fgt;
+pub mod lit_sns;
+pub mod modele;
+pub mod outils;
+pub mod serveur;
+pub mod verif;
+
+pub use convertir::{convertir, detecter, Options, Resultat};
+pub use modele::{LigneIface, Marque};
