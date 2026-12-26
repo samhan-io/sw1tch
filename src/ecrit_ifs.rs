@@ -21,7 +21,7 @@ fn port_fgt(n: &str) -> bool {
 }
 fn nom_valide(n: &str, fgt: bool) -> bool {
     if fgt {
-        return !n.is_empty() && n.chars().count() <= 15 && !n.chars().any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\' | '<' | '>' | '(' | ')' | '#'));
+        return !n.is_empty() && n.chars().count() <= 15 && !["any", "all", "none"].iter().any(|x| n.eq_ignore_ascii_case(x)) && !n.chars().any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\' | '<' | '>' | '(' | ')' | '#'));
     }
     !n.is_empty()
         && n.chars().all(|c| est_mot(c) || c == '-' || c == '.')
@@ -29,8 +29,13 @@ fn nom_valide(n: &str, fgt: bool) -> bool {
         && !a_prefixe(n, &["firewall", "network", "loopback", "serial", "agg", "bridge", "dialup", "ethernet", "vlan", "wifi"])
 }
 
+/// Nom d'interface sans caractère qui pourrait couper une commande Stormshield.
+pub fn nom_sur(n: &str) -> String {
+    remplace_suites(n, |c| !(est_mot(c) || c == '-' || c == '.'), '_')
+}
+
 /// Une interface créée ne doit pas prendre le nom d'un port physique de la cible.
-fn nom_libre(n: &str, fgt: bool) -> bool {
+pub fn nom_libre(n: &str, fgt: bool) -> bool {
     nom_valide(n, fgt) && !(if fgt { port_fgt(n) } else { port_sns(n).is_some() })
 }
 
@@ -38,7 +43,7 @@ fn nom_libre(n: &str, fgt: bool) -> bool {
 pub fn nommer(ir: &mut Ir, fgt: bool) {
     let mut pris: HashSet<String> = ir.ifaces.keys().map(|n| ir.map_if(n).to_lowercase()).collect();
     let mut faits = vec![];
-    for i in ir.ifaces.values_mut().filter(|i| i.a_creer() && (i.to.is_empty() || i.to == i.name) && !nom_libre(&i.name, fgt)) {
+    for i in ir.ifaces.values_mut().filter(|i| (i.a_creer() || (fgt && i.genre == TypeIf::Tunnel)) && (i.to.is_empty() || i.to == i.name) && !nom_libre(&i.name, fgt)) {
         let s: String = i.name.chars().filter_map(sans_accent).collect();
         let s = remplace_suites(&s, |c| !(est_mot(c) || c == '-' || c == '.'), '_');
         let base = if nom_libre(&tronque(&s, if fgt { 15 } else { 60 }), fgt) { s } else { format!("if_{s}") };

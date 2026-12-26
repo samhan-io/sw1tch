@@ -197,11 +197,24 @@ pub fn verifier(src: &Ir, texte: &str, vers_fgt: bool, tbl: &[LigneIface]) -> Ve
         dst.appliquer_ifaces(&retour);
     }
     dst.routes = src.routes.iter().map(|r| Route { ifc: if r.ifc.is_empty() { String::new() } else { src.map_if(&r.ifc) }, ..r.clone() }).collect();
-    let rev: HashMap<String, String> = tbl.iter().zip(&retour).map(|(t, r)| (t.src.clone(), r.src.clone())).collect();
+    let mut rev: HashMap<String, String> = tbl.iter().zip(&retour).map(|(t, r)| (t.src.clone(), r.src.clone())).collect();
+    if !vers_fgt {
+        // Côté Stormshield, un tunnel n'est pas une interface : seule la provenance se teste.
+        rev.extend(src.tunnels.iter().map(|t| (t.nom.clone(), "@ipsec".to_string())));
+        dst.rules.iter_mut().filter(|r| r.via_ipsec).for_each(|r| r.sif = vec!["@ipsec".into()]);
+    }
+    // Un tunnel ne transporte que ses propres couples de réseaux. `None` : pas de tunnel de ce côté.
+    let transporte = |i: &Option<String>, distant: &Bout, local: &Bout| {
+        let t = i.as_ref().and_then(|i| src.tunnel(i))?;
+        let (Bout::Ip(d), Bout::Ip(l)) = (distant, local) else { return Some((true, true)) };
+        let dans = |v: &[Iv], n: &i64| v.iter().any(|x| n >= &x.0 && n <= &x.1);
+        Some((dans(&t.reseaux(true), d), t.liens.iter().any(|x| x.on && dans(&x.local, l) && dans(&x.distant, d))))
+    };
     let a = compiler(src, None, &rev);
     let b = compiler(&dst, Some(&rev), &HashMap::new());
     let rt = Routage::new(src);
-    let nets: Vec<(i64, i64)> = src.ifaces.values().filter_map(|i| i.ip).filter(|x| x.1 < 32).map(|(a, l)| (net_start(a, l), l)).collect();
+    let nets: Vec<(i64, i64)> = src.ifaces.values().filter_map(|i| i.ip).filter(|x| x.1 < 32).map(|(a, l)| (net_start(a, l), l))
+        .chain(src.tunnels.iter().flat_map(|t| [true, false].into_iter().flat_map(|d| t.reseaux(d))).filter(|v| *v != (0, MAX)).flat_map(crate::vpn::reseaux)).collect();
     let noms: Vec<String> = src.ifaces.keys().cloned().collect();
     let wans = src.wans();
     const PORTS: [(i64, i64); 8] = [(6, 80), (6, 443), (6, 22), (17, 53), (1, 8), (6, 3389), (17, 40000), (47, 0)];
@@ -233,9 +246,19 @@ pub fn verifier(src: &Ir, texte: &str, vers_fgt: bool, tbl: &[LigneIface]) -> Ve
                 de_regle.or_else(|| if matches!(x, Bout::Nom(_)) { h.un(&wans) } else { None }).or_else(|| h.un(&noms))
             };
             let (si, di) = (iface(&s, &c.r.sif), iface(&d, &c.r.dif));
+            // Un tunnel ne transporte que ses propres réseaux.
+            let (entre, sort) = (transporte(&si, &s, &d), transporte(&di, &d, &s));
+            if entre.is_some_and(|x| !x.1) || sort.is_some_and(|x| !x.0) {
+                continue;
+            }
+            let perdu = sort.is_some_and(|x| !x.1);
             let k = Flux { s, d, p, port, si, di };
             let (x, y) = (a.decider(&k), b.decider(&k));
-            let (px, py) = (x.is_some_and(|x| x.r.pass), y.is_some_and(|y| y.r.pass));
+            // FortiGate jette ce qu'aucune phase 2 ne transporte ; côté Stormshield ce flux prend une autre route.
+            if perdu && (!src.fgt || !x.is_some_and(|x| x.r.dif.iter().any(|i| src.tunnel(i).is_some()))) {
+                continue;
+            }
+            let (px, py) = (!perdu && x.is_some_and(|x| x.r.pass), y.is_some_and(|y| y.r.pass));
             o.n += 1;
             let mot = |p: bool| if p { "pass" } else { "block" }.to_string();
             if px != py {

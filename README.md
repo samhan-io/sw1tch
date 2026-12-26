@@ -1,14 +1,16 @@
 # sw1tch
 
+Un projet de **Thomas SAUTIER @Samhan**.
+
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
-Première conversion disponible : règles et interfaces de pare-feu **Stormshield ⇄ FortiGate**, dans les deux sens. D'autres équipements sont envisagés, y compris hors pare-feu.
+Première conversion disponible : règles, interfaces et tunnels IPsec de pare-feu **Stormshield ⇄ FortiGate**, dans les deux sens. D'autres équipements sont envisagés, y compris hors pare-feu.
 
 > **Version bêta.** Testée sur des confs fictives, jamais sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
 
-*English: local, translates firewall rules and interfaces between Stormshield SNS and FortiGate, both ways. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
+*English: local, translates firewall rules, interfaces and site-to-site IPsec tunnels between Stormshield SNS and FortiGate, both ways. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
 
-![Conversion d'une conf Stormshield vers FortiGate](docs/conversion.jpg)
+![Synthèse d'une conversion FortiGate vers Stormshield](docs/conversion.jpg)
 
 ## Principes
 
@@ -36,7 +38,7 @@ Le sens est reconnu tout seul. `interfaces.txt` contient une interface par ligne
 | Stormshield → FortiGate | Objets et règles en CSV, commandes CLI `CONFIG …` | Script FortiOS |
 | FortiGate → Stormshield | Sauvegarde `.conf` ou `show full-configuration` | Commandes CLI, objets en CSV |
 
-Les interfaces sortent dans un fichier à part : `fortigate-interfaces.conf` ou `stormshield-interfaces.txt`. L'importer avant les règles, après l'avoir relu.
+Les interfaces sortent dans un fichier à part : `fortigate-interfaces.conf` ou `stormshield-interfaces.txt`. L'importer avant les règles, après l'avoir relu. Les tunnels IPsec ont aussi leur fichier (`fortigate-vpn.conf` ou `stormshield-vpn.txt`), à importer après les interfaces, et avant les routes et les règles.
 
 ![Rapport règle par règle](docs/rapport.jpg)
 
@@ -50,6 +52,20 @@ Le port physique n'est jamais deviné : indiquer son équivalent dans « Nom cib
 
 Sans rôle dans la conf FortiGate, une interface en DHCP, en PPPoE ou avec une adresse publique est tenue pour externe. Ce choix est signalé et se corrige avec la case WAN.
 
+## Tunnels IPsec site à site
+
+Correspondant, version IKE, propositions, groupes DH, PFS, durées de vie, identités et réseaux échangés sont repris, avec toutes les valeurs écrites. Côté FortiGate, les routes vers les réseaux distants sont ajoutées, avec une route « blackhole » pour que rien ne parte en clair si le tunnel tombe.
+
+- **Les clés ne sont jamais recopiées.** Leur place reste vide en fin de ligne : les saisir avant d'importer.
+- **Les règles suivent leur tunnel.** Si un tunnel n'est pas créé ou sort désactivé, ses règles sortent désactivées aussi.
+- Côté Stormshield, qui n'a pas d'interface de tunnel, une règle est limitée aux réseaux que le tunnel transporte. Les réseaux joints par un autre chemin sont exclus du tunnel (`peer=none`).
+- Côté FortiGate, le NAT n'est appliqué au trafic d'un tunnel que si `beforevpn=on` le demandait.
+- Un réglage qui n'est pas compris est nommé dans le rapport, jamais ignoré en silence.
+- Une proposition sans équivalent est retirée et signalée, jamais remplacée par une plus faible.
+- Un tunnel sort désactivé s'il est ouvert à tous les réseaux (0.0.0.0/0), en mode agressif, avec certificat, avec DES, MD5 ou le groupe DH 1, ou s'il vise les mêmes réseaux qu'un autre tunnel.
+- Il n'est pas créé si le correspondant n'a pas d'adresse fixe, ou si un réglage indispensable manque.
+- Côté Stormshield, les tunnels se lisent depuis des commandes `CONFIG IPSEC …`. Les fichiers VPN d'une sauvegarde ne sont pas lus.
+
 ## Avant la mise en production
 
 Une règle dont l'adresse, le service ou une condition ne se traduit pas sort **désactivée** : le flux serait coupé. Ces règles sont réunies dans l'onglet « À régler avant la mise en production » et en tête du rapport CSV. Ne pas basculer tant qu'il en reste.
@@ -58,11 +74,13 @@ Si seule l'interface manque, la règle reste active avec `any`, et c'est signal�
 
 ## Limites connues
 
-- Non convertis : VPN IPsec et SSL, utilisateurs, plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), routage dynamique, serveurs DHCP.
-- Interfaces à refaire à la main : accès d'administration (aucun `allowaccess` n'est écrit), ponts, tunnels, Wi-Fi, PPPoE, VLAN dans un VLAN (QinQ). Un LACP statique n'a pas d'équivalent Stormshield.
+- Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), utilisateurs, plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), routage dynamique, serveurs DHCP.
+- Interfaces à refaire à la main : accès d'administration (aucun `allowaccess` n'est écrit), ponts, interfaces de tunnel, Wi-Fi, PPPoE, VLAN dans un VLAN (QinQ). Un LACP statique n'a pas d'équivalent Stormshield.
 - Un port physique sans adresse, qui ne porte ni VLAN ni agrégat, n'est pas repris, mais il est listé dans les points d'attention.
 - Un portail captif n'est pas repris : les règles qui en dépendent sortent désactivées.
 - Les commandes d'interfaces viennent de la documentation officielle, mais n'ont pas été essayées sur un équipement réel. Avant import, vérifier l'adresse des ports existants pour ne pas perdre l'accès.
+- La conversion des tunnels n'a pas été essayée sur un équipement réel. Tester chaque tunnel, et vérifier que rien ne passe quand il est coupé.
+- Les noms d'algorithmes IPsec Stormshield ne sont pas tous publiés pour la ligne de commande : les contrôler après l'import.
 - Les sauvegardes Stormshield `.na` ne sont pas lisibles : exporter en CSV.
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
 - La contre-vérification couvre le filtrage et le NAT, par échantillonnage : elle repère des erreurs, elle ne prouve pas leur absence. Sans adresses d'interfaces, elle est moins sûre.
@@ -84,4 +102,4 @@ Le plus utile : des extraits de vraies confs **anonymisés**. Lire d'abord [CONT
 
 ## Licence
 
-[GPLv3](LICENSE). Projet indépendant, sans lien avec Stormshield ni Fortinet. Les noms cités sont des marques de leurs propriétaires.
+[GPLv3](LICENSE). Projet indépendant de Thomas SAUTIER @Samhan, sans lien avec Stormshield ni Fortinet. Les noms cités sont des marques de leurs propriétaires.

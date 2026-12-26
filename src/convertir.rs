@@ -5,7 +5,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{ecrit_fgt, ecrit_ifs, ecrit_sns, lit_fgt, lit_sns};
+use crate::{ecrit_fgt, ecrit_ifs, ecrit_sns, lit_fgt, lit_sns, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -32,6 +32,7 @@ pub struct Stats {
     pub nats: usize,
     pub routes: usize,
     pub ifaces: usize,
+    pub tunnels: usize,
 }
 pub struct Resultat {
     pub ir: Ir,
@@ -49,7 +50,7 @@ pub struct Resultat {
 pub fn detecter(t: &str) -> Option<bool> {
     let section = |l: &str| {
         l.trim_start().strip_prefix("config ").is_some_and(|r| {
-            ["system", "firewall", "vdom", "global", "router"].iter().any(|s| r.strip_prefix(s).is_some_and(|f| !f.chars().next().is_some_and(est_mot)))
+            ["system", "firewall", "vdom", "global", "router", "vpn"].iter().any(|s| r.strip_prefix(s).is_some_and(|f| !f.chars().next().is_some_and(est_mot)))
         })
     };
     if t.lines().any(section) {
@@ -57,7 +58,7 @@ pub fn detecter(t: &str) -> Option<bool> {
     }
     let bas = t.to_lowercase();
     let sns = bas.contains("type_slot") || bas.contains("srctarget")
-        || t.lines().any(|l| l.trim_start().strip_prefix("CONFIG ").is_some_and(|r| ["OBJECT ", "FILTER ", "NETWORK "].iter().any(|s| r.starts_with(s))))
+        || t.lines().any(|l| l.trim_start().strip_prefix("CONFIG ").is_some_and(|r| ["OBJECT ", "FILTER ", "NETWORK ", "IPSEC "].iter().any(|s| r.starts_with(s))))
         || bas.lines().any(|l| ["host,", "network,", "service,", "range,", "group,"].iter().any(|s| l.starts_with(s)))
         || t.lines().any(|l| l.trim().strip_prefix('[').and_then(|l| l.strip_suffix(']')).is_some_and(lit_sns::section_iface));
     sns.then_some(false)
@@ -83,8 +84,14 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     }
     let audit = auditer(&ir);
     ecrit_ifs::nommer(&mut ir, !de_fgt);
+    vpn::juger(&mut ir, !de_fgt);
     let mut s = if de_fgt { ecrit_sns::ecrire(&ir, opt.garder, opt.slot.clamp(1, 10)) } else { ecrit_fgt::ecrire(&ir, opt.garder) };
     s.fichiers.push(if de_fgt { ecrit_ifs::stormshield(&ir, &mut s.points) } else { ecrit_ifs::fortigate(&ir, &mut s.points) });
+    if !ir.tunnels.is_empty() {
+        let (f, t) = if de_fgt { vpn::stormshield(&ir, opt.slot.clamp(1, 10), &mut s.points) } else { vpn::fortigate(&ir, &mut s.points) };
+        s.fichiers.push(f);
+        s.trace.extend(t);
+    }
     ir.issues.extend(s.points);
     let ifaces: Vec<(LigneIface, String)> = ir.ifaces.values().map(|i| (
         LigneIface { src: i.name.clone(), dst: ir.map_if(&i.name), ip: i.ip.map_or(String::new(), |(a, l)| format!("{}/{l}", n2ip(a))), wan: i.wan },
@@ -100,7 +107,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         v
     });
     let mut par: Carte<usize> = Carte::new();
-    for t in &s.trace {
+    for t in s.trace.iter().filter(|t| !t.tunnel()) {
         let w = if t.off { 2 } else { usize::from(t.flags.iter().any(|f| f.sev == "verify")) };
         let w = w.max(par.get(&t.de).copied().unwrap_or(0));
         par.set(&t.de, w);
@@ -109,7 +116,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     let stats = Stats {
         rules: par.len(), ok: nb(0), check: nb(1), manual: nb(2),
         addr: ir.addr.len() + ir.agrp.len(), svc: ir.svc.values().filter(|s| !s.auto).count() + ir.sgrp.len(),
-        nats: ir.nats.iter().filter(|x| !x.keep).count(), routes: ir.routes.len(), ifaces: ir.ifaces.values().filter(|i| i.genre != TypeIf::Inconnu).count(),
+        nats: ir.nats.iter().filter(|x| !x.keep).count(), routes: ir.routes.len(), ifaces: ir.ifaces.values().filter(|i| !matches!(i.genre, TypeIf::Inconnu | TypeIf::Tunnel)).count(), tunnels: ir.tunnels.len(),
     };
     Resultat { ir, ifaces, fichiers: s.fichiers, trace: s.trace, renommes: s.renommes, audit, verif, stats }
 }
@@ -143,7 +150,7 @@ impl Resultat {
     }
     pub fn vide(&self) -> bool {
         let s = &self.stats;
-        s.rules + s.addr + s.svc + s.routes + s.ifaces == 0
+        s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0
     }
     /// Rapport CSV, lisible dans un tableur.
     pub fn rapport(&self) -> String {
@@ -155,7 +162,7 @@ impl Resultat {
             ligne(["À régler avant la mise en production", &t.de, &t.nom, &t.vers, t.effet(), &t.flux]);
         }
         for t in &self.trace {
-            ligne(["Règle", &t.de, &t.nom, &t.vers, etat(t), &t.flags.iter().map(|f| f.msg.clone()).collect::<Vec<_>>().join(" | ")]);
+            ligne([if t.tunnel() { "Tunnel VPN" } else { "Règle" }, &t.de, &t.nom, &t.vers, etat(t), &t.flags.iter().map(|f| f.msg.clone()).collect::<Vec<_>>().join(" | ")]);
         }
         self.ir.issues.iter().for_each(|i| ligne(["Attention", &i.lieu, "", "", niveau(i.sev), &i.msg]));
         self.ir.skipped.iter().for_each(|(s, n)| ligne(["Non repris", s, "", "", "", &n.to_string()]));
@@ -183,7 +190,7 @@ impl Resultat {
                 ("nat", J::O(vec![("n", n(v.nat_n)), ("same", n(v.nat_same)), ("diffs", ecarts(&v.nat_diffs, "known"))])),
             ]))),
             ("stats", J::O(vec![
-                ("rules", n(s.rules)), ("ok", n(s.ok)), ("check", n(s.check)), ("manual", n(s.manual)), ("addr", n(s.addr)), ("svc", n(s.svc)), ("nats", n(s.nats)), ("routes", n(s.routes)), ("ifaces", n(s.ifaces)),
+                ("rules", n(s.rules)), ("ok", n(s.ok)), ("check", n(s.check)), ("manual", n(s.manual)), ("addr", n(s.addr)), ("svc", n(s.svc)), ("nats", n(s.nats)), ("routes", n(s.routes)), ("ifaces", n(s.ifaces)), ("tunnels", n(s.tunnels)),
             ])),
             ("rapport", t(&self.rapport())),
         ])

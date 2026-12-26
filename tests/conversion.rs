@@ -218,7 +218,7 @@ fn fgt_nat_source_pool_et_ping() {
 }
 #[test]
 fn fgt_tunnel_ipsec_signale() {
-    assert!(ex_fgt().ir.skipped.iter().any(|s| s.0.contains("IPsec")));
+    assert!(ex_fgt().trace.iter().any(|t| t.de == "VPN agence-lyon" && !t.off));
 }
 #[test]
 fn fgt_aucun_secret_en_sortie() {

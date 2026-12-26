@@ -12,6 +12,7 @@ struct Vip {
     sif: Vec<String>,
     nat: usize,
 }
+#[derive(Clone)]
 struct Pol<'a> {
     r: &'a Regle,
     src: Vec<String>,
@@ -23,6 +24,8 @@ struct Pol<'a> {
     flags: Vec<Marque>,
     nat: Option<String>,
     pool: Option<String>,
+    /// Tunnels à servir par une politique à part, sans NAT.
+    apart: Vec<String>,
 }
 
 fn q(s: &str) -> String {
@@ -115,6 +118,61 @@ fn redirections(ir: &Ir, r: &Resolveur, points: &mut Vec<Point>) -> Vec<Vip> {
     vips
 }
 
+/// Tunnels créés qui transportent une partie de ce flux.
+fn atteints(ir: &Ir, s: &Cote, d: &Cote) -> Vec<String> {
+    ir.tunnels.iter().filter(|t| t.refus.is_empty() && t.liens.iter().any(|l| l.on && !crate::vpn::inter(&s.iv, &l.local).is_empty() && !crate::vpn::inter(&d.iv, &l.distant).is_empty())).map(|t| t.nom.clone()).collect()
+}
+
+/// Rattache une politique aux tunnels qui portaient ses flux côté Stormshield.
+fn par_tunnel<'a>(ir: &Ir, r: &Resolveur, rt: &Routage, mut p: Pol<'a>) -> Vec<Pol<'a>> {
+    if ir.tunnels.is_empty() {
+        return vec![p];
+    }
+    let x = p.r;
+    let (cs, cd) = (r.cote(&p.src, x.src_neg), r.cote(&p.dst, x.dst_neg));
+    let deduits = (rt.deduire(ir, r, &p.src, x.src_neg), rt.deduire(ir, r, &p.dst, x.dst_neg));
+    let est = |l: &[String]| !l.is_empty() && l.iter().any(|n| ir.tunnel(n).is_some());
+    // L'interface donnée par la règle prime, mais un tunnel non créé ne doit pas être contourné.
+    let lies: Vec<String> = [(&p.sif, &deduits.0), (&p.dif, &deduits.1)].iter().flat_map(|(l, d)| if l.is_empty() || !est(l) { (*d).clone() } else { vec![] }).filter(|n| ir.tunnel(n).is_some()).collect();
+    // Interface indéductible, mais adresses toutes derrière un tunnel non créé : même risque.
+    let dans = |c: &Cote, d: &[Iv]| !c.missing && c.op.is_empty() && !c.iv.is_empty() && crate::vpn::inter(&c.iv, d) == merge(&c.iv);
+    let touche = |c: &Cote, l: &[Iv]| !crate::vpn::inter(&c.iv, l).is_empty();
+    let derriere = |t: &&crate::vpn::Tunnel| t.actif() && ((dans(&cd, &t.reseaux(true)) && touche(&cs, &t.reseaux(false))) || (dans(&cs, &t.reseaux(true)) && touche(&cd, &t.reseaux(false))));
+    if let Some(t) = lies.iter().filter_map(|n| ir.tunnel(n)).chain(ir.tunnels.iter().filter(derriere)).find(|t| !t.refus.is_empty()) {
+        marque(&mut p.flags, "manual", format!("Flux du tunnel IPsec « {} », qui n'a pas pu être créé : activée, cette règle le laisserait passer en clair.", t.nom));
+    } else if let Some(n) = lies.iter().find(|n| (!p.sif.is_empty() && deduits.0.contains(n)) || (!p.dif.is_empty() && deduits.1.contains(n))) {
+        marque(&mut p.flags, "verify", format!("L'interface de cette règle n'est pas le tunnel « {} », qui porte pourtant ces adresses : à corriger si le flux passe par le tunnel.", n));
+    }
+    let garde = |l: Vec<String>| l.into_iter().filter(|n| ir.tunnel(n).is_none_or(|t| t.refus.is_empty())).collect::<Vec<_>>();
+    if p.sif.is_empty() {
+        p.sif = garde(deduits.0);
+    }
+    if p.dif.is_empty() && p.vip.is_none() {
+        p.dif = garde(deduits.1);
+        // Le tunnel dépend aussi de la source, pas seulement de la destination.
+        if est(&p.dif) && cs.op.is_empty() {
+            let bons = atteints(ir, &cs, &cd);
+            let hors: Vec<String> = p.dif.iter().filter(|n| ir.tunnel(n).is_some() && !bons.contains(n)).cloned().collect();
+            if bons.is_empty() {
+                marque(&mut p.flags, "verify", "La source ne fait pas partie des réseaux du tunnel IPsec de destination : ce flux ne passera pas.");
+            } else if !hors.is_empty() {
+                p.dif.retain(|n| !hors.contains(n));
+                p.dif = uniq([std::mem::take(&mut p.dif), bons].concat());
+            }
+        }
+        // « internet » couvre tout ce qui n'est pas interne, donc aussi les sites distants.
+        if p.dst.len() == 1 && p.dst[0] == "internet" && !x.dst_neg {
+            let sites = atteints(ir, &cs, &Cote::de((0, MAX)));
+            if !sites.is_empty() {
+                let mut t = Pol { dst: vec!["any".into()], dif: sites, ..p.clone() };
+                marque(&mut t.flags, "info", "« internet » couvrait aussi les sites distants : politique ajoutée vers les tunnels IPsec.");
+                return vec![t, p];
+            }
+        }
+    }
+    vec![p]
+}
+
 pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     let r = Resolveur::new(ir);
     let rt = Routage::new(ir);
@@ -134,7 +192,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
                 && if_over(&x.sif, &v.sif)
         };
         let hits: Vec<usize> = if x.dst_neg { vec![] } else { (0..vips.len()).filter(|&i| touche(&vips[i])).collect() };
-        let base = || Pol { r: x, src: x.src.clone(), dst: x.dst.clone(), svc: x.svc.clone(), sif: x.sif.clone(), dif: x.dif.clone(), vip: None, flags: vec![], nat: None, pool: None };
+        let base = || Pol { r: x, src: x.src.clone(), dst: x.dst.clone(), svc: x.svc.clone(), sif: x.sif.clone(), dif: x.dif.clone(), vip: None, flags: vec![], nat: None, pool: None, apart: vec![] };
         for &i in &hits {
             let v = &vips[i];
             let mut p = Pol { vip: Some(i), dif: vec![], ..base() };
@@ -169,7 +227,12 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     }
 
     // Interfaces, objets spéciaux et NAT source
-    let nats: Vec<_> = ir.nats.iter().filter(|n| n.on).map(|n| (n, r.cote(&n.src, n.src_neg), r.cote(&n.dst, n.dst_neg), r.svcs(&n.svc))).collect();
+    for n in ir.nats.iter().filter(|n| n.on && n.to_dst.is_none() && manuel(&n.flags)) {
+        points.push(point("manual", format!("Règle {}", n.id), format!("NAT non repris : {}", n.flags.iter().filter(|f| f.sev == "manual").map(|f| f.msg.clone()).collect::<Vec<_>>().join(" "))));
+    }
+    let pol = pol.into_iter().flat_map(|p| par_tunnel(ir, &r, &rt, p)).collect::<Vec<_>>();
+    let mut pol = pol;
+    let nats: Vec<_> = ir.nats.iter().filter(|n| n.on && !manuel(&n.flags)).map(|n| (n, r.cote(&n.src, n.src_neg), r.cote(&n.dst, n.dst_neg), r.svcs(&n.svc))).collect();
     let mut noms_pool = Nommeur::new(35, false);
     let mut pools: Carte<(String, Iv)> = Carte::new();
     for p in pol.iter_mut() {
@@ -216,7 +279,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             p.nat = ir.nats[vips[i].nat].to_src.clone();
         } else {
             let (ps, pd) = (r.cote(&p.src, x.src_neg), r.cote(&p.dst, x.dst_neg));
-            let mut partiel = false;
+            let (mut partiel, mut avant_vpn) = (false, false);
             for (n, ns, nd, nv) in &nats {
                 if n.to_dst.is_some() || !if_over(&n.sif, &p.sif) || !if_over(&n.dif, &p.dif) || !s_over(sl(nv), sl(&svc)) || !overlaps(ns, &ps) || !overlaps(nd, &pd) {
                     continue;
@@ -231,11 +294,27 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
                     continue;
                 }
                 p.nat = n.to_src.clone();
+                avant_vpn = n.avant_vpn;
                 partiel |= !complet;
                 break;
             }
             if partiel {
                 marque(&mut p.flags, "verify", if p.nat.is_some() { "Le NAT ne concernait qu'une partie de ce flux ; ici il s'applique à toute la politique." } else { "Une exception de NAT recouvre partiellement cette politique." });
+            }
+            if p.nat.is_some() {
+                let vises: Vec<String> = if p.dif.is_empty() { atteints(ir, &ps, &pd) } else { p.dif.iter().filter(|d| ir.tunnel(d).is_some()).cloned().collect() };
+                if !vises.is_empty() && avant_vpn {
+                    marque(&mut p.flags, "verify", "NAT avant chiffrement (beforevpn) gardé vers le tunnel IPsec : vérifier que l'adresse traduite fait partie des réseaux du tunnel.");
+                } else if !vises.is_empty() {
+                    // Une adresse traduite ne correspondrait plus aux réseaux du tunnel.
+                    marque(&mut p.flags, "verify", "Le NAT n'est pas appliqué au trafic du tunnel IPsec, faute de « beforevpn=on » dans la conf lue.");
+                    if !p.dif.is_empty() && p.dif.iter().all(|d| vises.contains(d)) {
+                        p.nat = None;
+                    } else {
+                        p.dif.retain(|d| !vises.contains(d));
+                        p.apart = vises;
+                    }
+                }
             }
             if let Some(i) = p.nat.as_ref().and_then(|n| n.strip_prefix("@if:")) {
                 if !p.dif.is_empty() && !p.dif.iter().any(|d| d == i) {
@@ -255,6 +334,12 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             }
         }
     }
+
+    // La politique du tunnel, sans NAT, passe avant celle dont elle est tirée.
+    let pol: Vec<Pol> = pol.into_iter().flat_map(|p| {
+        let t = (!p.apart.is_empty()).then(|| Pol { dif: p.apart.clone(), nat: None, pool: None, apart: vec![], ..p.clone() });
+        t.into_iter().chain([p])
+    }).collect();
 
     // Écriture
     let (ua, us) = utilises(ir, garder);
@@ -395,7 +480,8 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     bloc(&mut out, "firewall policy", politiques);
 
     let mut routes = vec![];
-    let l = ir.routes.iter().filter(|x| x.len == 0 || x.gw.is_some() || !x.ifc.is_empty() || x.blackhole).enumerate().map(|(k, x)| {
+    // « edit 0 » : numéro libre, pour ne pas écraser les routes des tunnels.
+    let l = ir.routes.iter().filter(|x| x.len == 0 || x.gw.is_some() || !x.ifc.is_empty() || x.blackhole).map(|x| {
         let i = ir.route_if(x);
         if i.is_none() && !x.blackhole {
             points.push(point("verify", format!("Route {}/{}", n2ip(x.net), x.len), "Interface de sortie inconnue : compléter « device »."));
@@ -411,7 +497,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             l.push("status disable".into());
         }
         l.extend(commentaire("comment", &x.comment));
-        ((k + 1).to_string(), l)
+        ("0".to_string(), l)
     }).collect();
     bloc(&mut routes, "router static", l);
     Sortie {

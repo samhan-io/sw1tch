@@ -2,6 +2,7 @@
 
 use crate::modele::*;
 use crate::outils::*;
+use crate::vpn::{Dpd, Lien, PropIke, Tunnel};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -394,6 +395,14 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
         }
         ir.routes.push(r);
     }
+    for e in sec("vpn ipsec phase1-interface") {
+        let mut t = tunnel(&ir, e, &sec("vpn ipsec phase2-interface"));
+        if !t.ifc.is_empty() && !ir.ifaces.has(&t.ifc) {
+            t.flag("verify", format!("L'interface de sortie « {} » n'est pas définie dans la conf lue.", clean(&t.ifc)));
+            ir.ifaces.set(&t.ifc, Iface { name: t.ifc.clone(), ..Default::default() });
+        }
+        ir.ajouter_tunnel(t);
+    }
     deduire_cote(&mut ir, &sec("system interface"));
     if secs.iter().any(|c| c.0 == "system settings" && t.n[c.1].est("central-nat", "enable")) {
         ir.point("manual", "NAT central", "Le mode central-nat est actif : la table central-snat-map et les VIP ne sont pas reprises automatiquement.");
@@ -413,7 +422,7 @@ fn deduire_cote(ir: &mut Ir, l: &[&Noeud]) {
     let (mut dedans, mut dehors) = (vec![], vec![]);
     for e in l.iter().filter(|e| !e.plein("role") || e.est("role", "undefined")) {
         let Some(i) = ir.ifaces.get_mut(&e.nom) else { continue };
-        if i.wan || matches!(i.genre, TypeIf::Boucle | TypeIf::Autre(_)) || !(i.adressee() || i.refus.is_some()) {
+        if i.wan || matches!(i.genre, TypeIf::Boucle | TypeIf::Tunnel | TypeIf::Autre(_)) || !(i.adressee() || i.refus.is_some()) {
             continue;
         }
         if i.dhcp || i.refus.is_some() || !i.ip.is_some_and(|x| privee(x.0)) {
@@ -490,6 +499,137 @@ fn interface(t: &Arbre, e: &Noeud) -> Iface {
         i.refus = Some("connexion PPPoE, à recréer avec ses identifiants".into());
     }
     i
+}
+
+/// Tunnel en mode interface. Les valeurs absentes sont les défauts documentés de FortiOS.
+fn tunnel(ir: &Ir, e: &Noeud, phases2: &[&Noeud]) -> Tunnel {
+    let entier = |e: &Noeud, k: &str, d: i64| num(&e.ou(k, "")).unwrap_or(d);
+    let groupes = |e: &Noeud| -> Vec<i64> { if e.plein("dhgrp") { e.liste("dhgrp").iter().filter_map(|x| num(x)).collect() } else { vec![14] } };
+    let couper = |p: &str| p.split_once('-').map_or((p.to_string(), String::new()), |(a, b)| (a.to_string(), b.to_string()));
+    let certificat = e.est("authmethod", "signature");
+    let mut t = Tunnel {
+        nom: e.nom.clone(), ifc: e.ou("interface", ""), local_gw: ip2n(&e.ou("local-gw", "")).filter(|&x| x != 0), ike: entier(e, "ike-version", 1),
+        agressif: e.est("mode", "aggressive"), certificat, id_local: e.ou("localid", ""), reauth: e.est("reauth", "enable"), natt_force: e.est("nattraversal", "forced"),
+        vie: entier(e, "keylife", 86_400), comment: e.ou("comments", ""), ..Default::default()
+    };
+    match e.ou("type", "static").as_str() {
+        "static" => t.passerelle = ip2n(&e.ou("remote-gw", "")).filter(|&x| x != 0),
+        "ddns" => t.dns = e.ou("remotegw-ddns", ""),
+        _ => {}
+    }
+    for p in e.liste("proposal") {
+        let (enc, a) = couper(&p);
+        let (auth, prf) = a.strip_prefix("prf").map_or((a.clone(), a.clone()), |x| (String::new(), x.to_string()));
+        t.props.extend(groupes(e).into_iter().map(|dh| PropIke { enc: enc.clone(), auth: auth.clone(), prf: prf.clone(), dh }));
+    }
+    if !e.plein("proposal") {
+        t.refuse("propositions absentes de la conf : exporter avec « show full-configuration vpn ipsec phase1-interface »");
+    }
+    if !e.plein("ike-version") {
+        t.flag("info", "Version IKE absente de la conf : IKEv1, le défaut de FortiOS.");
+    }
+    if e.est("peertype", "one") {
+        t.id_distant = e.ou("peerid", "");
+        if t.id_distant.is_empty() {
+            t.flag("manual", "L'identité du correspondant doit être vérifiée, mais elle est absente de la conf.");
+        }
+    } else if e.est("peertype", "dialup") || e.est("peertype", "peergrp") || (certificat && e.plein("peer")) {
+        t.flag("manual", "Filtre sur le correspondant (groupe ou certificat) à recréer.");
+    }
+    if ["keyid", "asn1dn"].iter().any(|x| e.est("localid-type", x)) {
+        t.flag("verify", format!("Identité locale de type « {} » : vérifier son format sur la cible.", e.ou("localid-type", "")));
+    }
+    let lent = entier(e, "dpd-retryinterval", 0) > 60 || entier(e, "dpd-retrycount", 3) >= 5;
+    if e.est("dpd", "disable") {
+        t.dpd = Dpd::Passif;
+    } else {
+        t.dpd = if lent { Dpd::Lent } else { Dpd::Rapide };
+        t.flag("info", "Détection de coupure (DPD) : délais remplacés par le profil le plus proche.");
+    }
+    if e.est("nattraversal", "disable") {
+        t.flag("verify", "Traversée de NAT désactivée dans la conf lue ; elle sera automatique sur la cible.");
+    }
+    for (k, v, m) in [
+        ("xauthtype", "disable", "authentification XAuth"), ("eap", "disable", "authentification EAP"), ("mode-cfg", "disable", "distribution d'adresses (mode-cfg)"),
+        ("ip-version", "4", "tunnel IPv6"),
+    ] {
+        if e.plein(k) && !e.est(k, v) {
+            t.refuse(format!("{m}, hors d'un tunnel site à site"));
+        }
+    }
+    for (k, v, m) in [
+        ("ppk", "disable", "clé post-quantique (PPK)"), ("suite-b", "disable", "mode Suite B"), ("rekey", "enable", "renouvellement de clé désactivé"),
+        ("transport", "auto", "transport IKE imposé"), ("authmethod-remote", "", "authentification différente de l'autre côté"), ("encapsulation", "none", "encapsulation GRE ou VXLAN"),
+        ("aggregate-member", "disable", "agrégat de tunnels"), ("monitor", "", "tunnel de secours (monitor)"), ("fec-egress", "disable", "correction d'erreurs (FEC)"),
+        ("qkd", "disable", "distribution quantique de clés (QKD)"), ("network-overlay", "disable", "identifiant de réseau (network-id)"), ("passive-mode", "disable", "tunnel en réponse seulement"),
+        ("fec-ingress", "disable", "correction d'erreurs (FEC)"), ("auto-discovery-sender", "disable", "tunnels dynamiques (ADVPN)"), ("auto-discovery-receiver", "disable", "tunnels dynamiques (ADVPN)"),
+    ] {
+        if e.plein(k) && !e.est(k, v) {
+            t.flag("manual", format!("Réglage non repris : {m}."));
+        }
+    }
+    if (1..=7).any(|k| e.plein(&format!("addke{k}"))) {
+        t.flag("manual", "Réglage non repris : échanges de clés supplémentaires (post-quantique).");
+    }
+    for p in phases2.iter().filter(|p| p.est("phase1name", &e.nom)) {
+        let mut l = Lien {
+            nom: p.nom.clone(), proto: entier(p, "protocol", 0), pfs: if p.est("pfs", "disable") { vec![] } else { groupes(p) }, vie: entier(p, "keylifeseconds", 43_200),
+            antirejeu: !p.est("replay", "disable"), permanent: p.est("auto-negotiate", "enable") || p.est("keepalive", "enable"), on: true, props: p.liste("proposal").iter().map(|x| couper(x)).collect(), ..Default::default()
+        };
+        if !p.plein("proposal") {
+            t.refuse(format!("phase 2 « {} » : propositions absentes de la conf, exporter avec « show full-configuration vpn ipsec phase2-interface »", p.nom));
+        }
+        l.local = selecteur(ir, p, "src");
+        l.distant = selecteur(ir, p, "dst");
+        if entier(p, "src-port", 0) != 0 || entier(p, "dst-port", 0) != 0 {
+            t.refuse(format!("phase 2 « {} » limitée à un port, sans équivalent", p.nom));
+        }
+        if p.est("encapsulation", "transport-mode") {
+            t.refuse(format!("phase 2 « {} » en mode transport", p.nom));
+        }
+        if p.est("keylife-type", "kbs") || p.est("keylife-type", "both") {
+            t.flag("verify", format!("Phase 2 « {} » : renouvellement de clé selon le volume non repris, seule la durée l'est.", p.nom));
+        }
+        if (1..=7).any(|k| p.plein(&format!("addke{k}"))) {
+            t.flag("manual", "Réglage non repris : échanges de clés supplémentaires (post-quantique).");
+        }
+        dire_non_lus(&mut t, p, PHASE2, &format!("Phase 2 « {} »", p.nom));
+        t.liens.push(l);
+    }
+    dire_non_lus(&mut t, e, PHASE1, "Phase 1");
+    t
+}
+const PHASE1: &[&str] = &[
+    "type", "interface", "ip-version", "ike-version", "local-gw", "remote-gw", "remotegw-ddns", "authmethod", "authmethod-remote", "mode", "peertype", "peerid", "peer", "peergrp",
+    "certificate", "localid", "localid-type", "psksecret", "psksecret-remote", "proposal", "dhgrp", "keylife", "rekey", "reauth", "dpd", "dpd-retrycount", "dpd-retryinterval", "nattraversal",
+    "comments", "xauthtype", "eap", "mode-cfg", "ppk", "suite-b", "transport", "encapsulation", "aggregate-member", "monitor", "fec-egress", "fec-ingress", "auto-discovery-sender",
+    "auto-discovery-receiver", "qkd", "network-overlay", "passive-mode",
+    // Sans effet sur ce qui est négocié ou autorisé.
+    "add-route", "net-device", "distance", "priority", "keepalive", "negotiate-timeout", "fragmentation", "wizard-type", "default-gw-priority", "auto-negotiate", "auto-discovery-shortcuts",
+    "ike-dscp", "fragmentation-mtu", "fec-base", "fec-redundant", "fec-send-timeout", "fec-receive-timeout", "fec-codec", "exchange-interface-ip", "tunnel-search", "uuid", "encapsulation-address",
+    "link-cost", "monitor-min", "signature-hash-alg", "rsa-signature-format", "cert-id-validation", "peercert-id-validation", "inbound-dscp-copy", "assign-ip", "assign-ip-from", "acct-verify", "snmp-index",
+];
+const PHASE2: &[&str] = &[
+    "phase1name", "proposal", "pfs", "dhgrp", "keylife-type", "keylifeseconds", "keylifekbs", "auto-negotiate", "keepalive", "replay", "encapsulation", "protocol", "comments",
+    "src-addr-type", "src-subnet", "src-name", "src-start-ip", "src-end-ip", "src-port", "dst-addr-type", "dst-subnet", "dst-name", "dst-start-ip", "dst-end-ip", "dst-port",
+    "add-route", "route-overlap", "uuid", "use-natip", "single-source", "inbound-dscp-copy", "auto-discovery-sender", "auto-discovery-forwarder",
+];
+fn dire_non_lus(t: &mut Tunnel, e: &Noeud, connus: &[&str], ou: &str) {
+    let l = crate::vpn::non_lus(e.sets.iter().map(|(k, v)| (k, v.join(" "))).filter(|(k, _)| !k.starts_with("addke")), connus);
+    if !l.is_empty() {
+        t.flag("verify", format!("{ou} : réglages non interprétés, à comparer à la main : {}.", premiers(&l, 12)));
+    }
+}
+/// Réseaux d'un côté de la phase 2. Vide : illisible, ou IPv6.
+fn selecteur(ir: &Ir, p: &Noeud, c: &str) -> Vec<Iv> {
+    let v = |k: &str, d: &str| p.ou(&format!("{c}-{k}"), d);
+    match v("addr-type", "subnet").as_str() {
+        "subnet" => cidr(&v("subnet", "0.0.0.0 0.0.0.0")).map(|(a, l)| (net_start(a, l), net_start(a, l) + taille(l) - 1)).into_iter().collect(),
+        "ip" => ip2n(&v("start-ip", "")).map(|a| (a, a)).into_iter().collect(),
+        "range" => ip2n(&v("start-ip", "")).zip(ip2n(&v("end-ip", ""))).filter(|(a, b)| a <= b).into_iter().collect(),
+        "name" => crate::vpn::plages(ir, &v("name", "")),
+        _ => vec![],
+    }
 }
 
 fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips: &mut Carte<Vip>, vgrp: &HashMap<String, Vec<String>>, pools: &HashMap<String, Option<Iv>>) {
@@ -686,12 +826,13 @@ fn exceptions_utiles(ir: &mut Ir) {
 }
 
 fn non_repris(ir: &mut Ir, t: &Arbre, secs: &[&(String, usize)]) {
-    const CONNUS: [&str; 12] = [
+    const CONNUS: [&str; 14] = [
+        "vpn ipsec phase1-interface", "vpn ipsec phase2-interface",
         "system interface", "system zone", "firewall address", "firewall addrgrp", "firewall vip", "firewall vipgrp", "firewall ippool",
         "firewall service custom", "firewall service group", "firewall service category", "router static", "firewall policy",
     ];
-    const LIBELLES: [(&str, &str); 21] = [
-        ("vpn ipsec phase1-interface", "Tunnels IPsec"), ("vpn ipsec phase1", "Tunnels IPsec"), ("vpn ssl settings", "VPN SSL"), ("router bgp", "BGP"),
+    const LIBELLES: [(&str, &str); 20] = [
+        ("vpn ipsec phase1", "Tunnels IPsec par politique"), ("vpn ssl settings", "VPN SSL"), ("router bgp", "BGP"),
         ("router ospf", "OSPF"), ("router policy", "Routage par politique"), ("system dhcp server", "Serveurs DHCP"), ("user local", "Utilisateurs locaux"),
         ("user group", "Groupes d'utilisateurs"), ("user ldap", "Serveurs LDAP"), ("user radius", "Serveurs RADIUS"), ("firewall local-in-policy", "Règles local-in"),
         ("firewall schedule recurring", "Plannings récurrents"), ("firewall schedule onetime", "Plannings ponctuels"), ("firewall address6", "Objets IPv6"),

@@ -158,7 +158,7 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     println!("{} règles reprises, {} à vérifier, {} à traiter à la main.", s.ok, s.check, s.manual);
     let couper = r.trace.iter().filter(|t| t.a_regler()).count();
     if couper > 0 {
-        println!("À RÉGLER AVANT LA MISE EN PRODUCTION : {couper} règle(s) désactivée(s) par la conversion, en tête du rapport.");
+        println!("À RÉGLER AVANT LA MISE EN PRODUCTION : {couper} règle(s) ou tunnel(s) désactivé(s) par la conversion, en tête du rapport.");
     }
     let points = r.ir.issues.iter().filter(|i| i.sev != "info").count();
     if points > 0 {

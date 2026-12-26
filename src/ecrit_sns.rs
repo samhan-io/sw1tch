@@ -152,6 +152,55 @@ fn objet(n: &str, a: i64, b: i64, c: &str) -> (String, String) {
     }
 }
 
+/// Interfaces d'une règle : une ligne par interface, et une seule pour l'ensemble des tunnels.
+fn cotes(ir: &Ir, l: &[String]) -> Vec<(String, Vec<String>)> {
+    if l.is_empty() {
+        return vec![("any".into(), vec![])];
+    }
+    let (tun, ifs): (Vec<String>, Vec<String>) = l.iter().cloned().partition(|n| ir.tunnel(n).is_some());
+    let mut o: Vec<_> = uniq(ifs.iter().map(|n| ir.map_if(n))).into_iter().map(|n| (n, vec![])).collect();
+    if !tun.is_empty() {
+        o.push(("any".into(), tun));
+    }
+    o
+}
+type Limites = (Option<Vec<Iv>>, Option<Vec<Iv>>);
+/// Règle qui sort par des tunnels. Stormshield n'a pas d'interface de tunnel : elle est limitée, couple
+/// par couple, aux réseaux que chaque tunnel transporte. Le reste partirait en clair.
+fn vers_tunnels(ir: &Ir, r: &Resolveur, x: &Regle, tun: &[&crate::vpn::Tunnel]) -> Result<Vec<Limites>, String> {
+    let (cs, cd) = (r.cote(&x.src, x.src_neg), r.cote(&x.dst, x.dst_neg));
+    if cs.missing || cd.missing {
+        return Ok(vec![(None, None)]);
+    }
+    if !cs.op.is_empty() || !cd.op.is_empty() {
+        return Err("Règle vers un tunnel IPsec avec un nom DNS ou « internet » : à refaire avec les réseaux du tunnel.".into());
+    }
+    let svc = r.svcs(&x.svc);
+    let mut par: Vec<(Vec<Iv>, Vec<Iv>)> = vec![];
+    for t in tun {
+        let routes = crate::vpn::routes_par(ir, t);
+        for l in t.liens.iter().filter(|l| l.on) {
+            if l.proto != 0 && !sl(&svc).is_some_and(|v| v.iter().all(|a| a.p == l.proto)) {
+                return Err(format!("Le tunnel « {} » ne transporte que le protocole {} : limiter la règle à ce protocole.", t.nom, pname(l.proto).map_or(l.proto.to_string(), str::to_string)));
+            }
+            let distant = crate::vpn::inter(&l.distant, &routes);
+            let (a, b) = (crate::vpn::inter(&cs.iv, &l.local), crate::vpn::inter(&cd.iv, &distant));
+            if a.is_empty() || b.is_empty() {
+                continue;
+            }
+            match par.iter_mut().find(|p| p.0 == a) {
+                Some(p) => p.1 = merge(&[p.1.clone(), b].concat()),
+                None => par.push((a, b)),
+            }
+        }
+    }
+    if par.is_empty() {
+        return Err("Aucune adresse de cette règle ne fait partie des réseaux de son tunnel IPsec.".into());
+    }
+    let (ts, td) = (merge(&cs.iv), merge(&cd.iv));
+    Ok(par.into_iter().map(|(a, b)| ((a != ts).then_some(a), (b != td).then_some(b))).collect())
+}
+
 pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
     let r = Resolveur::new(ir);
     let (ua, us) = utilises(ir, garder);
@@ -224,12 +273,75 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         }
         format!("{}{}", if neg { "!" } else { "" }, o.join(","))
     };
-    let ifs = |l: &[String]| if l.is_empty() { vec!["any".to_string()] } else { uniq(l.iter().map(|n| ir.map_if(n))) };
+    let mut reseaux_tunnel: Carte<(String, String)> = Carte::new();
+    let mut borne = |l: &[Iv]| {
+        l.iter().map(|&(a, b)| {
+            let n = match span_len(a, b) {
+                Some(32) => format!("TUN_{}", n2ip(a)),
+                Some(m) => format!("TUN_{}_{m}", n2ip(a)),
+                None => format!("TUN_{}-{}", n2ip(a), n2ip(b)),
+            }.replace('.', "_");
+            if !reseaux_tunnel.has(&n) {
+                reseaux_tunnel.set(&n, objet(&n, a, b, "Limite d'un tunnel IPsec"));
+            }
+            n
+        }).collect::<Vec<_>>().join(",")
+    };
     let (mut regles, mut trace, mut nats) = (vec![], vec![], vec![]);
     let mut place_s = false;
-    for x in &ir.rules {
-        let man = manuel(&x.flags);
+    for (rang, x) in ir.rules.iter().enumerate() {
         let mut flags = x.flags.clone();
+        let tunnels = |l: &[String]| l.iter().filter_map(|n| ir.tunnel(n)).collect::<Vec<_>>();
+        let hors = |l: &[String]| l.iter().filter(|n| ir.tunnel(n).is_none()).cloned().collect::<Vec<_>>();
+        if ir.nats.iter().any(|n| n.regle == Some(rang) && !n.keep && !(tunnels(&n.sif).is_empty() && tunnels(&n.dif).is_empty())) {
+            let seul = hors(&x.sif).is_empty() || hors(&x.dif).is_empty();
+            marque(&mut flags, if seul { "manual" } else { "verify" }, "NAT à l'intérieur d'un tunnel IPsec : non repris, à refaire avec l'option de NAT avant chiffrement (beforevpn).");
+        }
+        // Un tunnel coupé emporte ses règles : sans lui, leurs flux partiraient en clair.
+        let (mut sif, mut dif) = (x.sif.clone(), x.dif.clone());
+        for l in [&mut sif, &mut dif] {
+            let coupes: Vec<String> = tunnels(l).iter().filter(|t| t.coupe()).map(|t| t.nom.clone()).collect();
+            if coupes.is_empty() {
+                continue;
+            }
+            if coupes.len() == l.len() {
+                marque(&mut flags, "manual", format!("Tunnel IPsec non créé ou désactivé : {}. Règle désactivée avec lui, pour que rien ne parte en clair. À activer après le tunnel.", coupes.join(", ")));
+            } else {
+                marque(&mut flags, "verify", format!("Tunnel IPsec non créé ou désactivé : {}. La règle ne couvre que ses autres interfaces.", coupes.join(", ")));
+                l.retain(|n| !coupes.contains(n));
+            }
+        }
+        let mut sorties: Vec<Limites> = vec![(None, None)];
+        let mut entree = None;
+        if !manuel(&flags) {
+            let (ts, td) = (tunnels(&sif), tunnels(&dif));
+            if !ts.is_empty() {
+                let c = r.cote(&x.src, x.src_neg);
+                let d = merge(&ts.iter().flat_map(|t| t.reseaux(true)).collect::<Vec<_>>());
+                let i = crate::vpn::inter(&c.iv, &d);
+                if c.op.is_empty() && !c.missing {
+                    if i.is_empty() {
+                        marque(&mut flags, "manual", "Aucune adresse de cette règle ne fait partie des réseaux de son tunnel IPsec.");
+                    } else if i != merge(&c.iv) {
+                        marque(&mut flags, "info", "Source limitée aux réseaux du tunnel IPsec, seuls à pouvoir en venir.");
+                        entree = Some(i);
+                    }
+                }
+            }
+            if !td.is_empty() {
+                match vers_tunnels(ir, &r, x, &td) {
+                    Ok(l) => {
+                        if l.iter().any(|x| x.0.is_some() || x.1.is_some()) {
+                            marque(&mut flags, "info", "Source et destination limitées aux réseaux du tunnel IPsec, seuls à pouvoir y passer.");
+                        }
+                        sorties = l;
+                    }
+                    Err(m) => marque(&mut flags, "manual", m),
+                }
+                marque(&mut flags, "verify", "Sortie par un tunnel IPsec : Stormshield choisit le tunnel d'après les adresses, l'interface de sortie devient « any ».");
+            }
+        }
+        let man = manuel(&flags);
         let mut fam = sv.familles(&r, &x.svc);
         if fam.is_empty() {
             place_s = true;
@@ -239,15 +351,18 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
             marque(&mut flags, "verify", "Négation sur plusieurs objets : vérifier la règle, ou regrouper les objets.");
         }
         let premier = regles.len() + 1;
-        for s in ifs(&x.sif) {
-            for d in ifs(&x.dif) {
+        let seule = [(None, None)];
+        for (s, ts) in cotes(ir, &sif) {
+            for ((d, _), (ls, ld)) in cotes(ir, &dif).into_iter().flat_map(|c| { let l = if c.1.is_empty() { &seule[..] } else { &sorties[..] }; l.iter().map(move |x| (c.clone(), x)) }) {
                 for f in &fam {
+                    let src = ls.as_ref().or(entree.as_ref().filter(|_| !ts.is_empty())).map_or_else(|| cible(&mut na, &x.src, x.src_neg), |b| borne(b));
+                    let dst = ld.as_ref().map_or_else(|| cible(&mut na, &x.dst, x.dst_neg), |b| borne(b));
                     let titre = if x.name.is_empty() { String::new() } else { format!(" rulename={}", com(&x.name)) };
                     let suite = if x.comment.is_empty() { String::new() } else { format!(" - {}", x.comment) };
                     regles.push(format!(
-                        "CONFIG FILTER RULE INSERT index={slot} type=filter state={} action={} loglevel={} srctarget={} srcif={} dsttarget={} dstif={}{} dstport={}{titre} comment={}",
+                        "CONFIG FILTER RULE INSERT index={slot} type=filter state={} action={} loglevel={} srctarget={src} srcif={}{} dsttarget={dst} dstif={}{} dstport={}{titre} comment={}",
                         if x.on && !man { "on" } else { "off" }, if x.pass { "pass" } else { "block" }, if x.log { "log" } else { "none" },
-                        cible(&mut na, &x.src, x.src_neg), q(&s), cible(&mut na, &x.dst, x.dst_neg), q(&d), f.proto(), f.port.as_deref().unwrap_or("any"),
+                        q(&s), if ts.is_empty() { "" } else { " via=ipsec" }, q(&d), f.proto(), f.port.as_deref().unwrap_or("any"),
                         com(&format!("{}FGT politique {}{suite}", if man { "[A VERIFIER] " } else { "" }, x.id)),
                     ));
                 }
@@ -261,13 +376,19 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         if n.regle.is_some_and(|i| manuel(&ir.rules[i].flags)) {
             continue;
         }
+        // Le NAT dans un tunnel est signalé sur sa règle, jamais écrit.
+        let sans = |l: &[String]| l.iter().filter(|i| ir.tunnel(i).is_none()).cloned().collect::<Vec<_>>();
+        let (sif, dif) = (sans(&n.sif), sans(&n.dif));
+        if (sif.is_empty() && !n.sif.is_empty()) || (dif.is_empty() && !n.dif.is_empty()) {
+            continue;
+        }
         let bruts = |l: &[String]| if l.is_empty() { vec!["any".to_string()] } else { l.iter().map(|i| ir.map_if(i)).collect() };
-        for s in bruts(&n.sif) {
-            for d in bruts(&n.dif) {
+        for s in bruts(&sif) {
+            for d in bruts(&dif) {
                 for f in &fam {
                     let ts = match &n.to_src {
                         None => "original".into(),
-                        Some(t) => t.strip_prefix("@if:").map_or_else(|| nom(&mut na, t), |i| format!("Firewall_{}", ir.map_if(i))),
+                        Some(t) => t.strip_prefix("@if:").map_or_else(|| nom(&mut na, t), |i| format!("Firewall_{}", crate::ecrit_ifs::nom_sur(&ir.map_if(i)))),
                     };
                     let tp = n.to_dst_port.as_ref().and_then(|p| sv.familles(&r, std::slice::from_ref(p)).first().and_then(|f| f.port.clone()));
                     let (src, dst) = (cible(&mut na, &n.src, n.src_neg), cible(&mut na, &n.dst, n.dst_neg));
@@ -283,6 +404,10 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         }
     }
     csv.append(&mut sv.csv);
+    for (x, y) in reseaux_tunnel.values() {
+        cli.push(x.clone());
+        csv.push(y.clone());
+    }
     if place {
         let (x, y) = objet(PLACE_A, 3_221_225_985, 3_221_225_985, "Objet provisoire : a remplacer");
         cli.push(x);
@@ -327,6 +452,18 @@ fn routes(ir: &Ir, points: &mut Vec<Point>) -> String {
     }
     let mut reseaux = HashSet::new();
     for r in ir.routes.iter().filter(|r| r.len > 0) {
+        // Route de secours FortiGate (distance plus grande) : la distance n'existe pas ici, elle couperait le réseau.
+        if r.blackhole && r.on && ir.routes.iter().any(|x| x.on && !x.blackhole && x.net == r.net && x.len == r.len) {
+            points.push(point("verify", format!("Route {}/{}", n2ip(r.net), r.len), "Route « blackhole » de secours non reprise : vérifier ce que devient ce trafic si le chemin principal tombe."));
+            continue;
+        }
+        if let Some(t) = ir.tunnel(&r.ifc) {
+            let v = (r.net, r.net + taille(r.len) - 1);
+            if crate::vpn::inter(&t.reseaux(true), &[v]) != [v] {
+                points.push(point("manual", format!("Route {}/{}", n2ip(r.net), r.len), format!("Passe par le tunnel « {} », dont la phase 2 ne couvre pas tout ce réseau : non reprise.", t.nom)));
+            }
+            continue;
+        }
         let ip = n2ip(r.net);
         let n = format!("RT_{}_{}", ip.replace('.', "_"), r.len);
         if reseaux.insert(n.clone()) {

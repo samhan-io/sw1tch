@@ -7,132 +7,450 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <title>sw1tch : convertisseur Stormshield ⇄ FortiGate</title>
 <style>
-:root{color-scheme:light dark;--bg:#fff;--alt:#f4f5f6;--ink:#15191c;--mute:#59636b;--line:#cdd3d7;--acc:#0b5c63;--acc-ink:#fff;--ok:#1a6e40;--warn:#8a5600;--bad:#b02a23}
-@media(prefers-color-scheme:dark){:root{--bg:#14181b;--alt:#1c2226;--ink:#e6eaec;--mute:#9ba7ae;--line:#38434a;--acc:#5cbcc3;--acc-ink:#0b1a1c;--ok:#66c48f;--warn:#dfae5c;--bad:#f0887f}}
+:root{color-scheme:light dark;--bg:#fff;--alt:#f3f5f8;--band:#e2e8f2;--hover:#eaf0fb;--ink:#161b26;--mute:#566074;--line:#d2d8e2;--ctl:#858fa3;--acc:#2450b5;--acc-ink:#fff;--ok:#1a6e40;--warn:#865200;--bad:#b02a23;--nav:#1a2131;--nav2:#141a27;--nav-ink:#c9d1e0;--nav-on:#2b3958;--nav-line:#323c52;--nav-acc:#86a9ff}
+@media(prefers-color-scheme:dark){:root{--bg:#141822;--alt:#1b202c;--band:#273045;--hover:#222b3e;--ink:#e5e9f1;--mute:#a0aabd;--line:#343d50;--ctl:#74809a;--acc:#8caeff;--acc-ink:#0d1526;--ok:#66c48f;--warn:#dfae5c;--bad:#f0887f;--nav:#0f131c;--nav2:#0b0e15}}
 *{box-sizing:border-box;border-radius:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
-main{max-width:1440px;margin:0 auto;padding:0 24px 48px}
-h1{font-size:20px;line-height:1.2;margin:0}h2{font-size:14px;margin:0;white-space:nowrap}
-p{margin:0}
-.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:20px 0 4px}
-.sub{color:var(--mute);margin-bottom:16px}
-.sp{flex:1}
-.box{border:1px solid var(--line)}
-.block{margin-top:24px}
-.bar{display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:49px}
-.grid .bar{flex-wrap:wrap}
-#which{min-width:140px}
-.tools{flex-wrap:wrap;gap:8px 12px;background:var(--alt)}
-button,select,input{font:inherit;color:inherit}
-button,select,input[type=number]{height:32px;border:1px solid var(--line);background:var(--bg);white-space:nowrap}
-button{padding:0 12px;cursor:pointer}
-button:hover:not(:disabled){border-color:var(--ink)}button:disabled{color:var(--mute);opacity:.55;cursor:default}
-select{padding:0 6px;min-width:0;flex:0 1 auto}
-input[type=number]{width:56px;padding:0 6px}
-input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--acc);vertical-align:middle}
-:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
-.pri,.seg [aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
-.pri{min-width:112px;margin-left:auto}.pri:focus-visible,.seg [aria-pressed=true]:focus-visible{outline-color:var(--ink)}
-.seg{display:flex}.seg button+button{border-left:0}
-label{display:inline-flex;gap:8px;align-items:center}
-#msg{border:1px solid var(--line);border-top:0;padding:7px 12px;min-height:36px;font-weight:600}
-#msg:empty::before{content:"Ouvrir ou coller une conf, puis convertir.";font-weight:400;color:var(--mute)}
-.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.grid>section{display:flex;flex-direction:column;min-width:0}.grid>section+section{border-left:0}
-textarea,pre{display:block;width:100%;height:clamp(300px,46vh,600px);margin:0;padding:10px 12px;border:solid var(--line);border-width:1px 0;background:var(--alt);color:var(--ink);font:12.5px/1.55 Consolas,"Cascadia Mono",monospace;white-space:pre;overflow:auto;resize:none;tab-size:4}
-textarea.drag{outline:2px dashed var(--acc);outline-offset:-4px}
-.note{padding:10px 12px;color:var(--mute);font-size:13px;min-height:60px}
-.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.mute{color:var(--mute)}
-.scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%}
-th,td{text-align:left;padding:7px 12px;border:1px solid var(--line);vertical-align:top}
-th{background:var(--alt);color:var(--mute);font-weight:600;font-size:13px;white-space:nowrap}
-.ifs table{table-layout:fixed;min-width:720px}.ifs th:last-child,.ifs td:last-child{width:72px;text-align:center;vertical-align:middle}
-.ifs th,.ifs td{border-bottom:0}.ifs th:first-child,.ifs td:first-child{border-left:0}.ifs th:last-child,.ifs td:last-child{border-right:0}
-.ifs td{padding:0}.ifs .kind{padding:7px 12px;color:var(--mute);overflow-wrap:anywhere}.ifs td input[type=text]{width:100%;height:34px;padding:0 11px;border:1px solid transparent;background:none}
-.stats{display:grid;grid-template-columns:repeat(3,1fr) 2fr;border:1px solid var(--line)}
-.stats>*{padding:10px 12px}.stats>*+*{border-left:1px solid var(--line)}
-.stats>span{align-self:stretch;display:flex;align-items:center}
-.stat b{display:block;font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums}
-.tabs{display:flex;flex-wrap:wrap;margin-top:24px;border:1px solid var(--line);border-bottom:0;background:var(--alt)}
-.tabs button{height:38px;border:0;border-right:1px solid var(--line);background:none}
-.tabs [aria-selected=true]{background:var(--bg);font-weight:600;box-shadow:inset 0 2px var(--acc)}
-#panel{padding:12px}#panel>*+*{margin-top:12px}
-.tag{font-weight:600;white-space:nowrap}
-ul{padding-left:20px;margin-bottom:0}
 [hidden]{display:none!important}
-@media(max-width:820px){main{padding:0 12px 32px}.grid{grid-template-columns:minmax(0,1fr)}.grid>section+section{border-left:1px solid var(--line);border-top:0}textarea,pre{height:280px}.stats{grid-template-columns:repeat(3,1fr)}.stats>span{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}.tools .sp{display:none}.tools .seg{flex:1 1 100%}.seg button{flex:1;padding:0 4px}.grid .bar{flex-wrap:wrap}#which{flex:1 1 100%;order:1}.ifs .bar{flex-wrap:wrap}}
+html,body{height:100%}
+body{margin:0;display:flex;background:var(--bg);color:var(--ink);font:13.5px/1.45 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+h1,h2,p,ul,dl,dd{margin:0;padding:0}ul{list-style:none}
+h1{font-size:18px;line-height:1.3;font-weight:600}h1:focus{outline:0}
+h2{font-size:13.5px;font-weight:600}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5}
+:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+button,select,input{font:inherit;color:inherit}
+button,select,input[type=number],input[type=search]{height:32px;border:1px solid var(--ctl);background:var(--bg);white-space:nowrap}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 12px;cursor:pointer}
+button:hover:not(:disabled){background:var(--hover);border-color:var(--ink)}
+button:disabled{color:var(--mute);border-color:var(--line);cursor:default}
+select{padding:0 6px;min-width:0}
+input[type=number]{width:60px;padding:0 6px}
+input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--acc);flex:none}
+label{display:inline-flex;gap:8px;align-items:center}
+button.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+button.pri:hover:not(:disabled){background:var(--acc);border-color:var(--ink)}
+button.pri:focus-visible{outline-color:var(--acc-ink);outline-offset:-4px}
+button.lien{height:auto;padding:0;border:0;background:none;color:var(--acc);text-align:left;white-space:normal;justify-content:flex-start}
+button.lien:hover{background:none!important;text-decoration:underline}
+.sp{flex:1}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.mute{color:var(--mute)}
+.saut{position:absolute;left:-999px;top:0;z-index:9;background:var(--bg);padding:8px 12px}.saut:focus{left:0}
+
+#nav{flex:0 0 236px;display:flex;flex-direction:column;background:var(--nav);color:var(--nav-ink);overflow:hidden}
+#nav :focus-visible{outline-color:var(--nav-acc)}
+body.replie #nav{display:none}
+.marque{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;background:var(--nav2);color:#fff;font-size:16px;font-weight:600}
+.marque svg{width:20px;height:20px;color:var(--nav-acc)}
+#menu{flex:1;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--nav-line) transparent}
+#menu>section+section{border-top:1px solid var(--nav-line)}
+#menu h2{font-size:inherit}
+#menu h2 button{width:100%;height:36px;padding:0 14px;border:0;background:none;justify-content:flex-start;font-weight:600;color:#fff}
+#menu h2 button:hover{background:var(--nav-on)}
+#menu h2 .fl{margin-left:auto;width:12px;height:12px}
+#menu [aria-expanded=false] .fl{transform:rotate(-90deg)}
+#menu ul{padding-bottom:6px}
+#menu a{display:flex;align-items:center;gap:8px;min-height:31px;padding:4px 14px 4px 34px;border-left:3px solid transparent;color:inherit;text-decoration:none}
+#menu a:hover{background:var(--nav-on)}
+#menu a[aria-current]{background:var(--nav-on);border-color:var(--nav-acc);color:#fff;font-weight:600}
+#menu .nb{margin-left:auto;padding:0 6px;border:1px solid var(--nav-line);font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
+#menu .nb.fort{border-color:#ff9d93;color:#ffb5ad;font-weight:600}
+.pied{padding:10px 14px;border-top:1px solid var(--nav-line);font-size:12px}
+
+#app{flex:1;min-width:0;display:flex;flex-direction:column}
+.haut{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 16px 0 8px;border-bottom:1px solid var(--line);background:var(--alt)}
+.haut .ic{width:36px;padding:0;border-color:transparent;background:none}
+#fil{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sens{white-space:nowrap;font-weight:600}
+#msg{display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 16px;border-bottom:1px solid var(--line);border-left:4px solid currentColor;font-weight:600}
+#msg:empty{display:none}#msg button{height:26px;font-weight:400;color:var(--ink)}
+#vue{flex:1;min-height:0;display:flex;position:relative}
+main{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;padding:14px 16px;overflow:auto}
+main:focus{outline:0}
+.beta{padding:5px 16px;border-top:1px solid var(--line);background:var(--alt);font-size:12px}
+#dyn{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.box{border:1px solid var(--line)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--alt)}
+
+#source{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:auto minmax(260px,1fr);gap:12px;min-height:0}
+#source>.sens{grid-column:1/-1}
+.saisie{display:flex;flex-direction:column;min-height:0}
+.seg{display:flex}.seg button+button{border-left:0}
+.seg [aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+.seg [aria-pressed=true]:focus-visible{outline-color:var(--acc-ink);outline-offset:-4px}
+.sens{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+textarea,pre{display:block;flex:1;width:100%;min-height:200px;margin:0;padding:10px 12px;border:0;background:var(--bg);color:var(--ink);font:12.5px/1.55 Consolas,"Cascadia Mono",monospace;white-space:pre;overflow:auto;resize:none;tab-size:4}
+body.depot textarea{outline:2px dashed var(--acc);outline-offset:-6px}
+#noms{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:45%}
+.opts{align-self:start}.opts>div{padding:12px;display:grid;gap:12px}
+.opts .note{border-top:1px solid var(--line);padding:12px}.note{color:var(--mute);font-size:13px;overflow-wrap:anywhere}
+
+.outils{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.cherche{position:relative;flex:1 1 240px}.cherche svg{position:absolute;left:9px;top:8px;color:var(--mute)}
+.cherche input{width:100%;padding:0 8px 0 32px}
+.puces{display:flex;flex-wrap:wrap}.puces button{padding:0 10px;margin-left:-1px}
+.puces [aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 -3px var(--acc);font-weight:600;position:relative}
+.puces b{font-weight:400;color:var(--mute);font-variant-numeric:tabular-nums}
+.grille{flex:1 1 auto;min-height:220px;overflow:auto;border:1px solid var(--line);background:var(--bg)}
+table{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+th+th,td+td{border-left:1px solid var(--line)}
+thead th{position:sticky;top:0;z-index:2;height:34px;padding:0;background:var(--alt);font-weight:600;white-space:nowrap}
+thead th>span{display:block;padding:0 10px}
+thead button{width:100%;height:33px;padding:0 10px;border:0;background:none;font-weight:600;justify-content:flex-start;overflow:hidden}
+thead svg.i{width:10px;height:10px;visibility:hidden}thead [aria-sort] svg.i{visibility:visible}thead [aria-sort=descending] svg.i{transform:rotate(180deg)}
+tr.bande th{position:sticky;top:34px;z-index:1;padding:0;background:var(--band)}
+tr.bande button{width:100%;height:32px;padding:0 10px;border:0;background:none;justify-content:flex-start;font-weight:600}
+tr.bande button:hover{background:var(--hover)}
+tr.bande svg{width:12px;height:12px}tr.bande [aria-expanded=false] svg{transform:rotate(-90deg)}
+tr.bande b{padding:0 6px;border:1px solid var(--ctl);font-weight:400;font-size:12px}
+tr.clic{cursor:pointer}tr.clic:hover td,tr.sel td{background:var(--hover)}
+tr.sel td:first-child{box-shadow:inset 3px 0 var(--acc)}
+tr.off td{background:var(--alt);color:var(--mute)}tr.off .lien{color:var(--mute)}
+.etat{display:inline-flex;align-items:flex-start;gap:6px;font-weight:600}.etat svg{margin-top:2px}
+td>div+div{margin-top:3px}
+.vide{padding:24px 12px;color:var(--mute)}
+.suite{padding:8px}
+.saisir td{padding:0;vertical-align:middle}.saisir td.k{padding:6px 10px;color:var(--mute)}
+.saisir input[type=text]{display:block;width:100%;height:33px;padding:0 9px;border:1px solid transparent;background:none}
+.saisir input[type=text]:hover{border-color:var(--ctl)}
+.saisir input[aria-invalid]{border-color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad)}
+.saisir input[type=checkbox]{display:block;margin:auto}
+
+#detail{flex:0 0 380px;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--bg);overflow:auto}
+#detail .bar{position:sticky;top:0;flex-wrap:nowrap}#detail h2{overflow-wrap:anywhere}
+#detail .bar button{width:32px;padding:0}
+#detail>section{padding:12px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:var(--mute)}dd{overflow-wrap:anywhere}
+#detail li{display:flex;gap:8px;overflow-wrap:anywhere}#detail li+li{margin-top:7px}#detail li svg{margin-top:2px}
+
+.chiffres{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line)}
+.chiffres>div{padding:10px 14px}.chiffres>div+div{border-left:1px solid var(--line)}
+.chiffres b{display:flex;align-items:center;gap:8px;font-size:24px;line-height:1.25;font-variant-numeric:tabular-nums}
+.liste li{display:flex;align-items:center;gap:10px;padding:8px 12px}.liste li+li{border-top:1px solid var(--line)}
+.liste li>span{flex:1}
+.lus{display:flex;flex-wrap:wrap;gap:4px 24px;padding:10px 12px}
+.auto{flex:none}.auto table{min-width:0}
+.fich{flex:1;min-height:260px;display:flex;flex-direction:column}
+.appl{padding:10px 12px;border-top:1px solid var(--line);background:var(--alt)}
+@media(max-width:1500px){#detail{position:absolute;right:0;top:0;bottom:0;width:min(400px,90%);z-index:4;box-shadow:-6px 0 14px #0003}}
+@media(max-width:1000px){#nav{position:fixed;inset:0 auto 0 0;width:250px;z-index:8;box-shadow:4px 0 14px #0006}#source{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(320px,1fr) auto}.opts>div{grid-auto-flow:row}}
+@media(max-width:640px){#sens{display:none}.chiffres{grid-template-columns:1fr}.chiffres>div+div{border-left:0;border-top:1px solid var(--line)}}
 </style>
 </head>
 <body>
-<main>
-  <header class="top"><h1>sw1tch</h1><span class="mute">Stormshield ⇄ FortiGate</span><span class="sp"></span><span class="warn">Version bêta, jamais testée sur un équipement réel : tout relire avant d'importer.</span></header>
-  <p class="sub">Aucune donnée ne quitte ce PC. Une règle impossible à traduire fidèlement sort désactivée et signalée.</p>
-
-  <div class="bar tools box">
-    <div class="seg" role="group" aria-label="Sens de conversion">
-      <button id="d-sns" aria-pressed="true">Stormshield → FortiGate</button>
-      <button id="d-fgt" aria-pressed="false">FortiGate → Stormshield</button>
-    </div>
-    <button id="sample">Exemple</button>
-    <span class="sp"></span>
-    <label id="vwrap" hidden>VDOM <select id="vdom"></select></label>
-    <label id="swrap" hidden>Politique n° <input id="slot" type="number" min="1" max="10" value="9"></label>
-    <label><input id="keep" type="checkbox"> Garder les objets inutilisés</label>
+<svg width="0" height="0" hidden aria-hidden="true">
+  <symbol id="i-marque" viewBox="0 0 20 20"><path d="M2 6.5h13M11 2.5l4 4-4 4M18 13.5H5M9 9.5l-4 4 4 4"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 16 16"><path d="M2 4h12M2 8h8M2 12h12"/></symbol>
+  <symbol id="i-fleche" viewBox="0 0 12 12"><path d="M2 4l4 4 4-4"/></symbol>
+  <symbol id="i-entree" viewBox="0 0 16 16"><path d="M8 1.5v8M5 6.5l3 3 3-3M2 10v4h12v-4"/></symbol>
+  <symbol id="i-bilan" viewBox="0 0 16 16"><path d="M2 2h12v12H2zM5 11V8M8 11V5M11 11V7"/></symbol>
+  <symbol id="i-controle" viewBox="0 0 16 16"><path d="M2 3h7M2 7h5M2 11h4M8 11l2.5 2.5L15 8"/></symbol>
+  <symbol id="i-fichier" viewBox="0 0 16 16"><path d="M3 1.5h6l4 4v9H3zM9 1.5v4h4"/></symbol>
+  <symbol id="i-loupe" viewBox="0 0 16 16"><path d="M2 2h8v8H2zM10 10l4 4"/></symbol>
+  <symbol id="i-croix" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 16 16"><path d="M2 8.5l4 4 8-9"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2l6.5 12h-13zM8 6.5v3.5M8 11.3v1.4"/></symbol>
+  <symbol id="i-bad" viewBox="0 0 16 16"><path d="M2 2h12v12H2zM5.5 5.5l5 5M10.5 5.5l-5 5"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 16 16"><path d="M2 2h12v12H2zM8 7v4.5M8 4.3v1.4"/></symbol>
+</svg>
+<a class="saut" href="#" id="saut">Aller au contenu</a>
+<nav id="nav" aria-label="Navigation">
+  <div class="marque"><svg class="i" aria-hidden="true"><use href="#i-marque"/></svg>sw1tch</div>
+  <div id="menu"></div>
+  <p class="pied">Aucune donnée ne quitte ce PC.</p>
+</nav>
+<div id="app">
+  <header class="haut">
+    <button class="ic" id="replier" aria-label="Afficher ou masquer le menu" aria-controls="nav" aria-expanded="true"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    <span id="fil" class="mute"></span><span class="sp"></span>
+    <span id="sens"></span>
     <button class="pri" id="go">Convertir</button>
-  </div>
+  </header>
   <div id="msg" role="status"></div>
-
-  <div class="grid block">
-    <section class="box">
-      <div class="bar"><h2 id="t-in">Conf Stormshield</h2><span class="sp"></span><button id="pick">Ouvrir des fichiers</button><input id="file" type="file" multiple hidden></div>
-      <textarea id="in" spellcheck="false" aria-labelledby="t-in"></textarea>
-      <p class="note" id="hint"></p>
-    </section>
-    <section class="box">
-      <div class="bar"><h2 id="t-out">Conf FortiGate</h2><span class="sp"></span><select id="which" aria-label="Fichier affiché"></select><button id="copy" disabled>Copier</button><button id="dl" disabled>Télécharger</button></div>
-      <pre id="out" tabindex="0" aria-labelledby="t-out"></pre>
-      <p class="note" id="apply"></p>
-    </section>
+  <div id="vue">
+    <main id="main" tabindex="-1">
+      <div><h1 id="titre" tabindex="-1"></h1><p id="desc" class="mute"></p></div>
+      <div id="source">
+        <div class="sens">
+          <div class="seg" role="group" aria-label="Sens de conversion">
+            <button id="d-sns" aria-pressed="true">Stormshield → FortiGate</button>
+            <button id="d-fgt" aria-pressed="false">FortiGate → Stormshield</button>
+          </div>
+          <span class="mute">Le sens est corrigé tout seul si la conf est reconnue.</span>
+        </div>
+        <section class="box saisie">
+          <div class="bar"><h2 id="t-in"></h2><span id="noms" class="mute"></span><span class="sp"></span><button id="sample">Charger l'exemple</button><button id="pick">Ouvrir des fichiers</button><input id="file" type="file" multiple hidden></div>
+          <textarea id="in" spellcheck="false" aria-labelledby="t-in" aria-describedby="hint" placeholder="Coller la conf ici, ou déposer les fichiers."></textarea>
+        </section>
+        <section class="box opts">
+          <div class="bar"><h2>Options</h2></div>
+          <div>
+            <label><input id="keep" type="checkbox"> Garder les objets inutilisés</label>
+            <label id="vwrap" hidden>VDOM <select id="vdom"></select></label>
+            <label id="swrap" hidden>Politique n° <input id="slot" type="number" min="1" max="10" value="9"></label>
+          </div>
+          <p class="note" id="hint"></p>
+        </section>
+      </div>
+      <div id="dyn" hidden></div>
+    </main>
+    <aside id="detail" aria-label="Détail" hidden></aside>
   </div>
-
-  <section class="box block ifs">
-    <div class="bar"><h2>Interfaces</h2><span class="mute">Le nom cible, l'adresse et le côté WAN servent aux règles et à la création des VLAN et agrégats.</span><span class="sp"></span><button id="addif">Ajouter une interface</button></div>
-    <div class="scroll"><table><thead><tr><th>Nom source</th><th>Nom cible</th><th>Adresse IP / préfixe</th><th>Type</th><th>WAN</th></tr></thead><tbody id="ifs"></tbody></table></div>
-  </section>
-
-  <div id="res" class="block" hidden>
-    <div class="stats" id="stats"></div>
-    <div class="tabs" role="tablist" id="tabs"></div>
-    <section class="box" id="panel" role="tabpanel"></section>
-  </div>
-</main>
+  <p class="beta"><span class="warn">Version bêta, jamais testée sur un équipement réel : tout relire avant d'importer.</span> <span class="mute">Une règle impossible à traduire fidèlement sort désactivée et signalée.</span></p>
+</div>
 <script>
 const $ = i => document.getElementById(i);
+// Tout texte venant d'une conf passe par des nœuds texte, jamais par du HTML.
 const el = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; e.append(...k.filter(x => x !== null && x !== undefined)); return e; };
-let dir = 'sns', res = null, tab = 'rules', stale = false, turn = 0;
-const V = { sns: 'Stormshield', fgt: 'FortiGate' };
+const icone = n => { const N = 'http://www.w3.org/2000/svg', s = document.createElementNS(N, 'svg'), u = document.createElementNS(N, 'use'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + n); s.append(u); return s; };
+const bouton = (t, f, c) => { const b = el('button', c, t); b.type = 'button'; b.onclick = f; return b; };
+const nb = n => n.toLocaleString('fr-FR'), pl = (n, s, p) => `${nb(n)} ${n > 1 ? p || s + 's' : s}`;
+const V = { sns: 'Stormshield', fgt: 'FortiGate' }, autre = d => d === 'sns' ? 'fgt' : 'sns';
 const HINT = { sns: 'Accepte ensemble : objets exportés en CSV, règles exportées en CSV (CONFIG FILTER EXPORT ou interface web), interfaces (CONFIG NETWORK INTERFACE SHOW filter=Ethernet,Vlan,Agg,Bridge,Loopback) et commandes CLI « CONFIG … ». Les sauvegardes .na ne sont pas lisibles.', fgt: 'Coller la sauvegarde .conf ou le résultat de « show full-configuration ».' };
+const CLES = ' Les clés prépartagées ne sont jamais recopiées : avant l\'import, saisir chaque clé à l\'emplacement vide, en fin de ligne marquée. Les tunnels à régler restent désactivés ou ne sont pas créés.';
+const APPLY = {
+  sns: 'À relire, puis importer sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.',
+  fgt: 'À relire, puis exécuter sur un équipement de test. Choisir un numéro de politique inactif : le script y ajoute ses règles. Sauvegarder la conf avant.',
+  ifs: { sns: 'À importer avant les règles. Peut changer l\'adresse des ports existants : garder un accès console et sauvegarder la conf avant.', fgt: 'À exécuter avant les règles, sur un équipement de test. Rien ne change tant que CONFIG NETWORK INTERFACE ACTIVATE n\'est pas lancé : relire, puis l\'exécuter avec un accès console.' },
+  vpn: { sns: 'À relire, puis importer après les interfaces, et avant les routes et les règles, sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.' + CLES, fgt: 'À relire, puis exécuter après les interfaces et avant les règles, sur un équipement de test. Sauvegarder la conf avant.' + CLES },
+};
+const consigne = id => Object.hasOwn(APPLY, id) && APPLY[id][dir] || APPLY[dir];
 
-const APPLY = { sns: 'À relire, puis importer sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.', fgt: 'À relire, puis exécuter sur un équipement de test. Choisir un numéro de politique inactif : le script y ajoute ses règles. Sauvegarder la conf avant.', ifs: { sns: 'À importer avant les règles. Peut changer l\'adresse des ports existants : garder un accès console et sauvegarder la conf avant.', fgt: 'À exécuter avant les règles, sur un équipement de test. Rien ne change tant que CONFIG NETWORK INTERFACE ACTIVATE n\'est pas lancé : relire, puis l\'exécuter avec un accès console.' } };
-function rows() { return [...$('ifs').children].map(r => ({ src: r.c[0].value.trim(), dst: r.c[1].value.trim(), ip: r.c[2].value.trim(), wan: r.c[3].checked })).filter(r => r.src); }
-function addRow(r) {
-  const tr = el('tr'), mk = (v, l, ph) => { const i = el('input'); i.type = 'text'; i.value = v || ''; i.placeholder = ph || ''; i.setAttribute('aria-label', l); i.oninput = () => { i.style.borderColor = ''; touched(); }; return i; };
-  const w = el('input'); w.type = 'checkbox'; w.checked = !!r.wan; w.setAttribute('aria-label', 'Interface WAN'); w.onchange = touched;
-  tr.c = [mk(r.src, 'Nom source'), mk(r.dst, 'Nom cible'), mk(r.ip, 'Adresse', '10.0.0.1/24'), w];
-  tr.c.forEach(i => tr.append(el('td', '', i))); tr.insertBefore(el('td', 'kind', r.kind || ''), tr.lastChild); $('ifs').append(tr);
+let dir = 'sns', res = null, stale = false, turn = 0, ifs = [], vue = 'source', grille = null, retour = null;
+const G = {}, fermes = new Set();
+
+// ---- Messages et navigation
+function msg(t, c, lien) {
+  $('msg').className = c || 'mute';
+  $('msg').replaceChildren(...(t ? [icone(c || 'mute'), el('span', '', t)] : []), ...(lien ? [bouton(lien[0], () => aller(lien[1]))] : []));
 }
-function setRows(l) { $('ifs').replaceChildren(); l.forEach(addRow); }
-function touched() { turn++; if (res && !stale) { stale = true; msg('Modifications non prises en compte : cliquer sur Convertir.', 'warn'); } }
-function msg(t, c) { $('msg').textContent = t; $('msg').className = c || 'mute'; }
+const estVpn = t => t.from.startsWith('VPN ');
+const attenteVerif = () => { const v = res.verify; return v ? { w: v.diffs.filter(d => d.wider).length, o: v.diffs.filter(d => !d.wider && !d.expected).length + v.nat.diffs.filter(d => !d.known).length } : { w: 0, o: 0 }; };
+function sections() {
+  const r = res, todo = r ? r.trace.filter(t => t.todo).length : 0, vpn = r ? r.trace.filter(estVpn).length : 0, a = r && attenteVerif();
+  return [
+    ['Conversion', 'entree', [['source', 'Conf source'], ['interfaces', 'Interfaces', ifs.length]]],
+    ['Résultat', 'bilan', [['synthese', 'Synthèse'], ['a-regler', 'À régler', r && todo, todo], ['regles', 'Règles', r && r.trace.length - vpn], ...(vpn ? [['tunnels', 'Tunnels VPN', vpn]] : [])]],
+    ['Contrôle', 'controle', [['verification', 'Contre-vérification', r && r.verify && a.w + a.o, r && a.w + a.o], ['points', 'Points d\'attention', r && r.issues.length + r.skipped.length], ['audit', 'Audit de la source', r && r.audit.length], ['renommages', 'Renommages', r && r.renamed.length]]],
+    ...(r ? [['Fichiers produits', 'fichier', r.files.map(f => ['fichier-' + f.id, f.label])]] : []),
+  ];
+}
+function menu() {
+  $('menu').replaceChildren(...sections().map(([t, ic, l], n) => {
+    const ul = el('ul'), b = bouton(icone(ic), () => { fermes.has(t) ? fermes.delete(t) : fermes.add(t); maj(); }); ul.id = 'menu-' + n;
+    const maj = () => { ul.hidden = fermes.has(t); b.setAttribute('aria-expanded', !ul.hidden); };
+    const fl = icone('fleche'); fl.classList.add('fl'); b.append(t, fl); b.setAttribute('aria-controls', ul.id); maj();
+    l.forEach(([id, nom, k, fort]) => { const a = el('a', '', nom); a.href = '#' + encodeURIComponent(id); if (id === vue) a.setAttribute('aria-current', 'page'); if (typeof k === 'number') a.append(el('span', 'nb' + (fort ? ' fort' : ''), nb(k))); ul.append(el('li', '', a)); });
+    return el('section', '', el('h2', '', b), ul);
+  }));
+}
+const etroit = matchMedia('(max-width:1000px)');
+function replier(oui) { document.body.classList.toggle('replie', oui); $('replier').setAttribute('aria-expanded', !oui); }
+function aller(id) { const h = '#' + encodeURIComponent(id); if (location.hash === h) ouvrir(true); else location.hash = h; }
+function ouvrir(focus) {
+  let id = 'source'; try { id = decodeURIComponent(location.hash.slice(1)) || id; } catch { }
+  const S = sections(), s = S.find(x => x[2].some(y => y[0] === id)) || (id.startsWith('fichier-') || id === 'tunnels' ? null : S[0]);
+  vue = s && s[2].some(y => y[0] === id) ? id : s ? 'source' : 'synthese';
+  if (s && fermes.has(s[0]) && focus) fermes.delete(s[0]);
+  dessiner(); if (etroit.matches) replier(true);
+  if (focus) $('titre').focus();
+}
+function dessiner() {
+  menu(); fermer(); grille = null;
+  const src = vue === 'source', D = $('dyn'); $('source').hidden = !src; D.hidden = src; D.replaceChildren();
+  const s = sections().find(x => x[2].some(y => y[0] === vue)) || ['Résultat'], id = vue.startsWith('fichier-') ? 'fichier' : vue;
+  const [titre, desc] = TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || vue === 'interfaces' || res ? desc : '';
+  $('fil').textContent = `${s[0]} / ${$('titre').textContent}`; $('main').scrollTop = 0;
+  if (src) return;
+  if (!res && vue !== 'interfaces') { D.append(el('div', 'box vide', el('p', '', 'Aucune conversion pour l\'instant.')), el('div', '', bouton('Aller à la conf source', () => aller('source')))); return; }
+  VUES[id](D);
+}
 
+// ---- Tableau : recherche, filtres, groupes, tri. Les lignes sont créées au fil du défilement.
+const plat = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const LOT = 100;
+/* o : id, cols [{t, w, v(r) texte, c(r) contenu}], rows, groupe(r), ordre [noms], filtres [[nom, test]], off(r), detail(r), outils [nœuds], vide, classe, large */
+function tableau(D, o) {
+  const s = G[o.id] ||= { q: '', f: 0, tri: -1, desc: false, clos: new Set() };
+  const foin = new Map(), dans = r => { let x = foin.get(r); if (x === undefined) foin.set(r, x = plat(o.cols.map(c => c.v(r)).concat(o.plus ? o.plus(r) : []).join('\n'))); return x; };
+  const q = el('input'); q.type = 'search'; q.placeholder = 'Rechercher'; q.setAttribute('aria-label', 'Rechercher dans le tableau'); q.value = s.q;
+  const compte = el('span', 'mute'); compte.setAttribute('role', 'status');
+  const puces = el('div', 'puces'); puces.setAttribute('role', 'group'); puces.setAttribute('aria-label', 'Filtrer');
+  if (o.filtres && s.f >= o.filtres.length) s.f = 0;
+  const outils = el('div', 'outils', el('div', 'cherche', icone('loupe'), q), o.filtres ? puces : null, ...(o.outils || []), compte);
+  const boite = el('div', 'grille'); boite.tabIndex = -1;
+  const table = el('table', o.classe), tete = el('tr'), corps = el('tbody'), cg = el('colgroup'); table.style.minWidth = (o.large || 760) + 'px'; table.setAttribute('aria-label', o.titre);
+  const ths = o.cols.map((c, i) => { const col = el('col'); if (c.w) col.style.width = c.w + 'px'; cg.append(col); const th = el('th'); th.scope = 'col';
+    if (c.fixe) th.append(el('span', '', c.t)); else th.append(bouton(c.t, () => { if (s.tri !== i) { s.tri = i; s.desc = false; } else if (!s.desc) s.desc = true; else s.tri = -1; calc(); }));
+    if (!c.fixe) th.firstChild.append(icone('fleche')); tete.append(th); return th; });
+  table.append(cg, el('thead', '', tete), corps); const suite = el('div', 'suite', bouton('Afficher la suite', () => lot())); boite.append(table, suite);
+  let plan = [], fait = 0; const trs = new Map();
+  function calc() {
+    s.q = q.value; const mots = plat(s.q).split(/\s+/).filter(Boolean), test = o.filtres && s.f ? o.filtres[s.f][1] : null;
+    let l = mots.length ? o.rows.filter(r => mots.every(m => dans(r).includes(m))) : o.rows;
+    puces.replaceChildren(...(o.filtres || []).map(([n, t], i) => { const b = bouton(n, () => { s.f = i; calc(); puces.children[i].focus(); }); b.append(el('b', '', nb(t ? l.filter(t).length : l.length))); b.setAttribute('aria-pressed', i === s.f); return b; }));
+    if (test) l = l.filter(test);
+    ths.forEach((th, i) => i === s.tri ? th.setAttribute('aria-sort', s.desc ? 'descending' : 'ascending') : th.removeAttribute('aria-sort'));
+    if (s.tri >= 0) { const C = new Intl.Collator('fr', { numeric: true }), v = o.cols[s.tri].v, k = s.desc ? -1 : 1; l = l.map(r => [String(v(r)), r]).sort((a, b) => k * C.compare(a[0], b[0])).map(x => x[1]); }
+    compte.textContent = l.length === o.rows.length ? pl(l.length, 'ligne') : `${nb(l.length)} sur ${pl(o.rows.length, 'ligne')}`;
+    if (o.groupe) {
+      const m = new Map((o.ordre || []).map(n => [n, []])); l.forEach(r => { const g = o.groupe(r); m.has(g) ? m.get(g).push(r) : m.set(g, [r]); });
+      plan = []; for (const [g, x] of m) if (x.length) { plan.push({ g, n: x.length }); if (!s.clos.has(g)) for (const r of x) plan.push({ r }); }
+    } else plan = l.map(r => ({ r }));
+    fait = 0; trs.clear(); corps.replaceChildren(); boite.scrollTop = 0;
+    if (!plan.length) { const td = el('td', 'vide', o.rows.length ? 'Aucune ligne ne correspond à la recherche.' : o.vide); td.colSpan = o.cols.length; corps.append(el('tr', '', td)); }
+    lot();
+  }
+  function lot() {
+    const f = document.createDocumentFragment(), fin = Math.min(plan.length, fait + LOT);
+    for (; fait < fin; fait++) f.append(plan[fait].g !== undefined ? bande(plan[fait]) : ligne(plan[fait].r));
+    corps.append(f); suite.hidden = fait >= plan.length;
+  }
+  function bande({ g, n }) {
+    const b = bouton(icone('fleche'), () => { s.clos.has(g) ? s.clos.delete(g) : s.clos.add(g); calc(); const voir = () => [...corps.querySelectorAll('.bande button')].find(x => x.dataset.g === g); while (!voir() && fait < plan.length) lot(); const x = voir(), av = x && x.closest('tr').previousElementSibling; if (x) { boite.scrollTop = av ? av.offsetTop + av.offsetHeight - 34 : 0; x.focus({ preventScroll: true }); } });
+    b.dataset.g = g; b.append(g, el('b', '', nb(n))); b.setAttribute('aria-expanded', !s.clos.has(g));
+    const th = el('th', '', b); th.colSpan = o.cols.length; th.scope = 'colgroup'; return el('tr', 'bande', th);
+  }
+  function ligne(r) {
+    const tr = el('tr', o.off && o.off(r) ? 'off' : ''); trs.set(r, tr);
+    o.cols.forEach((c, i) => { let x = c.c ? c.c(r) : c.v(r); if (o.detail && !i) { x = bouton(x, null, 'lien'); x.setAttribute('aria-label', 'Détail : ' + o.cols.slice(0, 2).map(c => c.v(r)).join(', ')); } const td = el('td', c.k); Array.isArray(x) ? td.append(...x) : td.append(x); tr.append(td); });
+    if (o.detail) { tr.classList.add('clic'); tr.onclick = () => { if (getSelection().toString() && getSelection().containsNode(tr, true)) return; corps.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); montrer(o.detail(r), tr.querySelector('button')); }; }
+    return tr;
+  }
+  boite.onscroll = () => { if (fait < plan.length && boite.scrollTop + boite.clientHeight > boite.scrollHeight - 600) lot(); };
+  if (o.detail) corps.onkeydown = e => { // Flèches haut et bas : ligne voisine.
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' || !e.target.closest('tr.clic')) return; e.preventDefault(); let t = e.target.closest('tr');
+    do { t = e.key === 'ArrowDown' ? t.nextElementSibling : t.previousElementSibling; } while (t && !t.matches('.clic'));
+    if (t) { t.querySelector('button').focus({ preventScroll: true }); t.scrollIntoView({ block: 'center' }); if (!$('detail').hidden) t.click(); } };
+  let att; q.oninput = () => { clearTimeout(att); att = setTimeout(calc, 120); };
+  D.append(outils, boite); calc();
+  return { voir(r) { q.value = ''; s.f = 0; s.clos.clear(); calc(); while (!trs.has(r) && fait < plan.length) lot(); const tr = trs.get(r); if (tr) tr.scrollIntoView({ block: 'center' }); return tr; } };
+}
+
+// ---- Panneau de détail
+function montrer(noeuds, d) { retour = d; const [titre, ...x] = noeuds, f = bouton(icone('croix'), () => fermer(true)); f.setAttribute('aria-label', 'Fermer le détail'); $('detail').replaceChildren(el('div', 'bar', el('h2', '', titre), el('span', 'sp'), f), ...x); $('detail').hidden = false; $('detail').scrollTop = 0; }
+function fermer(focus) { if ($('detail').hidden) return; $('detail').hidden = true; $('detail').replaceChildren(); document.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); if (focus && retour && retour.isConnected) retour.focus({ preventScroll: true }); }
+const fiche = l => { const d = el('dl'); l.forEach(([k, v]) => d.append(el('dt', '', k), el('dd', '', v === '' ? '–' : v))); return el('section', '', d); };
+const liste = (t, l) => { const u = el('ul'); l.forEach(([c, x]) => { const i = icone(c); i.classList.add(c); u.append(el('li', '', i, el('span', '', x))); }); return el('section', '', el('h2', '', t), u); };
+const etat = (l, c) => el('span', 'etat ' + c, icone(c), el('span', '', l));
+const lines = l => l.map(x => el('div', '', x));
+
+// ---- Vues
+const ST = t => t.off ? ['À la main', 'bad'] : t.flags.some(f => f.sev === 'verify') ? ['À vérifier', 'warn'] : ['Reprise', 'ok'];
+const NIV = { manual: ['À la main', 'bad'], verify: ['À vérifier', 'warn'], info: ['Info', 'mute'] };
+const GRAV = { high: ['Haute', 'bad'], medium: ['Moyenne', 'warn'], info: ['Info', 'mute'] };
+const niv = (T, s) => Object.hasOwn(T, s) ? T[s] : [s, 'mute'];
+const DEC = d => ({ pass: 'Autorisé', block: 'Bloqué' })[d] || d;
+const lecture = (d, nat) => nat ? d.known ? ['Déjà signalé sur la règle', 'mute'] : res.verify.blind ? ['Incertain : compléter les interfaces', 'warn'] : ['À vérifier', 'warn'] : d.wider ? ['Accès élargi : à corriger', 'bad'] : d.expected ? ['Attendu : règle désactivée', 'mute'] : ['Plus strict : à vérifier', 'warn'];
+const ORIG = 'Déjà désactivé à l\'origine.';
+const notes = t => [...(t.on ? [] : [ORIG]), ...t.flags.map(f => f.msg)];
+function detailTrace(t) {
+  const v = res.verify, m = v ? [...v.diffs.filter(d => d.id === t.from).map(d => [lecture(d)[1], `${DEC(d.from)} → ${DEC(d.to)}, ${d.count} flux d'essai. ${lecture(d)[0]}. Exemple : ${d.ex}`]), ...v.nat.diffs.filter(d => d.id === t.from).map(d => [lecture(d, true)[1], `NAT : ${d.from} → ${d.to}, ${d.count} flux d'essai. ${lecture(d, true)[0]}. Exemple : ${d.ex}`])] : [];
+  const a = res.audit.filter(x => x.id === t.from);
+  return [`${estVpn(t) ? t.from : 'Règle ' + t.from}${t.name ? ' : ' + t.name : ''}`,
+    fiche([[estVpn(t) ? 'Passerelle' : 'Nom', t.name], ['Résultat', t.to], ['État', etat(...ST(t))], ['À l\'origine', t.on ? 'Active' : 'Désactivée'], ['Flux', t.flow], ...(t.todo ? [['Effet', el('span', 'bad', t.effect)]] : [])]),
+    ...(t.flags.length ? [liste('Remarques', t.flags.map(f => [niv(NIV, f.sev)[1], `${niv(NIV, f.sev)[0]} : ${f.msg}`]))] : []),
+    ...(m.length ? [liste('Contre-vérification', m)] : []), ...(a.length ? [liste('Audit de la source', a.map(x => [niv(GRAV, x.sev)[1], `${x.type} : ${x.msg}`]))] : [])];
+}
+const TITRES = {
+  source: ['Conf source', 'Charger une conf, puis convertir. Compléter ensuite les interfaces si besoin.'],
+  interfaces: ['Interfaces', 'Le nom cible, l\'adresse et le côté WAN servent aux règles et à la création des VLAN et agrégats. Après une modification, cliquer sur Convertir.'],
+  synthese: ['Synthèse', 'Bilan de la dernière conversion.'],
+  'a-regler': ['À régler avant la mise en production', 'Actifs à l\'origine, ces éléments sortent désactivés ou ne sont pas créés, faute de traduction fidèle. Les régler avant de basculer, sinon ces flux seront coupés ou ne seront plus bloqués.'],
+  regles: ['Règles', 'Devenir de chaque règle source. Cliquer sur une ligne pour le détail.'],
+  tunnels: ['Tunnels VPN', 'Devenir de chaque tunnel source. Cliquer sur une ligne pour le détail. Les clés prépartagées ne sont jamais recopiées.'],
+  verification: ['Contre-vérification', 'Simulation interne sur source, destination, service, interfaces et NAT. Elle ne couvre ni l\'inspection, ni le comportement réel des équipements.'],
+  points: ['Points d\'attention', 'Remarques en dehors des règles, et contenu de la source non repris.'],
+  audit: ['Audit de la source', 'Analyse de la conf d\'origine. Rien n\'est supprimé automatiquement.'],
+  renommages: ['Renommages', 'Objets dont le nom a dû changer.'],
+  fichier: ['Fichier', ''],
+};
+const rapport = () => bouton('Exporter le rapport (CSV)', report);
+function vueTrace(D, id, rows, vide) {
+  tableau(D, { id, titre: TITRES[id][0], rows, vide, large: 980, detail: detailTrace, off: t => !t.on, outils: [rapport()],
+    groupe: t => t.on ? ST(t)[0] : 'Désactivées à l\'origine', ordre: ['À la main', 'À vérifier', 'Reprise'].concat('Désactivées à l\'origine'),
+    filtres: [['Tout'], ['À la main', t => t.off], ['À vérifier', t => ST(t)[1] === 'warn'], ['Reprise', t => ST(t)[1] === 'ok']],
+    cols: [{ t: 'Source', w: id === 'tunnels' ? 150 : 84, v: t => t.from }, { t: id === 'tunnels' ? 'Passerelle' : 'Nom', w: 160, v: t => t.name }, { t: 'Flux', v: t => t.flow }, { t: 'Résultat', w: 116, v: t => t.to }, { t: 'État', w: 112, v: t => ST(t)[0], c: t => etat(...ST(t)) }, { t: 'Détail', w: 330, v: t => notes(t).join(' '), c: t => lines(notes(t)) }] });
+}
+const VUES = {
+  interfaces(D) {
+    const champ = (r, k, l, ph) => { const i = el('input'); i.type = 'text'; i.value = r[k]; i.placeholder = ph || ''; i.setAttribute('aria-label', `${l}${r.src ? ', ' + r.src : ''}`); i.dataset.k = k; if (k === 'ip' && r.err) i.setAttribute('aria-invalid', 'true'); i.oninput = () => { r[k] = i.value; if (k === 'ip') { r.err = false; i.removeAttribute('aria-invalid'); } touched(); }; return i; };
+    const genre = r => r.neuf ? 'Ajoutées' : /^VLAN/.test(r.kind) ? 'VLAN' : /^Agrégat/.test(r.kind) ? 'Agrégats' : /^Tunnel IPsec/.test(r.kind) ? 'Tunnels IPsec' : r.kind === 'Port' ? 'Ports' : r.kind === 'Loopback' ? 'Loopback' : r.kind ? 'Autres' : 'Type inconnu';
+    grille = tableau(D, { id: 'interfaces', titre: 'Interfaces', rows: ifs, classe: 'saisir', vide: 'Aucune interface. Convertir une conf pour les lire, ou en ajouter une.', groupe: genre, ordre: ['Ajoutées', 'Ports', 'Agrégats', 'VLAN', 'Tunnels IPsec', 'Loopback', 'Autres', 'Type inconnu'],
+      filtres: [['Toutes'], ['Sans adresse', r => !r.ip.trim() && !/^Tunnel IPsec/.test(r.kind)], ['WAN', r => r.wan]],
+      outils: [bouton('Ajouter une interface', () => { const r = { src: '', dst: '', ip: '', wan: false, kind: '', neuf: true }; ifs.push(r); menu(); const tr = grille.voir(r); if (tr) tr.querySelector('input').focus(); })],
+      cols: [{ t: 'Nom source', v: r => r.src, c: r => champ(r, 'src', 'Nom source') }, { t: 'Nom cible', v: r => r.dst, c: r => champ(r, 'dst', 'Nom cible') }, { t: 'Adresse IP / préfixe', w: 190, v: r => r.ip, c: r => /^Tunnel IPsec/.test(r.kind) ? el('span', 'mute', '—') : champ(r, 'ip', 'Adresse', '10.0.0.1/24') }, { t: 'Type', k: 'k', v: r => r.kind },
+        { t: 'WAN', w: 76, v: r => r.wan ? 'WAN' : '', c: r => { if (/^Tunnel IPsec/.test(r.kind)) return el('span', 'mute', '—'); const w = el('input'); w.type = 'checkbox'; w.checked = r.wan; w.setAttribute('aria-label', `Interface WAN${r.src ? ', ' + r.src : ''}`); w.onchange = () => { r.wan = w.checked; touched(); }; return w; } }] });
+  },
+  synthese(D) {
+    const s = res.stats, v = res.verify, { w, o } = attenteVerif(), todo = res.trace.filter(t => t.todo), kv = todo.filter(estVpn).length, kr = todo.length - kv, pts = res.issues.filter(i => i.sev !== 'info').length, cles = res.files.find(f => f.id === 'vpn' && f.text.trim()), tun = res.trace.filter(estVpn);
+    const S = (n, t, c) => el('div', '', el('b', c, icone(c), nb(n)), t), nt = c => tun.filter(t => ST(t)[1] === c).length;
+    D.append(el('div', 'chiffres', S(s.ok, 'règles reprises', 'ok'), S(s.check, 'règles à vérifier', 'warn'), S(s.manual, 'règles à traiter à la main', 'bad')));
+    if (tun.length) D.append(el('div', 'chiffres', S(nt('ok'), 'tunnels VPN repris', 'ok'), S(nt('warn'), 'tunnels VPN à vérifier', 'warn'), S(nt('bad'), 'tunnels VPN à traiter à la main', 'bad')));
+    const L = [];
+    if (w) L.push(['bad', `Accès élargi possible sur ${pl(w, 'règle')} : ne pas importer en l'état.`, 'Contre-vérification', 'verification']);
+    if (kr) L.push(['bad', `${pl(kr, 'règle')} à régler avant la mise en production : active${kr > 1 ? 's' : ''} à l'origine, désactivée${kr > 1 ? 's' : ''} en sortie.`, 'À régler', 'a-regler']);
+    if (kv) L.push(['bad', `${pl(kv, 'tunnel')} VPN à régler avant la mise en production : actif${kv > 1 ? 's' : ''} à l'origine, désactivé${kv > 1 ? 's' : ''} ou non créé${kv > 1 ? 's' : ''} en sortie.`, 'À régler', 'a-regler']);
+    if (o) L.push(['warn', `${pl(o, 'écart')} à vérifier dans la contre-vérification.`, 'Contre-vérification', 'verification']);
+    if (v && v.blind) L.push(['warn', 'Aucune adresse d\'interface connue : compléter le tableau pour un contrôle plus sûr.', 'Interfaces', 'interfaces']);
+    if (pts) L.push(['warn', `${pl(pts, 'point')} d'attention en dehors des règles.`, 'Points d\'attention', 'points']);
+    if (res.skipped.length) L.push(['mute', `${pl(res.skipped.length, 'type')} de contenu présent${res.skipped.length > 1 ? 's' : ''} dans la source et non repris.`, 'Points d\'attention', 'points']);
+    if (cles) L.push(['warn', 'Clés prépartagées à saisir dans le fichier VPN avant l\'import.', cles.label, 'fichier-vpn']);
+    if (!L.length) L.push(['ok', 'Rien de signalé. Relire les fichiers avant de les importer.', 'Règles', 'regles']);
+    const u = el('ul', 'liste'); L.forEach(([c, t, l, id]) => { const i = icone(c); i.classList.add(c); u.append(el('li', '', i, el('span', '', t), bouton(l, () => aller(id)))); });
+    D.append(el('section', 'box', el('div', 'bar', el('h2', '', 'À faire avant d\'importer'), el('span', 'sp'), rapport()), u));
+    const f = el('ul', 'liste'); res.files.forEach(x => { const plein = !!x.text.trim(), dl = bouton('Télécharger', () => save(x.name, x.text)), n = plein ? x.text.trimEnd().split('\n').length : 0; dl.disabled = !plein; dl.setAttribute('aria-label', 'Télécharger ' + x.label); f.append(el('li', '', icone('fichier'), el('span', '', bouton(x.label, () => aller('fichier-' + x.id), 'lien'), el('div', 'mute', plein ? `${x.name}, ${pl(n, 'ligne')}` : 'Rien à convertir dans cette catégorie.')), dl)); });
+    D.append(el('section', 'box', el('div', 'bar', el('h2', '', 'Fichiers produits')), f));
+    D.append(el('section', 'box', el('div', 'bar', el('h2', '', 'Lu dans la source')), el('p', 'lus', ...[pl(s.rules, 'règle'), ...(tun.length ? [pl(tun.length, 'tunnel') + ' VPN'] : []), pl(s.addr, 'objet') + ' réseau', pl(s.svc, 'service'), `${nb(s.nats)} NAT`, pl(s.routes, 'route'), pl(s.ifaces, 'interface')].map(x => el('span', '', x)))));
+  },
+  'a-regler'(D) {
+    const man = t => t.flags.filter(f => f.sev === 'manual').map(f => f.msg);
+    tableau(D, { id: 'a-regler', titre: TITRES['a-regler'][0], rows: res.trace.filter(t => t.todo), vide: 'Rien à régler : aucune règle active n\'a été désactivée.', detail: detailTrace, large: 860, groupe: t => estVpn(t) ? 'Tunnels VPN' : 'Règles', ordre: ['Règles', 'Tunnels VPN'], outils: [rapport()],
+      filtres: [['Tout'], ...[...new Set(res.trace.filter(t => t.todo).map(t => t.effect))].map(e => [e, t => t.effect === e])],
+      cols: [{ t: 'Source', w: 110, v: t => t.from }, { t: 'Nom ou passerelle', w: 170, v: t => t.name }, { t: 'Effet', w: 140, v: t => t.effect, c: t => etat(t.effect, 'bad') }, { t: 'Flux', v: t => t.flow }, { t: 'À faire', w: 360, v: t => man(t).join(' '), c: t => lines(man(t)) }] });
+  },
+  regles(D) { vueTrace(D, 'regles', res.trace.filter(t => !estVpn(t)), 'Aucune règle dans la source.'); },
+  tunnels(D) { vueTrace(D, 'tunnels', res.trace.filter(estVpn), 'Aucun tunnel dans la source.'); },
+  verification(D) {
+    const v = res.verify; if (!v) return D.append(el('p', 'box vide', 'Pas de règle à comparer.'));
+    D.append(el('div', '', el('p', '', `La conf produite est relue, puis ${nb(v.n)} flux d'essai sont rejoués sur les deux jeux de règles : ${nb(v.same)} donnent la même décision, ${nb(v.n - v.same)} diffèrent.`),
+      el('p', '', v.nat.n ? `NAT : sur ${nb(v.nat.n)} flux autorisés des deux côtés, ${nb(v.nat.same)} ont la même translation, ${nb(v.nat.n - v.nat.same)} diffèrent.` : 'NAT : aucun flux autorisé des deux côtés à comparer.')));
+    if (v.blind) D.append(el('div', 'outils', etat('Aucune adresse d\'interface connue : le chemin des flux est tiré au hasard. Compléter le tableau des interfaces pour un résultat plus sûr.', 'warn'), bouton('Ouvrir les interfaces', () => aller('interfaces'))));
+    const F = 'Décision de filtrage', N = 'Translation d\'adresse (NAT)', rows = [...v.diffs.map(d => ({ d })), ...v.nat.diffs.map(d => ({ d, nat: true }))], L = x => lecture(x.d, x.nat);
+    tableau(D, { id: 'verification', titre: 'Écarts', rows, vide: 'Aucun écart entre les deux jeux de règles.', large: 860, groupe: x => x.nat ? N : F, ordre: [F, N],
+      filtres: [['Tout'], ['À traiter', x => L(x)[1] !== 'mute'], ['Expliqué', x => L(x)[1] === 'mute']],
+      detail: x => { const t = res.trace.find(t => t.from === x.d.id); return t ? detailTrace(t) : ['Règle ' + x.d.id, fiche([['Avant', DEC(x.d.from)], ['Après', DEC(x.d.to)], ['Flux', nb(x.d.count)], ['Exemple', x.d.ex], ['Lecture', etat(...L(x))]])]; },
+      cols: [{ t: 'Source', w: 84, v: x => x.d.id }, { t: 'Avant', w: 140, v: x => DEC(x.d.from) }, { t: 'Après', w: 140, v: x => DEC(x.d.to) }, { t: 'Flux', w: 70, v: x => String(x.d.count) }, { t: 'Exemple', v: x => x.d.ex }, { t: 'Lecture', w: 250, v: x => L(x)[0], c: x => etat(...L(x)) }] });
+  },
+  points(D) {
+    const N = 'Présent dans la source, non repris', T = { bad: 'À la main', warn: 'À vérifier', mute: 'Info' }, g = x => x.what !== undefined ? N : T[niv(NIV, x.sev)[1]], E = x => x.what !== undefined ? ['Non repris', 'mute'] : niv(NIV, x.sev);
+    tableau(D, { id: 'points', titre: TITRES.points[0], rows: [...res.issues, ...res.skipped], vide: 'Rien à signaler en dehors des règles.', groupe: g, ordre: ['À la main', 'À vérifier', N, 'Info'],
+      cols: [{ t: 'Niveau', w: 124, v: x => E(x)[0], c: x => etat(...E(x)) }, { t: 'Élément', w: 250, v: x => x.what ?? x.where }, { t: 'Détail', v: x => x.what !== undefined ? `${pl(x.count, 'élément')} dans la source.` : x.msg }] });
+  },
+  audit(D) {
+    tableau(D, { id: 'audit', titre: TITRES.audit[0], rows: res.audit, vide: 'Aucun constat.', groupe: a => a.type,
+      filtres: [['Tout'], ...Object.keys(GRAV).map(k => [GRAV[k][0], a => a.sev === k])],
+      cols: [{ t: 'Constat', w: 170, v: a => a.type }, { t: 'Gravité', w: 116, v: a => niv(GRAV, a.sev)[0], c: a => etat(...niv(GRAV, a.sev)) }, { t: 'Règle', w: 110, v: a => a.id || '–' }, { t: 'Détail', v: a => a.msg }] });
+  },
+  renommages(D) { tableau(D, { id: 'renommages', titre: 'Renommages', rows: res.renamed, vide: 'Aucun objet renommé.', large: 500, cols: [{ t: 'Nom d\'origine', v: r => r[0] }, { t: 'Nom produit', v: r => r[1] }] }); },
+  fichier(D) {
+    const f = cur(), plein = !!f.text.trim(), out = el('pre', '', plein ? f.text : 'Rien à convertir dans cette catégorie.'), c = bouton('Copier', () => copier(out)), d = bouton('Télécharger', () => save(f.name, f.text)), ap = consigne(f.id);
+    out.id = 'out'; out.tabIndex = 0; out.setAttribute('aria-label', f.label); c.disabled = d.disabled = !plein;
+    D.append(el('section', 'box fich', el('div', 'bar', el('h2', '', f.name), plein ? el('span', 'mute', pl(f.text.trimEnd().split('\n').length, 'ligne')) : null, el('span', 'sp'), c, d), out, el('div', 'appl', el('h2', '', 'Avant d\'appliquer'), el('p', '', ap))));
+  },
+};
+const cur = () => res.files.find(f => 'fichier-' + f.id === vue);
+
+// ---- Conversion
+const setRows = l => { ifs = l.map(r => ({ src: r.src || '', dst: r.dst || '', ip: r.ip || '', wan: !!r.wan, kind: r.kind || '' })); };
+const PERIME = 'Modifications non prises en compte : cliquer sur Convertir.';
+function touched() { turn++; if (res && !stale) { stale = true; msg(PERIME, 'warn'); } }
 function setDir(d, keep) {
   dir = d; for (const k of ['sns', 'fgt']) $('d-' + k).setAttribute('aria-pressed', k === d);
-  $('t-in').textContent = 'Conf ' + V[d]; $('t-out').textContent = 'Conf ' + V[d === 'sns' ? 'fgt' : 'sns']; $('hint').textContent = HINT[d];
+  $('t-in').textContent = 'Conf ' + V[d]; $('hint').textContent = HINT[d]; $('sens').textContent = `${V[d]} → ${V[autre(d)]}`;
   $('swrap').hidden = d === 'sns'; $('vwrap').hidden = true;
-  if (!keep) { $('in').value = ''; setRows([]); } clear();
+  if (!keep) { $('in').value = ''; $('noms').textContent = ''; setRows([]); } clear();
 }
-function clear() { turn++; res = null; stale = false; $('res').hidden = true; $('out').textContent = ''; $('which').replaceChildren(); $('which').hidden = true; $('copy').disabled = $('dl').disabled = true; $('apply').textContent = ''; msg(''); }
+function clear() { turn++; res = null; stale = false; for (const k in G) delete G[k]; msg(''); if (vue.startsWith('fichier-') || vue === 'tunnels') aller('source'); else dessiner(); }
 
 async function api(path, body) {
   let r; try { r = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
@@ -140,83 +458,65 @@ async function api(path, body) {
   const j = await r.json(); if (!r.ok) throw Error(j.erreur); return j;
 }
 async function run() {
-  const text = $('in').value; if (!text.trim()) return msg('Coller une conf ou charger un exemple.', 'warn');
-  for (const r of $('ifs').children) { const v = r.c[2].value.trim(); if (v && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(v)) { r.c[2].style.borderColor = 'var(--bad)'; return msg('Adresse d\'interface invalide : ' + v + '. Format attendu : 10.0.0.1/24.', 'bad'); } }
+  const text = $('in').value; if (!text.trim()) return msg('Coller une conf ou charger un exemple.', 'warn', vue === 'source' ? null : ['Conf source', 'source']);
+  const faux = ifs.find(r => r.ip.trim() && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(r.ip.trim()));
+  if (faux) {
+    faux.err = true; msg('Adresse d\'interface invalide : ' + faux.ip.trim() + '. Format attendu : 10.0.0.1/24.', 'bad');
+    vue = 'interfaces'; history.pushState(null, '', '#interfaces'); dessiner(); const tr = grille.voir(faux); if (tr) tr.querySelector('[data-k=ip]').focus(); return;
+  }
   const me = ++turn; let j; msg('Conversion en cours…');
-  try { j = await api('/api/convertir', { text, dir, ifaces: rows(), vdom: $('vdom').value, slot: +$('slot').value || 9, keep: $('keep').checked }); }
+  const envoi = ifs.map(r => ({ src: r.src.trim(), dst: r.dst.trim(), ip: r.ip.trim(), wan: r.wan })).filter(r => r.src);
+  try { j = await api('/api/convertir', { text, dir, ifaces: envoi, vdom: $('vdom').value, slot: +$('slot').value || 9, keep: $('keep').checked }); }
   catch (e) { if (me === turn) { clear(); msg('La conversion a échoué : ' + e.message, 'bad'); } return; }
   // Une saisie ou une autre conversion est passée entre-temps : ce résultat est périmé.
-  if (me !== turn) { if ($('msg').textContent === 'Conversion en cours…') msg('Modifications non prises en compte : cliquer sur Convertir.', 'warn'); return; }
-  if (j.dir !== dir) setDir(j.dir, true);
+  if (me !== turn) { if ($('msg').textContent === 'Conversion en cours…') msg(PERIME, 'warn'); return; }
+  const inverse = j.dir !== dir; if (inverse) setDir(j.dir, true);
   $('vwrap').hidden = j.vdoms.length < 2; const vd = $('vdom').value; $('vdom').replaceChildren(...j.vdoms.map(x => new Option(x, x))); if (j.vdoms.includes(vd)) $('vdom').value = vd;
-  res = j.res;
-  stale = false; setRows(res.ifaces);
-  if (!res.stats.rules && !res.stats.addr && !res.stats.svc && !res.stats.routes && !res.stats.ifaces) { const i = res.issues[0]; clear(); return msg(i ? i.msg : 'Aucun objet ni règle reconnu dans ce texte.', 'bad'); }
-  $('which').hidden = false; $('which').replaceChildren(...res.files.map(f => new Option(f.label, f.id))); show();
-  const v = res.verify, w = v ? v.diffs.filter(d => d.wider).length : 0, o = v ? v.diffs.filter(d => !d.wider && !d.expected).length + v.nat.diffs.filter(d => !d.known).length : 0;
-  const k = res.trace.filter(t => t.todo).length;
-  if (w || o) tab = 'verify'; else if (k) tab = 'todo'; else if (tab === 'todo') tab = 'rules';
-  if (w) msg(`Accès élargi possible sur ${w} règle(s) : ne pas importer avant d'avoir lu la contre-vérification, en bas de page.`, 'bad');
-  else if (o) msg(`Conversion terminée, avec ${o} écart(s) à vérifier dans la contre-vérification, en bas de page.${v.blind ? ' Compléter d\'abord le tableau des interfaces.' : ''}`, 'warn');
-  else if (k) msg(`Conversion terminée. ${k} règle(s) désactivée(s) à régler avant la mise en production, en bas de page.`, 'warn');
-  else msg('Conversion terminée.', 'ok');
-  $('res').hidden = false; stats(); tabs();
+  const s = j.res.stats; setRows(j.res.ifaces);
+  if (!s.rules && !s.addr && !s.svc && !s.routes && !s.ifaces && !j.res.trace.length) { const i = j.res.issues[0]; clear(); return msg(i ? i.msg : 'Aucun objet ni règle reconnu dans ce texte.', 'bad'); }
+  res = j.res; stale = false;
+  const { w, o } = attenteVerif(), todo = res.trace.filter(t => t.todo), k = todo.length, kv = todo.filter(estVpn).length, quoi = !kv ? `${pl(k, 'règle désactivée', 'règles désactivées')},` : kv === k ? pl(k, 'tunnel') + ' VPN' : `${nb(k)} règles et tunnels VPN`;
+  const pre = inverse ? `Conf ${V[dir]} reconnue, sens corrigé. ` : '';
+  if (w) msg(`${pre}Accès élargi possible sur ${pl(w, 'règle')} : ne pas importer avant d'avoir lu la contre-vérification.`, 'bad', ['Contre-vérification', 'verification']);
+  else if (o) msg(`${pre}Conversion terminée, avec ${pl(o, 'écart')} à vérifier.${res.verify.blind ? ' Compléter d\'abord le tableau des interfaces.' : ''}`, 'warn', res.verify.blind ? ['Interfaces', 'interfaces'] : ['Contre-vérification', 'verification']);
+  else if (k) msg(`${pre}Conversion terminée. ${quoi} à régler avant la mise en production.`, 'warn', ['À régler', 'a-regler']);
+  else msg(pre + 'Conversion terminée.', 'ok');
+  return true;
 }
-const cur = () => res.files.find(f => f.id === $('which').value);
-function show() { $('copy').disabled = $('dl').disabled = !cur().text.trim(); $('out').textContent = cur().text.trim() ? cur().text : 'Rien à convertir dans cette catégorie.'; $('out').scrollTop = 0; $('apply').textContent = cur().id === 'ifs' ? APPLY.ifs[dir] : APPLY[dir]; }
-function stats() {
-  const s = res.stats, S = (n, t, c) => { const d = el('div', 'stat'), b = el('b', c); b.textContent = n; d.append(b, t); return d; };
-  $('stats').replaceChildren(S(s.ok, 'règles reprises', 'ok'), S(s.check, 'à vérifier', 'warn'), S(s.manual, 'à traiter à la main', 'bad'), el('span', 'mute', `${s.addr} objets réseau, ${s.svc} services, ${s.nats} NAT, ${s.routes} routes, ${s.ifaces} interfaces lus`));
-}
-const table = (h, r) => { const t = el('table'), th = el('tr'); h.forEach(x => th.append(el('th', '', x))); t.append(el('thead', '', th)); const b = el('tbody'); r.forEach(c => { const tr = el('tr'); c.forEach(x => tr.append(el('td', '', x))); b.append(tr); }); t.append(b); return el('div', 'scroll', t); };
-const lines = l => { const d = el('div'); l.forEach(x => d.append(el('div', '', x))); return d; };
-const ST = t => t.off ? ['À la main', 'bad'] : t.flags.some(f => f.sev === 'verify') ? ['À vérifier', 'warn'] : ['Reprise', 'ok'];
-function tabs() {
-  const v = res.verify, todo = res.trace.filter(t => t.todo), T = [...(todo.length ? [['todo', `À régler avant la mise en production (${todo.length})`]] : []), ['rules', `Règles (${res.trace.length})`], ['issues', `Points d'attention (${res.issues.length + res.skipped.length})`], ['audit', `Audit (${res.audit.length})`], ['verify', 'Contre-vérification'], ['names', `Renommages (${res.renamed.length})`]];
-  $('tabs').replaceChildren(...T.map(([k, l]) => { const b = el('button', '', l); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', k === tab); b.onclick = () => { tab = k; tabs(); }; return b; }));
-  const P = $('panel'); P.replaceChildren();
-  if (tab === 'todo') {
-    P.append(el('p', 'bad', 'Ces règles étaient actives et sortent désactivées, faute de traduction fidèle. Les régler avant de basculer, sinon ces flux seront coupés ou ne seront plus bloqués.'));
-    P.append(table(['Règle source', 'Nom', 'Effet', 'Flux', 'À faire'], todo.map(t => [t.from, t.name, el('span', 'tag bad', t.effect), t.flow, lines(t.flags.filter(f => f.sev === 'manual').map(f => f.msg))])));
-  } else if (tab === 'rules') {
-    const b = el('button', '', 'Exporter le rapport (CSV)'); b.onclick = report; P.append(b);
-    P.append(table(['Règle source', 'Nom', 'Résultat', 'État', 'Détail'], res.trace.map(t => { const [l, c] = ST(t); return [t.from, t.name, t.to.replace(/ /g, '\u00a0'), el('span', 'tag ' + c, l), t.flags.length ? lines(t.flags.map(f => f.msg)) : (t.on ? '' : 'Déjà désactivée à l\'origine.')]; })));
-  } else if (tab === 'issues') {
-    if (!res.issues.length && !res.skipped.length) P.append(el('p', 'ok', 'Rien à signaler en dehors des règles.'));
-    if (res.issues.length) P.append(table(['Niveau', 'Élément', 'Détail'], res.issues.map(i => [el('span', 'tag ' + { manual: 'bad', verify: 'warn', info: 'mute' }[i.sev], { manual: 'À la main', verify: 'À vérifier', info: 'Info' }[i.sev]), i.where, i.msg])));
-    if (res.skipped.length) { P.append(el('h2', '', 'Présent dans la conf source, non repris')); const u = el('ul'); res.skipped.forEach(s => u.append(el('li', '', `${s.what} : ${s.count}`))); P.append(u); }
-  } else if (tab === 'audit') {
-    P.append(el('p', 'mute', 'Analyse de la conf d\'origine. Rien n\'est supprimé automatiquement.'));
-    P.append(res.audit.length ? table(['Constat', 'Gravité', 'Règle', 'Détail'], res.audit.map(a => [a.type, el('span', 'tag ' + { high: 'bad', medium: 'warn', info: 'mute' }[a.sev], { high: 'Haute', medium: 'Moyenne', info: 'Info' }[a.sev]), a.id, a.msg])) : el('p', 'ok', 'Aucun constat.'));
-  } else if (tab === 'verify') {
-    if (!v) return P.append(el('p', 'mute', 'Pas de règle à comparer.'));
-    P.append(el('p', '', `La conf produite est relue, puis ${v.n} flux d'essai sont rejoués sur les deux jeux de règles : ${v.same} donnent la même décision, ${v.n - v.same} diffèrent.`));
-    P.append(el('p', 'mute', 'Simulation interne sur source, destination, service, interfaces et NAT. Elle ne couvre ni l\'inspection, ni le comportement réel des équipements.'));
-    if (v.diffs.length) P.append(table(['Règle source', 'Avant', 'Après', 'Flux', 'Exemple', 'Lecture'], v.diffs.map(d => [d.id, d.from, d.to, String(d.count), d.ex, el('span', 'tag ' + (d.wider ? 'bad' : d.expected ? 'mute' : 'warn'), d.wider ? 'Accès élargi : à corriger' : d.expected ? 'Attendu : règle désactivée' : 'Plus strict : à vérifier')])));
-    if (v.blind) P.append(el('p', 'warn', 'Aucune adresse d\'interface connue : le chemin des flux est tiré au hasard. Compléter le tableau des interfaces pour un résultat plus sûr.'));
-    P.append(el('h2', '', 'NAT'), el('p', '', v.nat.n ? `Sur ${v.nat.n} flux autorisés des deux côtés, ${v.nat.same} ont la même translation, ${v.nat.n - v.nat.same} diffèrent.` : 'Aucun flux autorisé des deux côtés à comparer.'));
-    if (v.nat.diffs.length) P.append(table(['Règle source', 'Translation avant', 'Translation après', 'Flux', 'Exemple', 'Lecture'], v.nat.diffs.map(d => [d.id, d.from, d.to, String(d.count), d.ex, el('span', 'tag ' + (d.known ? 'mute' : 'warn'), d.known ? 'Déjà signalé sur la règle' : v.blind ? 'Incertain : compléter les interfaces' : 'À vérifier')])));
-  } else P.append(res.renamed.length ? table(['Nom d\'origine', 'Nom produit'], res.renamed) : el('p', 'ok', 'Aucun objet renommé.'));
-}
+// Depuis la page de départ, on ouvre la synthèse ; ailleurs, on reste sur la vue en cours.
+async function convertir() { const n = vue; if (await run() !== true) return; if (n === 'source' && vue === 'source') aller('synthese'); else if (sections().some(x => x[2].some(y => y[0] === vue))) dessiner(); else aller('synthese'); }
+async function reconvertir() { if (res && await run() === true) dessiner(); }
+
 function save(name, text, type) { const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/plain;charset=utf-8' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 const report = () => save('rapport-migration.csv', res.rapport, 'text/csv;charset=utf-8');
+async function copier(out) {
+  try { await navigator.clipboard.writeText(cur().text); stale ? msg('Copié, mais les dernières modifications ne sont pas prises en compte : cliquer sur Convertir.', 'warn') : msg('Copié.', 'ok'); }
+  catch { const r = document.createRange(); r.selectNodeContents(out); getSelection().removeAllRanges(); getSelection().addRange(r); msg('Copie bloquée par le navigateur : le texte est sélectionné, faire Ctrl+C.', 'warn'); }
+}
 async function read(files) {
   try { await load(files); } catch (e) { console.error(e); clear(); msg('Lecture impossible (dossier, fichier déplacé ou accès refusé) : ' + e.message, 'bad'); }
 }
 async function load(files) {
   const t = []; for (const f of files) { if (f.size > 60e6) { msg(f.name + ' dépasse 60 Mo.', 'bad'); return; } const b = new Uint8Array(await f.arrayBuffer()); let s = new TextDecoder('utf-8').decode(b); if (s.includes('\uFFFD')) s = new TextDecoder('windows-1252').decode(b); t.push(s); }
-  if (!t.length) return; clear(); setRows([]); $('in').value = t.join('\n'); await run();
+  if (!t.length) return; setRows([]); clear(); $('in').value = t.join('\n'); $('noms').textContent = $('noms').title = files.map(f => f.name).join(', '); await convertir();
 }
 $('d-sns').onclick = () => dir !== 'sns' && setDir('sns'); $('d-fgt').onclick = () => dir !== 'fgt' && setDir('fgt');
-$('sample').onclick = async () => { try { const s = await api('/api/exemple/' + dir); clear(); $('in').value = s.text; setRows(s.ifaces); run(); } catch (e) { msg(e.message, 'bad'); } };
-$('go').onclick = run; $('in').oninput = touched; $('which').onchange = show; $('addif').onclick = () => { addRow({}); $('ifs').lastChild.c[0].focus(); };
-$('slot').onchange = $('keep').onchange = $('vdom').onchange = () => res && run();
+$('sample').onclick = async () => { try { const s = await api('/api/exemple/' + dir); setRows(s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; await convertir(); } catch (e) { msg(e.message, 'bad'); } };
+$('go').onclick = convertir; $('in').oninput = () => { $('noms').textContent = $('noms').title = ''; touched(); };
+$('slot').onchange = $('keep').onchange = $('vdom').onchange = reconvertir;
 $('pick').onclick = () => $('file').click(); $('file').onchange = e => { read([...e.target.files]); e.target.value = ''; };
-$('in').ondragover = e => { e.preventDefault(); $('in').classList.add('drag'); }; $('in').ondragleave = () => $('in').classList.remove('drag');
-$('in').ondrop = e => { $('in').classList.remove('drag'); if (e.dataTransfer.files.length) { e.preventDefault(); read([...e.dataTransfer.files]); } };
-$('dl').onclick = () => save(cur().name, cur().text);
-$('copy').onclick = async () => { try { await navigator.clipboard.writeText(cur().text); stale ? msg('Copié, mais les dernières modifications ne sont pas prises en compte : cliquer sur Convertir.', 'warn') : msg('Copié.', 'ok'); } catch { const r = document.createRange(); r.selectNodeContents($('out')); getSelection().removeAllRanges(); getSelection().addRange(r); msg('Copie bloquée par le navigateur : le texte est sélectionné, faire Ctrl+C.', 'warn'); } };
-setDir('sns');
+// Les fichiers peuvent être déposés n'importe où dans la page.
+const fichiers = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+ondragover = e => { if (fichiers(e)) { e.preventDefault(); document.body.classList.add('depot'); } };
+ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove('depot'); };
+ondrop = e => { document.body.classList.remove('depot'); if (fichiers(e)) { e.preventDefault(); if (e.dataTransfer.files.length) read([...e.dataTransfer.files]); } };
+$('replier').onclick = () => replier(!document.body.classList.contains('replie'));
+$('saut').onclick = e => { e.preventDefault(); $('titre').focus(); };
+$('main').onclick = () => { if (etroit.matches) replier(true); };
+etroit.onchange = () => replier(etroit.matches);
+onkeydown = e => { if (e.key !== 'Escape') return; if (!$('detail').hidden) fermer(true); else if (etroit.matches && !document.body.classList.contains('replie')) { replier(true); $('replier').focus(); } };
+onhashchange = () => ouvrir(true);
+replier(etroit.matches); setDir('sns'); ouvrir(false);
 </script>
 </body>
 </html>

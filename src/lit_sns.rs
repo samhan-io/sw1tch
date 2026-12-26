@@ -2,6 +2,7 @@
 
 use crate::modele::*;
 use crate::outils::*;
+use crate::vpn::{Dpd, Lien, PropIke, Tunnel};
 use std::collections::HashMap;
 
 type Champs = HashMap<String, String>;
@@ -123,6 +124,7 @@ impl Ir {
     }
     fn plage(&mut self, n: &str, iv: Option<Iv>, comment: &str, dynamique: bool) {
         match iv {
+            Some((a, b)) if a > b => self.addr.set(n, Addr::new(n, Genre::Bad("plage inversée".into()), comment)),
             Some((a, b)) => self.addr.set(n, Addr { dynamique, ..Addr::new(n, Genre::Ip(a, b), comment) }),
             None => self.ip_v6(n),
         }
@@ -343,11 +345,13 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
 
     let mut slots = Ens::new();
     let (mut routes, mut ignorees_cli, mut position): (Vec<Champs>, usize, bool) = (vec![], 0, false);
+    let mut ipsec = Ipsec::default();
     for c in cli {
         let o = cles_valeurs(c);
         let v = |k| champ(&o, k);
         let (n, com) = (v("name"), v("comment"));
         match commande(c).as_str() {
+            h if h.starts_with("IPSEC ") => ipsec.commande(&h[6..], &o),
             "OBJECT HOST NEW" if !v("begin").is_empty() => ir.plage(n, ip2n(v("begin")).zip(ip2n(v("end"))), com, false),
             "OBJECT HOST NEW" => ir.plage(n, ip2n(v("ip")).map(|a| (a, a)), com, v("resolve") == "dynamic"),
             "OBJECT NETWORK NEW" => ir.reseau(n, v("ip"), if v("mask").is_empty() { v("prefixlen") } else { v("mask") }, com),
@@ -470,6 +474,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     if !ints.is_empty() && !ir.agrp.has("Network_internals") {
         ir.agrp.set("Network_internals", Groupe { members: ints, comment: "Réseaux internes".into() });
     }
+    ipsec.tunnels(&mut ir);
     for o in &regles {
         regle(&mut ir, o);
     }
@@ -500,6 +505,274 @@ fn objet_csv(ir: &mut Ir, l: &str) {
         "group" => ir.agrp.set(n, Groupe { members: membres(), comment: c(3).into() }),
         "servicegroup" => ir.sgrp.set(n, Groupe { members: membres(), comment: c(3).into() }),
         t => ir.addr.set(n, Addr::new(n, Genre::Bad(if t == "router" { "objet routeur" } else { "objet temps" }.into()), "")),
+    }
+}
+
+/// Commandes `CONFIG IPSEC` lues, avant leur mise en relation.
+#[derive(Default)]
+struct Ipsec {
+    /// Profils : champs, puis propositions ajoutées.
+    ph1: Vec<(Champs, Vec<Champs>)>,
+    ph2: Vec<(Champs, Vec<Champs>)>,
+    pairs: Vec<Champs>,
+    lignes: Vec<Champs>,
+    inconnues: Vec<String>,
+}
+fn meme(o: &Champs, n: &str) -> bool {
+    champ(o, "name").eq_ignore_ascii_case(n)
+}
+/// Algorithme Stormshield (`aes/256`, `aes_gcm_16/256`, `hmac_sha256`) en nom commun.
+fn algo(s: &str) -> String {
+    let s = s.trim().to_lowercase();
+    let (n, t) = s.split_once('/').unwrap_or((&s, ""));
+    match n {
+        "des" | "3des" => n.into(),
+        "aes" if !t.is_empty() => format!("aes{t}"),
+        "aes_gcm_16" if !t.is_empty() => format!("aes{t}gcm"),
+        "aes_ctr" if !t.is_empty() => format!("aes{t}ctr"),
+        "aes" | "aes_gcm_16" | "aes_ctr" => format!("{n} sans taille de clé"),
+        _ => {
+            let a = n.strip_prefix("hmac_").unwrap_or(n);
+            a.strip_prefix("sha2_").map_or_else(|| if a == "sha" { "sha1".into() } else if a == "sha2" { format!("sha{t}") } else { a.to_string() }, |x| format!("sha{x}"))
+        }
+    }
+}
+impl Ipsec {
+    fn commande(&mut self, h: &str, o: &Champs) {
+        let n = champ(o, "name");
+        let profil = |l: &mut Vec<(Champs, Vec<Champs>)>, ajout: bool| {
+            if let Some(p) = l.iter_mut().find(|p| meme(&p.0, n)) {
+                if ajout { p.1.push(o.clone()) } else { p.0.extend(o.clone()) }
+                return true;
+            }
+            false
+        };
+        let ok = match h {
+            "PROFILE PHASE1 NEW" => { self.ph1.push((o.clone(), vec![])); true }
+            "PROFILE PHASE2 NEW" => { self.ph2.push((o.clone(), vec![])); true }
+            "PROFILE PHASE1 UPDATE" => profil(&mut self.ph1, false),
+            "PROFILE PHASE2 UPDATE" => profil(&mut self.ph2, false),
+            "PROFILE PHASE1 PROPOSALS ADD" => profil(&mut self.ph1, true),
+            "PROFILE PHASE2 PROPOSALS ENCRYPTION ADD" | "PROFILE PHASE2 PROPOSALS AUTHENTICATION ADD" => {
+                let c: Champs = [(if h.contains("ENC") { "enc" } else { "auth" }.to_string(), champ(o, "algo").to_string())].into();
+                self.ph2.iter_mut().find(|p| meme(&p.0, n)).map(|p| p.1.push(c)).is_some()
+            }
+            "PEER NEW" => { self.pairs.push(o.clone()); true }
+            "PEER UPDATE" => self.pairs.iter_mut().find(|p| meme(p, n)).map(|p| p.extend(o.clone())).is_some(),
+            "POLICY GATEWAY ADD" => { self.lignes.push(o.clone()); true }
+            // Les clés ne sont ni lues ni recopiées.
+            "PSK ADD" | "ACTIVATE" | "RELOAD" | "POLICY GATEWAY ADDSEP" | "POLICY GATEWAY COLLAPSE" => true,
+            _ => ["SHOW", "LIST", "CHECK", "GETDEFAULT", "PROPERTY"].iter().any(|x| h.ends_with(x)),
+        };
+        // Seuls les mots de commande connus sont affichés : la suite de la ligne peut contenir une clé.
+        const MOTS: &str = " PEER PROFILE PHASE1 PHASE2 PROPOSALS ENCRYPTION AUTHENTICATION KEM POLICY GATEWAY MOBILE RBT PSK PPK CA ADD NEW UPDATE REMOVE RENAME MOVE SETDEFAULT SETPEER GETPEER CRL OCSP PROPERTY ";
+        let h = h.split_whitespace().take_while(|m| MOTS.contains(&format!(" {m} "))).collect::<Vec<_>>().join(" ");
+        let h = if h.is_empty() { "IPSEC (autre)".to_string() } else { h };
+        if !ok && !h.starts_with("PSK") && !self.inconnues.contains(&h) {
+            self.inconnues.push(h);
+        }
+    }
+
+    fn tunnels(self, ir: &mut Ir) {
+        let mut slots: Vec<String> = vec![];
+        for l in &self.lignes {
+            let s = champ(l, "slot").trim_start_matches('0').to_string();
+            if !slots.contains(&s) {
+                slots.push(s);
+            }
+        }
+        let garde = slots.first().cloned().unwrap_or_default();
+        if slots.len() > 1 {
+            ir.point("manual", "Tunnels IPsec", format!("Plusieurs politiques VPN dans le fichier ({}) alors qu'une seule est active à la fois : seule la n° {garde} est reprise. Retirer les autres si ce n'est pas la bonne.", slots.join(", ")));
+        }
+        let lignes: Vec<&Champs> = self.lignes.iter().filter(|l| champ(l, "slot").trim_start_matches('0') == garde).collect();
+        let sans = lignes.iter().filter(|l| champ(l, "peer").eq_ignore_ascii_case("none")).count();
+        if sans > 0 {
+            ir.point("manual", "Tunnels IPsec", format!("{sans} ligne(s) d'exception (peer=none) : ces flux passent hors tunnel, à régler par les routes sur la cible."));
+        }
+        if !self.inconnues.is_empty() {
+            ir.point("manual", "Tunnels IPsec", format!("Commandes non prises en compte : {}.", self.inconnues.join(", ")));
+        }
+        ir.nomades = self.inconnues.iter().any(|c| c.contains("MOBILE"));
+        // Une commande qui retouche ce qui a été lu rend le résultat incertain.
+        let retouche: Vec<&String> = self.inconnues.iter().filter(|c| !c.contains("MOBILE") && !c.contains(" RBT ") && !c.starts_with("CA ") && !c.starts_with("PPK ")).collect();
+        for p in &self.pairs {
+            let siennes: Vec<&&Champs> = lignes.iter().filter(|l| champ(l, "peer").eq_ignore_ascii_case(champ(p, "name"))).collect();
+            let mut t = self.un(ir, p, &siennes);
+            if !retouche.is_empty() {
+                t.flag("manual", "Des commandes de modification n'ont pas été comprises : comparer ce tunnel à l'original avant de l'activer.");
+            }
+            ir.ajouter_tunnel(t);
+        }
+        // Correspondant absent : le tunnel n'est pas créé, mais ses réseaux restent connus pour que rien ne parte en clair.
+        for p in uniq(lignes.iter().map(|l| champ(l, "peer").to_string())) {
+            if p.eq_ignore_ascii_case("none") || self.pairs.iter().any(|x| meme(x, &p)) {
+                continue;
+            }
+            let o: Champs = [("name".to_string(), if p.is_empty() { "sans_nom".into() } else { p.clone() })].into();
+            let siennes: Vec<&&Champs> = lignes.iter().filter(|l| champ(l, "peer").eq_ignore_ascii_case(&p)).collect();
+            let mut t = self.un(ir, &o, &siennes);
+            t.flags.clear();
+            t.refus = vec!["correspondant absent du fichier lu".into()];
+            ir.ajouter_tunnel(t);
+        }
+    }
+
+    fn un(&self, ir: &Ir, p: &Champs, lignes: &[&&Champs]) -> Tunnel {
+        let v = |k: &str| champ(p, k);
+        let mut t = Tunnel { nom: v("name").into(), id_local: v("identifier").into(), id_distant: v("peeridentifier").into(), comment: v("comment").into(), natt_force: v("natt") == "force", reauth: v("reauth") != "0", ..Default::default() };
+        t.agressif = v("mode").eq_ignore_ascii_case("aggressive");
+        let absents: Vec<&str> = [("mode", v("ikeversion") == "1"), ("natt", true), ("reauth", v("ikeversion") == "2")].iter().filter(|x| x.1 && v(x.0).is_empty()).map(|x| x.0).collect();
+        if !absents.is_empty() {
+            t.flag("info", format!("Absents du fichier lu, valeurs habituelles supposées : {}.", absents.join(", ")));
+        }
+        if !v("peercert").is_empty() {
+            t.flag("manual", "Certificat imposé au correspondant (peercert) : à recréer sur la cible.");
+        }
+        let l = crate::vpn::non_lus(p.iter().map(|(k, x)| (k, x.clone())), &[
+            "name", "dst", "src", "conf", "comment", "global", "force", "ikeversion", "dpd_mode", "useclone", "method", "type", "mode", "responderonly", "natt", "reauth", "inactivity", "mobike",
+            "groups", "psk", "identifier", "peeridentifier", "cert", "peercert", "ppk_id", "ppk_secret", "ppk_required", "ike_frag",
+        ]);
+        if !l.is_empty() {
+            t.flag("verify", format!("Réglages du correspondant non interprétés, à comparer à la main : {}.", premiers(&l, 12)));
+        }
+        t.ike = num(v("ikeversion")).unwrap_or(0);
+        if ![1, 2].contains(&t.ike) {
+            t.ike = 2;
+            t.flag("manual", "Version IKE absente du fichier lu : IKEv2 écrit, à vérifier avec l'original.");
+        }
+        match v("method").to_lowercase().as_str() {
+            "psk" => {}
+            "pki" => t.certificat = true,
+            "" => t.flag("verify", "Méthode d'authentification absente : clé partagée supposée."),
+            m => t.refuse(format!("authentification « {m} », hors d'un tunnel site à site")),
+        }
+        t.dpd = match v("dpd_mode") { "passive" => Dpd::Passif, "low" => Dpd::Lent, _ => Dpd::Rapide };
+        t.flag("info", if v("dpd_mode").is_empty() { "Détection de coupure (DPD) absente du fichier lu : profil rapide écrit." } else { "Détection de coupure (DPD) : réglages les plus proches, le fonctionnement diffère un peu." });
+        if v("reauth") == "2" {
+            t.flag("verify", "Réauthentification côté initiateur seulement : écrite des deux côtés.");
+        }
+        for (k, vide, m) in [("responderonly", "0", "tunnel en réponse seulement"), ("natt", "auto", "traversée de NAT désactivée"), ("inactivity", "0", "coupure après inactivité"), ("mobike", "0", "MOBIKE")] {
+            if !v(k).is_empty() && v(k) != vide && v(k) != "force" {
+                t.flag("verify", format!("Réglage non repris : {m}."));
+            }
+        }
+        if ["ppk_id", "ppk_secret", "ppk_required", "groups"].iter().any(|k| !v(k).is_empty() && v(k) != "0") {
+            t.flag("manual", "Réglage non repris : clé post-quantique (PPK) ou groupes d'utilisateurs.");
+        }
+
+        // Correspondant et interface de sortie
+        match ir.addr.get(v("dst")) {
+            Some(o) => match &o.genre {
+                Genre::Ip(a, b) if a == b => {
+                    t.passerelle = Some(*a);
+                    if o.dynamique {
+                        t.flag("verify", "L'adresse du correspondant vient d'une résolution DNS : adresse actuelle reprise.");
+                    }
+                }
+                Genre::Fqdn(f) => t.dns = f.clone(),
+                _ => {}
+            },
+            None => t.passerelle = ip2n(v("dst")),
+        }
+        if t.passerelle.is_none() && t.dns.is_empty() && !v("dst").is_empty() && !v("dst").eq_ignore_ascii_case("any") {
+            t.refuse(format!("adresse du correspondant « {} » absente du fichier lu", v("dst")));
+        }
+        let src = v("src");
+        if let Some(i) = iface_fw(src).and_then(|n| ir.ifaces.keys().find(|k| k.eq_ignore_ascii_case(n))) {
+            t.ifc = i.clone();
+        } else if let Some(a) = ir.addr.get(src).and_then(Addr::ip).filter(|x| x.0 == x.1).map(|x| x.0) {
+            t.local_gw = Some(a);
+            t.ifc = ir.ifaces.values().find(|i| i.ip.iter().chain(&i.secondaires).any(|&(x, l)| net_start(x, l) == net_start(a, l))).map_or(String::new(), |i| i.name.clone());
+        } else if src.is_empty() || src.eq_ignore_ascii_case("any") {
+            if let [w] = ir.wans().as_slice() {
+                t.ifc = w.clone();
+                t.flag("verify", format!("Interface de sortie non précisée dans la conf lue : {w}, la seule interface WAN."));
+            }
+        }
+
+        // Profil de phase 1
+        t.vie = 21_600;
+        match self.ph1.iter().find(|x| meme(&x.0, v("conf"))) {
+            None => t.refuse(format!("profil de phase 1 « {} » absent du fichier lu", v("conf"))),
+            Some((o, l)) => {
+                match num(champ(o, "lifetime")) {
+                    Some(x) => t.vie = x,
+                    None => t.flag("verify", "Durée de vie de phase 1 absente : 21600 s, la valeur documentée."),
+                }
+                for x in std::iter::once(o).chain(l) {
+                    let c = |k: &str, d: &str| if champ(x, k).is_empty() { champ(o, d).to_string() } else { champ(x, k).to_string() };
+                    if champ(x, "enc").is_empty() {
+                        continue;
+                    }
+                    let (enc, a) = (algo(champ(x, "enc")), algo(champ(x, "auth")));
+                    let prf = algo(&c("prf", "defaultprf"));
+                    let sans_prf = prf.is_empty();
+                    if sans_prf && enc.ends_with("gcm") {
+                        t.flag("verify", format!("Fonction PRF absente pour {enc} : {a} supposée, à vérifier avec l'original."));
+                    }
+                    t.props.push(PropIke { auth: if enc.ends_with("gcm") { String::new() } else { a.clone() }, prf: if sans_prf { a } else { prf }, enc, dh: num(&c("dh", "defaultdh")).unwrap_or(0) });
+                }
+            }
+        }
+
+        // Lignes de politique et profils de phase 2
+        for (k, l) in lignes.iter().enumerate() {
+            let w = |k: &str| champ(l, k);
+            let nom = [w("rulename"), w("comment")].into_iter().find(|s| !s.is_empty()).map_or(format!("ligne {}", k + 1), str::to_string);
+            let on = !w("state").eq_ignore_ascii_case("off");
+            let mut x = Lien { on, permanent: num(w("keepalive")).unwrap_or(0) > 0, antirejeu: true, vie: 3_600, ..Default::default() };
+            x.proto = match w("proto").to_lowercase().as_str() { "" | "any" => 0, p => proto(p).unwrap_or(-1) };
+            if !on {
+                t.flag("info", format!("Ligne « {nom} » désactivée dans la conf lue : non écrite."));
+                x.nom = nom;
+                t.liens.push(x);
+                continue;
+            }
+            if !w("position").is_empty() {
+                t.flag("verify", format!("Ligne « {nom} » : position imposée, l'ordre repris est celui du fichier."));
+            }
+            if !["", "0"].contains(&w("tfc")) {
+                t.flag("verify", format!("Ligne « {nom} » : réglage non repris, bourrage du trafic (tfc)."));
+            }
+            x.local = crate::vpn::plages(ir, w("local"));
+            x.distant = crate::vpn::plages(ir, w("remote"));
+            if a_prefixe(w("local"), &["Firewall_"]) {
+                t.flag("manual", format!("Ligne « {nom} » : tunnel routé entre deux adresses de tunnel. Les réseaux transportés viennent des routes : les ajouter en phase 2 et dans les routes de la cible."));
+            }
+            match self.ph2.iter().find(|y| meme(&y.0, w("conf"))) {
+                None => t.refuse(format!("profil de phase 2 « {} » absent du fichier lu", w("conf"))),
+                Some((o, plus)) => {
+                    let tous = |k: &str| -> Vec<String> { std::iter::once(o).chain(plus).flat_map(|c| champ(c, k).split(',')).filter(|s| !s.trim().is_empty()).map(algo).collect() };
+                    for e in uniq(tous("enc")) {
+                        if e.ends_with("gcm") {
+                            x.props.push((e, String::new()));
+                        } else {
+                            x.props.extend(uniq(tous("auth")).into_iter().map(|a| (e.clone(), a)));
+                        }
+                    }
+                    let pfs = champ(o, "pfs");
+                    x.pfs = pfs.split(',').filter_map(|d| num(d.trim())).filter(|&d| d > 0).collect();
+                    if x.pfs.is_empty() && !["", "0", "none"].contains(&pfs) {
+                        t.refuse(format!("groupe PFS « {pfs} » illisible"));
+                    }
+                    if pfs.is_empty() {
+                        t.flag("verify", format!("Phase 2 « {nom} » : PFS absent du fichier lu, tenu pour désactivé. À comparer avec l'original."));
+                    }
+                    match num(champ(o, "lifetime")) {
+                        Some(s) => x.vie = s,
+                        None => t.flag("verify", "Durée de vie de phase 2 absente : 3600 s, la valeur documentée."),
+                    }
+                    x.antirejeu = champ(o, "replaywsize") != "0";
+                    if !champ(o, "kem").is_empty() {
+                        t.flag("manual", "Réglage non repris : échange de clés post-quantique (KEM).");
+                    }
+                }
+            }
+            x.nom = nom;
+            t.liens.push(x);
+        }
+        t
     }
 }
 
@@ -620,6 +893,10 @@ fn regle(ir: &mut Ir, o: &Champs) {
         if s.contains(',') || d.contains(',') || pose("natdstlb") || (pose("natsrclb") && v("natsrclb") != "random") {
             r.flag("manual", "Répartition de charge NAT non reprise.");
         }
+        r.avant_vpn = v("beforevpn").eq_ignore_ascii_case("on");
+        if pose("via") {
+            r.flag("manual", format!("NAT limité à une provenance (via {}) : non repris, il s'appliquerait à tout le trafic.", v("via")));
+        }
         ir.nats.push(r);
         return;
     }
@@ -629,10 +906,22 @@ fn regle(ir: &mut Ir, o: &Champs) {
     for (k, l) in [
         ("srcuser", "utilisateur"), ("srcgeo", "géolocalisation source"), ("dstgeo", "géolocalisation destination"), ("srciprep", "réputation source"),
         ("dstiprep", "réputation destination"), ("srchostrep", "score de la machine source"), ("dsthostrep", "score de la machine destination"),
-        ("via", "provenance (via)"), ("tos", "champ DSCP"), ("fwservice", "redirection vers un service du pare-feu"), ("srcport", "port source"), ("etherproto", "protocole Ethernet"),
+        ("tos", "champ DSCP"), ("fwservice", "redirection vers un service du pare-feu"), ("srcport", "port source"), ("etherproto", "protocole Ethernet"),
     ] {
         if pose(k) {
             r.flag("manual", format!("Critère non repris : {l} ({}).", v(k)));
+        }
+    }
+    if pose("via") {
+        let tunnels: Vec<String> = ir.tunnels.iter().map(|t| t.nom.clone()).collect();
+        r.via_ipsec = v("via").eq_ignore_ascii_case("ipsec") && r.sif.is_empty();
+        if r.via_ipsec && !tunnels.is_empty() {
+            r.sif = tunnels;
+            if ir.nomades {
+                r.flag("verify", "Cette règle servait aussi aux postes nomades, dont les tunnels ne sont pas repris : ils n'auront plus cet accès.");
+            }
+        } else {
+            r.flag("manual", format!("Critère non repris : provenance (via) ({}).", v("via")));
         }
     }
     if !["", "anytime", "any"].contains(&v("schedule").to_lowercase().as_str()) {

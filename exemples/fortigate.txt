@@ -87,7 +87,21 @@ end
 config vpn ipsec phase1-interface
     edit "agence-lyon"
         set interface "wan1"
+        set ike-version 2
+        set peertype any
+        set proposal aes256-sha256 aes256gcm-prfsha384
+        set dhgrp 20
+        set remote-gw 198.51.100.70
         set psksecret ENC ZmljdGlm
+    next
+end
+config vpn ipsec phase2-interface
+    edit "agence-lyon-lan"
+        set phase1name "agence-lyon"
+        set proposal aes256-sha256 aes256gcm
+        set dhgrp 20
+        set src-subnet 10.10.0.0 255.255.0.0
+        set dst-subnet 10.69.0.0 255.255.255.0
     next
 end
 config firewall policy

@@ -120,7 +120,9 @@ pub enum TypeIf {
     Vlan,
     Agregat,
     Boucle,
-    /// Non repris (tunnel, pont, wifi…), avec sa nature.
+    /// Tunnel IPsec lu dans la conf, écrit dans le fichier VPN.
+    Tunnel,
+    /// Non repris (pont, wifi…), avec sa nature.
     Autre(String),
 }
 #[derive(Clone, Debug, Default)]
@@ -165,6 +167,7 @@ impl Iface {
             TypeIf::Vlan => format!("VLAN {} sur {}", self.tag, self.parent),
             TypeIf::Agregat => format!("Agrégat : {}", self.membres.join(", ")),
             TypeIf::Boucle => "Loopback".into(),
+            TypeIf::Tunnel => "Tunnel IPsec".into(),
             TypeIf::Autre(t) => format!("{t} (non repris)"),
         }
     }
@@ -222,6 +225,10 @@ pub struct Regle {
     pub to_dst_port: Option<String>,
     /// Politique FortiGate qui porte ce NAT.
     pub regle: Option<usize>,
+    /// Règle Stormshield limitée au trafic qui sort d'un tunnel (`via=ipsec`).
+    pub via_ipsec: bool,
+    /// NAT appliqué avant chiffrement (`beforevpn=on`).
+    pub avant_vpn: bool,
 }
 impl Default for Regle {
     fn default() -> Self {
@@ -229,7 +236,7 @@ impl Default for Regle {
         Regle {
             id: String::new(), name: String::new(), on: true, pass: true, reset: false, src: any(), dst: any(), svc: any(),
             src_neg: false, dst_neg: false, sif: vec![], dif: vec![], log: false, comment: String::new(), flags: vec![],
-            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None,
+            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None, via_ipsec: false, avant_vpn: false,
         }
     }
 }
@@ -262,6 +269,9 @@ pub struct Ir {
     pub nats: Vec<Regle>,
     pub issues: Vec<Point>,
     pub skipped: Vec<(String, usize)>,
+    pub tunnels: Vec<crate::vpn::Tunnel>,
+    /// La conf lue a aussi des tunnels pour postes nomades.
+    pub nomades: bool,
 }
 
 /// Ligne du tableau des interfaces saisi par l'utilisateur.
@@ -301,6 +311,10 @@ impl Ir {
                 self.ifaces.set(&n, Iface { name: n.clone(), ..Default::default() });
             }
             let i = self.ifaces.get_mut(&n).unwrap();
+            if i.genre == TypeIf::Tunnel {
+                i.to = l.dst.clone();
+                continue;
+            }
             i.wan = l.wan;
             i.ip = cidr(&l.ip).filter(|c| c.0 != 0);
             i.dhcp &= i.ip.is_none();
@@ -602,6 +616,18 @@ impl Routage {
                 t.push((0, 0, w.clone()));
             }
         }
+        // Côté Stormshield, la politique IPsec passe avant les routes, mais pas avant les réseaux
+        // directement raccordés. Un tunnel non créé reste visible : ses flux ne doivent pas passer ailleurs.
+        if !ir.fgt {
+            let tun: Vec<(i64, i64, String)> = ir.tunnels.iter().flat_map(|x| x.reseaux(true).into_iter().filter(|v| *v != (0, MAX)).flat_map(crate::vpn::reseaux).map(|(a, l)| (a, l, x.nom.clone()))).collect();
+            let raccordes = ir.ifaces.values().filter(|i| i.ip.is_some()).count();
+            for x in t.iter_mut().skip(raccordes) {
+                if let Some(y) = tun.iter().filter(|y| y.1 <= x.1 && net_start(x.0, y.1) == y.0).max_by_key(|y| y.1) {
+                    x.2 = y.2.clone();
+                }
+            }
+            t.splice(0..0, tun);
+        }
         t.sort_by_key(|x| -x.1);
         Routage(t)
     }
@@ -686,7 +712,7 @@ pub fn topo(g: &Carte<Groupe>, noms: &Ens) -> Vec<String> {
 }
 
 /// Noms de services probablement déjà présents sur un SNS : on préfixe pour ne rien écraser.
-const SNS_RESERVES: &str = " http https ssh telnet ftp smtp smtps pop3 pop3s imap imaps ldap ldaps dns dns_udp dns_tcp ntp snmp syslog microsoft-ds microsoft-ts firewall_srv http_proxy any internet broadcast ephemeral_fw sip mysql mssql bgp rdp smb dhcp tftp ike radius kerberos nfs rtsp pptp l2tp samba socks squid winrm ping traceroute vnc h323 irc nntp rip whois finger gopher talk uucp rlogin rsh rexec ";
+const SNS_RESERVES: &str = " http https ssh telnet ftp smtp smtps pop3 pop3s imap imaps ldap ldaps dns dns_udp dns_tcp ntp snmp syslog microsoft-ds microsoft-ts firewall_srv http_proxy any internet broadcast ephemeral_fw none all all_v4 all_v6 sip mysql mssql bgp rdp smb dhcp tftp ike radius kerberos nfs rtsp pptp l2tp samba socks squid winrm ping traceroute vnc h323 irc nntp rip whois finger gopher talk uucp rlogin rsh rexec ";
 
 /// Attribue des noms valides et uniques pour l'équipement cible.
 pub struct Nommeur {
@@ -748,6 +774,9 @@ impl Trace {
     pub fn flux(x: &Regle) -> String {
         let l = |neg: bool, v: &[String]| format!("{}{}", if neg { "tout sauf " } else { "" }, if v.is_empty() { "?".into() } else { premiers(v, 3) });
         format!("{} → {}, {}", l(x.src_neg, &x.src), l(x.dst_neg, &x.dst), l(false, &x.svc))
+    }
+    pub fn tunnel(&self) -> bool {
+        self.de.starts_with("VPN ")
     }
     pub fn effet(&self) -> &'static str {
         if self.pass { "Flux coupé" } else { "Blocage absent" }

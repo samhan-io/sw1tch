@@ -20,6 +20,7 @@ pub mod modele;
 pub mod outils;
 pub mod serveur;
 pub mod verif;
+pub mod vpn;
 
 pub use convertir::{completer, convertir, detecter, Options, Resultat};
 pub use modele::{LigneIface, Marque};
