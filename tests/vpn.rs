@@ -818,9 +818,9 @@ fn tout_vers_tout_n_ouvre_pas_les_autres_sorties() {
     }
 }
 #[test]
-fn nat_dans_le_tunnel_desactive() {
+fn nat_dans_le_tunnel_non_repris() {
     let r = avec_regles(&[politique(1, "internal", "t", "all", "dc", &["nat enable"])]);
-    assert!(regles(&r, 1).iter().all(|l| l.contains("state=off")));
+    assert!(regles(&r, 1).iter().all(|l| l.contains("state=on")));
     absent(fichier(&r, "conf"), &["type=nat"]);
     assert!(r.trace.iter().any(|t| t.de == "1" && t.off && t.flags.iter().any(|f| f.msg.contains("NAT"))));
 }
@@ -834,25 +834,36 @@ fn negation_vers_un_tunnel() {
 }
 #[test]
 fn fqdn_internet_ou_hors_reseaux() {
-    for dst in ["nom", "loin"] {
+    for (dst, cible) in [("nom", "TUN_10_2_0_0_24 "), ("loin", "A_COMPLETER ")] {
         let r = avec_regles(&[politique(1, "internal", "t", "all", dst, &[])]);
-        assert!(regles(&r, 1).iter().all(|l| l.contains("state=off")), "{dst} : {:?}", regles(&r, 1));
+        assert!(regles(&r, 1).iter().all(|l| l.contains("state=on") && l.contains(&format!("dsttarget={cible}"))), "{dst} : {:?}", regles(&r, 1));
         assert!(r.trace.iter().any(|t| t.de == "1" && t.off));
     }
 }
 #[test]
 fn regle_vers_tunnel_route_tout_vers_tout() {
     let r = vers_sns(&ex_fgt());
-    assert!(regles(&r, 3).iter().all(|l| l.contains("state=off")), "{:?}", regles(&r, 3));
+    assert!(regles(&r, 3).iter().all(|l| l.contains("state=on") && l.contains("dsttarget=A_COMPLETER ")), "{:?}", regles(&r, 3));
     assert!(regles(&r, 4).iter().all(|l| l.contains("state=on") && l.contains("dstif=out ")));
 }
+/// Règle active, mais ce qu'elle vise est bloqué par la règle 1 ou provisoire.
+#[track_caller]
+fn bloque_devant(r: &Resultat, id: i64) {
+    let l = regles(r, id);
+    assert!(!l.is_empty() && l.iter().all(|l| l.contains("state=on")), "{l:?}");
+    let bloc = bloc_ajoute(r).unwrap_or_default();
+    for l in l {
+        let c = cibles(r, l, "dsttarget");
+        assert!(l.contains("dsttarget=A_COMPLETER ") || l.contains(" via=ipsec") || (bloc.contains("10.2.0.0/") && c.iter().all(|x| x.starts_with("10.2.0."))), "{l}\n{bloc}");
+    }
+}
 #[test]
-fn regle_vers_un_tunnel_non_cree_desactivee() {
-    // Le tunnel n'existe pas sur la cible : la règle laisserait partir ces flux en clair par une autre sortie.
+fn regle_vers_un_tunnel_non_cree_bloquee() {
+    // Le tunnel n'existe pas sur la cible : la règle reste active, mais rien ne part en clair.
     let r = regles_fgt(&[politique(1, "internal", "t", "all", "dc", &[])], &[p1("t", &["proposal chacha20poly1305-prfsha256"])], &[p2("t-1", "t", &[])]);
-    assert!(regles(&r, 1).iter().all(|l| l.contains("state=off")), "{:?}", regles(&r, 1));
+    bloque_devant(&r, 1);
     let r = regles_fgt(&[politique(1, "internal", "t", "all", "dc", &[])], &[p1("t", &["type dynamic", "-remote-gw"])], &[p2("t-1", "t", &[])]);
-    assert!(regles(&r, 1).iter().all(|l| l.contains("state=off")), "{:?}", regles(&r, 1));
+    bloque_devant(&r, 1);
 }
 
 /* ---------- règles à travers un tunnel : Stormshield vers FortiGate ---------- */
@@ -877,14 +888,14 @@ fn via_ipsec_vers_fortigate() {
 #[test]
 fn via_ipsec_sans_tunnel_reste_a_la_main() {
     let r = un_sns(&[&regle_s("any", " via=ipsec", "Network_in", "")]);
-    assert!(politiques(&r, 1).iter().all(|p| p.contains("set status disable")));
+    assert!(politiques(&r, 1).iter().all(|p| !p.contains("set status disable") && p.contains("dstaddr \"A_COMPLETER\"")));
     signale(&r, "manual", &["via"]);
 }
 #[test]
 fn regle_vers_un_tunnel_refuse() {
     let r = un_sns(&[PH1, PH2, &PEER.replace("dst=gw ", "dst=any "), LIGNE, &regle_s("any", " via=ipsec", "Network_in", ""), &regle_s("Network_in", "", "lyon", "")]);
     for id in [1, 2] {
-        assert!(politiques(&r, id).iter().all(|p| p.contains("set status disable")), "règle {id} active : {:?}", politiques(&r, id));
+        assert!(politiques(&r, id).iter().all(|p| !p.contains("set status disable") && (p.contains("dstaddr \"A_COMPLETER\"") || (id == 2 && p.contains("dstaddr \"lyon\"")))), "règle {id} : {:?}", politiques(&r, id));
     }
 }
 
@@ -1097,7 +1108,8 @@ fn reseau_distant_qui_englobe_le_local() {
     signale(&r, "verify", &["englobent", "in"]);
     // Le même tunnel, impossible à créer : sa règle ne doit pas s'ouvrir vers une autre sortie.
     let r = un_sns(&[&PH1.replace("enc=aes/256", "enc=aes_ctr/256"), PH2, PEER, DEFAUT, "CONFIG OBJECT NETWORK NEW name=siege ip=10.0.0.0 mask=255.0.0.0\n", &LIGNE.replace("remote=lyon", "remote=siege"), &regle_s("Network_in", "", "siege", "")]);
-    assert!(politiques(&r, 1).iter().all(|b| b.contains("set status disable")));
+    assert!(politiques(&r, 1).iter().all(|b| !b.contains("set status disable") && b.contains("dstaddr \"siege\"")));
+    assert_eq!(routes_vers(&r, "10.0.0.0 255.0.0.0"), [("blackhole".to_string(), "254".to_string())]);
 }
 #[test]
 fn tunnel_refuse_garde_ses_trous_noirs_et_coupe_ses_regles() {
@@ -1110,7 +1122,8 @@ fn tunnel_refuse_garde_ses_trous_noirs_et_coupe_ses_regles() {
         let r = un_sns(&c);
         assert!(phases1(&r).is_empty());
         for id in 1..=3 {
-            assert!(politiques(&r, id).iter().all(|b| b.contains("set status disable")), "règle {id} :\n{}", fichier(&r, "conf"));
+            let cible = if id == 1 { "dstaddr \"lyon\"" } else { "dstaddr \"A_COMPLETER\"" };
+            assert!(politiques(&r, id).iter().all(|b| !b.contains("set status disable") && b.contains(cible)), "règle {id} :\n{}", fichier(&r, "conf"));
         }
         assert_eq!(routes_vers(&r, "10.2.0.0 255.255.255.0"), [("blackhole".to_string(), "254".to_string())]);
         assert_eq!(r.elargis(), 0);
@@ -1123,7 +1136,7 @@ fn tunnel_coupe_coupe_ses_regles_stormshield() {
         let r = regles_fgt(&pol, &[p1("t", a)], &[p2("t-1", "t", b)]);
         coupe_sns(&r);
         for id in [1, 2] {
-            assert!(regles(&r, id).iter().all(|l| l.contains("state=off")), "{:?}", regles(&r, id));
+            bloque_devant(&r, id);
             signale(&r, "manual", &["non créé ou désactivé"]);
         }
         assert_eq!(r.elargis(), 0);
@@ -1136,7 +1149,7 @@ fn tunnel_arrete_reste_arrete() {
     let r = vers_sns(&c);
     let l = lignes(&r, "CONFIG IPSEC POLICY GATEWAY ADD");
     assert!(!l.is_empty() && l.iter().all(|x| x.contains(" state=off ")) && !traces(&r)[0].on, "{l:?}");
-    assert!(regles(&r, 1).iter().all(|l| l.contains("state=off")));
+    assert!(regles(&r, 1).iter().all(|l| l.contains("state=on") && l.contains("dsttarget=A_COMPLETER ")));
     signale(&r, "info", &["arrêté"]);
 }
 #[test]
@@ -1161,7 +1174,7 @@ fn cote_local_du_tunnel_aussi_limite() {
 #[test]
 fn phase2_limitee_a_un_protocole() {
     let r = regles_fgt(&[politique(1, "internal", "t", "all", "srv", &[])], &[p1("t", &[])], &[p2("a", "t", &["protocol 6"])]);
-    assert!(regles(&r, 1).iter().all(|l| l.contains("state=off")));
+    assert!(regles(&r, 1).iter().all(|l| l.contains("state=on") && l.contains("dsttarget=A_COMPLETER ")));
     signale(&r, "manual", &["protocole tcp"]);
 }
 #[test]
@@ -1304,8 +1317,9 @@ fn ikev1_et_gcm() {
 #[test]
 fn plage_inversee() {
     let r = sns_plus(&["CONFIG OBJECT HOST NEW name=envers begin=10.5.0.9 end=10.5.0.1\n", &regle_s("Network_in", "", "envers", "")]);
-    assert!(politiques(&r, 1).iter().all(|b| b.contains("set status disable")));
+    assert!(politiques(&r, 1).iter().all(|b| !b.contains("set status disable") && b.contains("dstaddr \"all\"")));
     signale(&r, "manual", &["plage inversée"]);
+    signale(&r, "manual", &["ACCÈS ÉLARGI", "destination"]);
 }
 #[test]
 fn valeurs_supposees_annoncees() {
@@ -1409,7 +1423,7 @@ fn regle_internet_sans_les_reseaux_du_tunnel() {
     assert_eq!(arg(regles(&r, 2)[0], "dsttarget"), "!TUN_RESEAUX");
     contient(fichier(&r, "conf"), &["GROUP NEW name=TUN_RESEAUX", "ADDTO group=TUN_RESEAUX node=TUN_10_2_0_0_24"]);
     assert_eq!(cibles(&r, regles(&r, 3)[0], "dsttarget"), ["10.0.0.0/255.254.0.0", "10.2.1.0-10.255.255.255"]);
-    assert!(regles(&r, 4)[0].contains("state=off"));
+    contient(regles(&r, 4)[0], &["state=on", "dsttarget=A_COMPLETER "]);
     assert_eq!(r.elargis(), 0);
     let r = conf_r(&[], &[], &[internet(2)], "");
     assert_eq!(arg(regles(&r, 2)[0], "dsttarget"), "any");
@@ -1419,7 +1433,7 @@ fn tunnel_large_refuse_sans_couper_le_reseau_local() {
     let r = un_sns(&[&PH1.replace("enc=aes/256", "enc=aes_ctr/256"), PH2, PEER, DEFAUT, "CONFIG OBJECT NETWORK NEW name=siege ip=10.0.0.0 mask=255.0.0.0\n", &LIGNE.replace("remote=lyon", "remote=siege"),
         &regle_s("Network_in", "", "any", ""), &regle_s("Network_in", "", "siege", "")]);
     assert!(politiques(&r, 1).iter().all(|b| !b.contains("set status disable")), "{:?}", politiques(&r, 1));
-    assert!(politiques(&r, 2).iter().all(|b| b.contains("set status disable")));
+    assert!(politiques(&r, 2).iter().all(|b| b.contains("dstaddr \"siege\"") && !b.contains("set status disable")));
 }
 #[test]
 fn exclusion_sans_route_lue_signalee() {
@@ -1430,4 +1444,43 @@ fn exclusion_sans_route_lue_signalee() {
     assert_eq!(r.elargis(), 0);
     let r = conf_r(ph.0, ph.1, &[internet(1)], &route_t("10.2.0.0 255.255.255.0"));
     assert!(!format!("{:?}", traces(&r).iter().flat_map(|t| &t.flags).map(|f| &f.msg).collect::<Vec<_>>()).contains("aucune route vers ce tunnel"));
+}
+#[test]
+fn tunnel_qui_porte_tout_coupe_sans_fuite() {
+    let dst = ["any", "internet", "nomdns", "!srv", "absent"];
+    let l: String = dst.iter().map(|d| regle_s("Network_in", "", d, "")).collect();
+    let fq = "CONFIG OBJECT FQDN NEW name=nomdns ip=198.51.100.20\nfqdn,nomdns,198.51.100.20,,\"\"\n";
+    let tout = LIGNE.replace("remote=lyon", "remote=any");
+    // Refusé (profil absent), puis créé mais arrêté (certificat imposé).
+    for peer in [PEER.replace("conf=p1", "conf=px"), PEER.replace("psk=", "peercert=x psk=")] {
+        let r = un_sns(&[PH1, PH2, &peer, DEFAUT, fq, &tout, &l]);
+        for i in 1..=dst.len() as i64 {
+            assert!(politiques(&r, i).iter().all(|b| b.contains("dstaddr \"A_COMPLETER\"")), "{} : {:?}", dst[i as usize - 1], politiques(&r, i));
+        }
+        assert_eq!(r.elargis(), 0);
+    }
+}
+#[test]
+fn route_plus_precise_que_le_tunnel_coupe_bloquee() {
+    let route = "CONFIG OBJECT NETWORK NEW name=demi ip=10.2.0.0 mask=255.255.255.128\nCONFIG OBJECT HOST NEW name=mpls ip=10.1.0.254 resolve=static\nCONFIG NETWORK ROUTE ADD remote=demi gateway=mpls interface=in state=1\n";
+    let regle = regle_s("Network_in", "", "any", "");
+    for peer in [PEER.replace("conf=p1", "conf=px"), PEER.replace("psk=", "peercert=x psk=")] {
+        let r = un_sns(&[PH1, PH2, &peer, DEFAUT, route, LIGNE, &regle]);
+        let t = fichier(&r, "conf").split("config firewall policy").nth(1).unwrap();
+        let p = t.split("    edit ").nth(1).unwrap();
+        contient(p, &["action deny", "dstintf \"any\"", "TUN_COUPE_SRC_1_1", "TUN_COUPE_DST_1_1"]);
+        contient(fichier(&r, "conf"), &["start-ip 10.2.0.0", "end-ip 10.2.0.255"]);
+        assert!(!r.rapport().contains("distance 5") && r.elargis() == 0);
+    }
+    // Tunnel actif, ou aucune route concurrente : rien à ajouter.
+    for l in [vec![PH1, PH2, PEER, DEFAUT, route, LIGNE, &regle], vec![PH1, PH2, &PEER.replace("conf=p1", "conf=px"), DEFAUT, LIGNE, &regle]] {
+        assert!(!fichier(&un_sns(&l), "conf").contains("TUN_COUPE"));
+    }
+}
+#[test]
+fn nom_dns_et_reseaux_du_tunnel_signales() {
+    let ph = (&[p1("t", &[])], &[p2("a", "t", &[])]);
+    let r = regles_fgt(&[politique(1, "internal", "wan1", "all", "dc\" \"nom", &[]), politique(2, "internal", "wan1", "all", "nom", &["dstaddr-negate enable"]), politique(3, "internal", "wan1", "all", "nom", &[])], ph.0, ph.1);
+    let effets: Vec<&str> = r.trace.iter().filter(|t| !t.tunnel()).map(|t| if t.a_regler() { t.effet } else { "" }).collect();
+    assert_eq!(effets, ["Accès élargi", "Accès élargi", ""]);
 }

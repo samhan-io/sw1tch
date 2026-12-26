@@ -14,7 +14,7 @@ pub struct Ecart {
     pub ex: String,
     /// Accès élargi (filtrage).
     pub elargi: bool,
-    /// Règle désactivée volontairement, ou écart de NAT déjà signalé sur la règle.
+    /// Règle marquée « à régler », ou écart de NAT déjà signalé sur la règle.
     pub attendu: bool,
 }
 #[derive(Clone, Debug, Default)]
@@ -275,7 +275,9 @@ pub fn verifier(src: &Ir, texte: &str, vers_fgt: bool, tbl: &[LigneIface]) -> Ve
             let mot = |p: bool| if p { "pass" } else { "block" }.to_string();
             if px != py {
                 let id = x.map_or("refus implicite".into(), |x| x.r.id.clone());
-                noter(&mut ecarts, &format!("{id}{px}"), || Ecart { id, de: mot(px), vers: mot(py), count: 0, ex: k.exemple(), elargi: py, attendu: false });
+                // Règle déjà marquée par la conversion : l'écart est annoncé en tête du rapport.
+                let dit = y.is_some_and(|y| y.r.comment.starts_with("[A VERIFIER]"));
+                noter(&mut ecarts, &format!("{id}{px}{dit}"), || Ecart { id, de: mot(px), vers: mot(py), count: 0, ex: k.exemple(), elargi: py, attendu: dit });
                 continue;
             }
             o.same += 1;

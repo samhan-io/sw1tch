@@ -183,7 +183,7 @@ pub struct Route {
     pub blackhole: bool,
 }
 
-/// Gravité : `manual` (règle désactivée), `verify` ou `info`.
+/// Gravité : `manual` (à régler avant la mise en production), `verify` ou `info`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Marque {
     pub sev: &'static str,
@@ -217,6 +217,12 @@ pub struct Regle {
     pub log: bool,
     pub comment: String,
     pub flags: Vec<Marque>,
+    /// Règle active, mais avec une adresse provisoire qui ne laisse rien passer.
+    pub vide: bool,
+    /// Ce que la conversion change pour le trafic, quand la règle est à régler.
+    pub effet: &'static str,
+    /// Flux d'origine, avant remplacement par « any ».
+    pub origine: String,
     // NAT seulement
     pub keep: bool,
     /// Objet, ou `@if:nom` pour l'adresse d'une interface.
@@ -235,7 +241,7 @@ impl Default for Regle {
         let any = || vec!["any".to_string()];
         Regle {
             id: String::new(), name: String::new(), on: true, pass: true, reset: false, src: any(), dst: any(), svc: any(),
-            src_neg: false, dst_neg: false, sif: vec![], dif: vec![], log: false, comment: String::new(), flags: vec![],
+            src_neg: false, dst_neg: false, sif: vec![], dif: vec![], log: false, comment: String::new(), flags: vec![], vide: false, effet: "", origine: String::new(),
             keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None, via_ipsec: false, avant_vpn: false,
         }
     }
@@ -420,6 +426,106 @@ impl Ir {
             f.into_iter().for_each(|m| r.flag("manual", m));
         }
     }
+    /// Garde actives les règles non traduisibles. Une règle qui autorise reçoit « any » à la place de ce qui manque.
+    /// Un blocage n'est jamais élargi : il couperait tout le trafic.
+    pub fn completer(&mut self) {
+        // Remarques posées par `verifier_refs` : l'élément en cause devient « any ». Les autres visent une condition perdue.
+        const REFS: [&str; 4] = ["Objet non résolu", "Service non résolu", "Source ou destination vide", "Objet « "];
+        fn feuilles(ir: &Ir, n: &str, svc: bool, vus: &mut HashSet<String>) -> (usize, usize) {
+            if n == "any" || (n == "internet" && !svc) {
+                return (1, 0);
+            }
+            if let Some(g) = if svc { ir.sgrp.get(n) } else { ir.agrp.get(n) } {
+                if !vus.insert(n.into()) {
+                    return (0, 0);
+                }
+                return g.members.iter().map(|m| feuilles(ir, m, svc, vus)).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+            }
+            let bon = if svc { ir.svc.get(n).is_some_and(|s| s.why.is_none()) } else { ir.addr.get(n).is_some_and(|o| !o.bad()) };
+            if bon { (1, 0) } else { (0, 1) }
+        }
+        let etat = |ir: &Ir, l: &[String], svc: bool| {
+            let v: Vec<(usize, usize)> = l.iter().map(|n| feuilles(ir, n, svc, &mut HashSet::new())).collect();
+            let bons: Vec<String> = l.iter().zip(&v).filter(|(_, v)| v.0 > 0).map(|(n, _)| n.clone()).collect();
+            (l.is_empty() || v.iter().any(|v| v.1 > 0), bons)
+        };
+        // « Tout sauf internet » : ce sont les réseaux internes, quand ils sont connus.
+        let internes = merge(&self.internes());
+        let nie = |l: &[String], neg: bool| neg && l.len() == 1 && l[0] == "internet";
+        if !internes.is_empty() && self.rules.iter().chain(&self.nats).any(|r| nie(&r.src, r.src_neg) || nie(&r.dst, r.dst_neg)) {
+            let noms: Vec<String> = internes.iter().enumerate().map(|(i, v)| self.nouvelle_addr(&format!("Reseau_interne_{}", i + 1), v.0, v.1)).collect();
+            for r in self.rules.iter_mut().chain(self.nats.iter_mut()) {
+                if nie(&r.src, r.src_neg) || nie(&r.dst, r.dst_neg) {
+                    r.origine = Trace::flux(r);
+                    r.flag("info", "« Tout sauf internet » remplacé par les réseaux internes connus.");
+                }
+                if nie(&r.src, r.src_neg) {
+                    (r.src, r.src_neg) = (noms.clone(), false);
+                }
+                if nie(&r.dst, r.dst_neg) {
+                    (r.dst, r.dst_neg) = (noms.clone(), false);
+                }
+            }
+        }
+        let mut regles = std::mem::take(&mut self.rules);
+        for r in regles.iter_mut().filter(|r| manuel(&r.flags)) {
+            r.origine = Trace::flux(r);
+            let ((ms, bs), (md, bd), (mv, bv)) = (etat(self, &r.src, false), etat(self, &r.dst, false), etat(self, &r.svc, true));
+            let condition = r.flags.iter().any(|f| f.sev == "manual" && !REFS.iter().any(|x| f.msg.starts_with(x)));
+            if r.pass && !r.vide {
+                let any = || vec!["any".to_string()];
+                let mut l = vec![];
+                if ms {
+                    (r.src, r.src_neg) = (any(), false);
+                    l.push("source");
+                }
+                if md {
+                    (r.dst, r.dst_neg) = (any(), false);
+                    l.push("destination");
+                }
+                if mv {
+                    r.svc = any();
+                    l.push("service");
+                }
+                if !l.is_empty() {
+                    r.flag("manual", format!("ACCÈS ÉLARGI : {} en « any », faute de traduction. À restreindre.", l.join(", ")));
+                }
+                if condition {
+                    r.flag("manual", if r.on { "ACCÈS ÉLARGI : la règle reste active sans cette condition." } else { "ACCÈS ÉLARGI si la règle est réactivée : elle a perdu cette condition." });
+                }
+                r.effet = "Accès élargi";
+            } else if !r.pass && !r.vide && !condition && !(bs.is_empty() || bd.is_empty() || bv.is_empty() || (ms && r.src_neg) || (md && r.dst_neg)) {
+                (r.src, r.dst, r.svc) = (bs, bd, bv);
+                r.flag("manual", "Blocage incomplet : les éléments non traduits sont laissés de côté.");
+                r.effet = "Blocage incomplet";
+            } else {
+                r.vider();
+            }
+        }
+        // Le NAT d'une politique suit ce que sa politique est devenue.
+        for n in self.nats.iter_mut() {
+            if let Some(r) = n.regle.and_then(|i| regles.get(i)).filter(|r| !r.vide && r.effet == "Accès élargi") {
+                (n.src, n.src_neg) = (r.src.clone(), r.src_neg);
+                if n.to_dst.is_none() {
+                    (n.dst, n.dst_neg) = (r.dst.clone(), r.dst_neg);
+                }
+                if n.to_dst.is_none() || n.to_dst_port.is_none() {
+                    n.svc = r.svc.clone();
+                }
+            }
+        }
+        self.rules = regles;
+    }
+    /// Vrai si un de ces services est absent ou illisible.
+    pub fn svc_inconnu(&self, noms: &[String]) -> bool {
+        fn rec(ir: &Ir, n: &str, vus: &mut HashSet<String>) -> bool {
+            match ir.sgrp.get(n) {
+                Some(g) => vus.insert(n.into()) && g.members.iter().any(|m| rec(ir, m, vus)),
+                None => n != "any" && ir.svc.get(n).is_none_or(|s| s.why.is_some()),
+            }
+        }
+        noms.is_empty() || noms.iter().any(|n| rec(self, n, &mut HashSet::new()))
+    }
     /// Adresse déjà connue pour cet intervalle, sinon nouvel objet.
     pub fn nouvelle_addr(&mut self, base: &str, a: i64, b: i64) -> String {
         if let Some(o) = self.addr.values().find(|o| o.genre == Genre::Ip(a, b)) {
@@ -596,6 +702,19 @@ impl<'a> Resolveur<'a> {
     }
 }
 
+impl Regle {
+    /// Garde la règle active sans rien laisser passer ni bloquer : « any » serait dangereux ou inutile ici.
+    pub fn vider(&mut self) {
+        self.vide = true;
+        self.effet = sans_effet(self.pass);
+        marque(&mut self.flags, "manual", VIDE);
+    }
+}
+pub const VIDE: &str = "Règle active, mais avec l'adresse provisoire A_COMPLETER : à remplacer par la bonne destination.";
+pub fn sans_effet(pass: bool) -> &'static str {
+    if pass { "Flux coupé" } else { "Blocage absent" }
+}
+
 /// Table de routage déduite des interfaces et des routes.
 pub struct Routage(Vec<(i64, i64, String)>);
 impl Routage {
@@ -767,21 +886,23 @@ pub struct Trace {
     pub flags: Vec<Marque>,
     pub off: bool,
     pub pass: bool,
+    /// Ce que la conversion change pour le trafic.
+    pub effet: &'static str,
     /// Flux visé, pour savoir ce qui serait coupé.
     pub flux: String,
 }
 impl Trace {
     pub fn flux(x: &Regle) -> String {
+        if !x.origine.is_empty() {
+            return x.origine.clone();
+        }
         let l = |neg: bool, v: &[String]| format!("{}{}", if neg { "tout sauf " } else { "" }, if v.is_empty() { "?".into() } else { premiers(v, 3) });
         format!("{} → {}, {}", l(x.src_neg, &x.src), l(x.dst_neg, &x.dst), l(false, &x.svc))
     }
     pub fn tunnel(&self) -> bool {
         self.de.starts_with("VPN ")
     }
-    pub fn effet(&self) -> &'static str {
-        if self.pass { "Flux coupé" } else { "Blocage absent" }
-    }
-    /// Règle active à l'origine qui ne le sera plus.
+    /// Élément actif à l'origine qui n'a pas pu être traduit fidèlement.
     pub fn a_regler(&self) -> bool {
         self.on && self.off
     }

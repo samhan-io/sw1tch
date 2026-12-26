@@ -19,12 +19,12 @@ h2{font-size:13.5px;font-weight:600}
 svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5}
 :focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 button,select,input{font:inherit;color:inherit}
-button,select,input[type=number],input[type=search]{height:32px;border:1px solid var(--ctl);background:var(--bg);white-space:nowrap}
+button,select,input[type=number],.fos input,input[type=search]{height:32px;border:1px solid var(--ctl);background:var(--bg);white-space:nowrap}
 button{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 12px;cursor:pointer}
 button:hover:not(:disabled){background:var(--hover);border-color:var(--ink)}
 button:disabled{color:var(--mute);border-color:var(--line);cursor:default}
 select{padding:0 6px;min-width:0}
-input[type=number]{width:60px;padding:0 6px}
+input[type=number]{width:60px;padding:0 6px}.fos input{width:76px;padding:0 6px}
 input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--acc);flex:none}
 label{display:inline-flex;gap:8px;align-items:center}
 button.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
@@ -186,6 +186,8 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
           <div>
             <label><input id="keep" type="checkbox"> Garder les objets inutilisés</label>
             <label id="vwrap" hidden>VDOM <select id="vdom"></select></label>
+            <label class="fos" hidden>FortiOS visé <input id="fos" type="text" placeholder="7.6"></label>
+            <label class="fos" hidden>Modèle FortiGate <input id="mod" type="text" placeholder="100F"></label>
             <label id="swrap" hidden>Politique n° <input id="slot" type="number" min="1" max="10" value="9"></label>
           </div>
           <p class="note" id="hint"></p>
@@ -195,7 +197,7 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
     </main>
     <aside id="detail" aria-label="Détail" hidden></aside>
   </div>
-  <p class="beta"><span class="warn">Version bêta, jamais testée sur un équipement réel : tout relire avant d'importer.</span> <span class="mute">Une règle impossible à traduire fidèlement sort désactivée et signalée.</span></p>
+  <p class="beta"><span class="warn">Version bêta, jamais testée sur un équipement réel : tout relire avant d'importer.</span> <span class="mute">Une règle impossible à traduire fidèlement reste active, avec « any » à la place de ce qui manque, et elle est signalée.</span></p>
 </div>
 <script>
 const $ = i => document.getElementById(i);
@@ -224,7 +226,7 @@ function msg(t, c, lien) {
   $('msg').replaceChildren(...(t ? [icone(c || 'mute'), el('span', '', t)] : []), ...(lien ? [bouton(lien[0], () => aller(lien[1]))] : []));
 }
 const estVpn = t => t.from.startsWith('VPN ');
-const attenteVerif = () => { const v = res.verify; return v ? { w: v.diffs.filter(d => d.wider).length, o: v.diffs.filter(d => !d.wider && !d.expected).length + v.nat.diffs.filter(d => !d.known).length } : { w: 0, o: 0 }; };
+const attenteVerif = () => { const v = res.verify; return v ? { w: v.diffs.filter(d => d.wider && !d.expected).length, o: v.diffs.filter(d => !d.wider && !d.expected).length + v.nat.diffs.filter(d => !d.known).length } : { w: 0, o: 0 }; };
 function sections() {
   const r = res, todo = r ? r.trace.filter(t => t.todo).length : 0, vpn = r ? r.trace.filter(estVpn).length : 0, a = r && attenteVerif();
   return [
@@ -340,7 +342,9 @@ const NIV = { manual: ['À la main', 'bad'], verify: ['À vérifier', 'warn'], i
 const GRAV = { high: ['Haute', 'bad'], medium: ['Moyenne', 'warn'], info: ['Info', 'mute'] };
 const niv = (T, s) => Object.hasOwn(T, s) ? T[s] : [s, 'mute'];
 const DEC = d => ({ pass: 'Autorisé', block: 'Bloqué' })[d] || d;
-const lecture = (d, nat) => nat ? d.known ? ['Déjà signalé sur la règle', 'mute'] : res.verify.blind ? ['Incertain : compléter les interfaces', 'warn'] : ['À vérifier', 'warn'] : d.wider ? ['Accès élargi : à corriger', 'bad'] : d.expected ? ['Attendu : règle désactivée', 'mute'] : ['Plus strict : à vérifier', 'warn'];
+// Un blocage perdu ouvre aussi un accès.
+const ouvre = t => t.effect === 'Accès élargi' || t.effect.startsWith('Blocage');
+const lecture = (d, nat) => nat ? d.known ? ['Déjà signalé sur la règle', 'mute'] : res.verify.blind ? ['Incertain : compléter les interfaces', 'warn'] : ['À vérifier', 'warn'] : d.expected ? ['Déjà signalé sur la règle', 'mute'] : d.wider ? ['Accès élargi : à corriger', 'bad'] : ['Plus strict : à vérifier', 'warn'];
 const ORIG = 'Déjà désactivé à l\'origine.';
 const notes = t => [...(t.on ? [] : [ORIG]), ...t.flags.map(f => f.msg)];
 function detailTrace(t) {
@@ -355,7 +359,7 @@ const TITRES = {
   source: ['Conf source', 'Charger une conf, puis convertir. Compléter ensuite les interfaces si besoin.'],
   interfaces: ['Interfaces', 'Le nom cible, l\'adresse et le côté WAN servent aux règles et à la création des VLAN et agrégats. Après une modification, cliquer sur Convertir.'],
   synthese: ['Synthèse', 'Bilan de la dernière conversion.'],
-  'a-regler': ['À régler avant la mise en production', 'Actifs à l\'origine, ces éléments sortent désactivés ou ne sont pas créés, faute de traduction fidèle. Les régler avant de basculer, sinon ces flux seront coupés ou ne seront plus bloqués.'],
+  'a-regler': ['À régler avant la mise en production', 'Éléments sans traduction fidèle. Les règles restent actives : la colonne « Effet » dit si l\'accès est élargi, coupé ou plus bloqué. Tout régler avant de basculer.'],
   regles: ['Règles', 'Devenir de chaque règle source. Cliquer sur une ligne pour le détail.'],
   tunnels: ['Tunnels VPN', 'Devenir de chaque tunnel source. Cliquer sur une ligne pour le détail. Les clés prépartagées ne sont jamais recopiées.'],
   verification: ['Contre-vérification', 'Simulation interne sur source, destination, service, interfaces et NAT. Elle ne couvre ni l\'inspection, ni le comportement réel des équipements.'],
@@ -382,13 +386,14 @@ const VUES = {
         { t: 'WAN', w: 76, v: r => r.wan ? 'WAN' : '', c: r => { if (/^Tunnel IPsec/.test(r.kind)) return el('span', 'mute', '—'); const w = el('input'); w.type = 'checkbox'; w.checked = r.wan; w.setAttribute('aria-label', `Interface WAN${r.src ? ', ' + r.src : ''}`); w.onchange = () => { r.wan = w.checked; touched(); }; return w; } }] });
   },
   synthese(D) {
-    const s = res.stats, v = res.verify, { w, o } = attenteVerif(), todo = res.trace.filter(t => t.todo), kv = todo.filter(estVpn).length, kr = todo.length - kv, pts = res.issues.filter(i => i.sev !== 'info').length, cles = res.files.find(f => f.id === 'vpn' && f.text.trim()), tun = res.trace.filter(estVpn);
+    const s = res.stats, v = res.verify, { w, o } = attenteVerif(), todo = res.trace.filter(t => t.todo), kv = todo.filter(estVpn).length, kr = todo.length - kv, ko = todo.filter(ouvre).length, pts = res.issues.filter(i => i.sev !== 'info').length, cles = res.files.find(f => f.id === 'vpn' && f.text.trim()), tun = res.trace.filter(estVpn);
     const S = (n, t, c) => el('div', '', el('b', c, icone(c), nb(n)), t), nt = c => tun.filter(t => ST(t)[1] === c).length;
     D.append(el('div', 'chiffres', S(s.ok, 'règles reprises', 'ok'), S(s.check, 'règles à vérifier', 'warn'), S(s.manual, 'règles à traiter à la main', 'bad')));
     if (tun.length) D.append(el('div', 'chiffres', S(nt('ok'), 'tunnels VPN repris', 'ok'), S(nt('warn'), 'tunnels VPN à vérifier', 'warn'), S(nt('bad'), 'tunnels VPN à traiter à la main', 'bad')));
     const L = [];
     if (w) L.push(['bad', `Accès élargi possible sur ${pl(w, 'règle')} : ne pas importer en l'état.`, 'Contre-vérification', 'verification']);
-    if (kr) L.push(['bad', `${pl(kr, 'règle')} à régler avant la mise en production : active${kr > 1 ? 's' : ''} à l'origine, désactivée${kr > 1 ? 's' : ''} en sortie.`, 'À régler', 'a-regler']);
+    const fos = res.issues.find(i => i.where === 'Version de FortiOS' && i.sev === 'manual'); if (fos) L.push(['bad', fos.msg, 'Points d\'attention', 'points']);
+    if (kr) L.push(['bad', `${pl(kr, 'règle')} à régler avant la mise en production : ${kr > 1 ? 'actives' : 'active'}, mais sans traduction fidèle.${ko ? ` Accès élargi sur ${pl(ko, 'règle')}.` : ''}`, 'À régler', 'a-regler']);
     if (kv) L.push(['bad', `${pl(kv, 'tunnel')} VPN à régler avant la mise en production : actif${kv > 1 ? 's' : ''} à l'origine, désactivé${kv > 1 ? 's' : ''} ou non créé${kv > 1 ? 's' : ''} en sortie.`, 'À régler', 'a-regler']);
     if (o) L.push(['warn', `${pl(o, 'écart')} à vérifier dans la contre-vérification.`, 'Contre-vérification', 'verification']);
     if (v && v.blind) L.push(['warn', 'Aucune adresse d\'interface connue : compléter le tableau pour un contrôle plus sûr.', 'Interfaces', 'interfaces']);
@@ -404,7 +409,7 @@ const VUES = {
   },
   'a-regler'(D) {
     const man = t => t.flags.filter(f => f.sev === 'manual').map(f => f.msg);
-    tableau(D, { id: 'a-regler', titre: TITRES['a-regler'][0], rows: res.trace.filter(t => t.todo), vide: 'Rien à régler : aucune règle active n\'a été désactivée.', detail: detailTrace, large: 860, groupe: t => estVpn(t) ? 'Tunnels VPN' : 'Règles', ordre: ['Règles', 'Tunnels VPN'], outils: [rapport()],
+    tableau(D, { id: 'a-regler', titre: TITRES['a-regler'][0], rows: res.trace.filter(t => t.todo), vide: 'Rien à régler : toutes les règles actives sont traduites.', detail: detailTrace, large: 860, groupe: t => estVpn(t) ? 'Tunnels VPN' : 'Règles', ordre: ['Règles', 'Tunnels VPN'], outils: [rapport()],
       filtres: [['Tout'], ...[...new Set(res.trace.filter(t => t.todo).map(t => t.effect))].map(e => [e, t => t.effect === e])],
       cols: [{ t: 'Source', w: 110, v: t => t.from }, { t: 'Nom ou passerelle', w: 170, v: t => t.name }, { t: 'Effet', w: 140, v: t => t.effect, c: t => etat(t.effect, 'bad') }, { t: 'Flux', v: t => t.flow }, { t: 'À faire', w: 360, v: t => man(t).join(' '), c: t => lines(man(t)) }] });
   },
@@ -447,7 +452,7 @@ function touched() { turn++; if (res && !stale) { stale = true; msg(PERIME, 'war
 function setDir(d, keep) {
   dir = d; for (const k of ['sns', 'fgt']) $('d-' + k).setAttribute('aria-pressed', k === d);
   $('t-in').textContent = 'Conf ' + V[d]; $('hint').textContent = HINT[d]; $('sens').textContent = `${V[d]} → ${V[autre(d)]}`;
-  $('swrap').hidden = d === 'sns'; $('vwrap').hidden = true;
+  $('swrap').hidden = d === 'sns'; document.querySelectorAll('.fos').forEach(x => { x.hidden = d !== 'sns'; }); $('vwrap').hidden = true;
   if (!keep) { $('in').value = ''; $('noms').textContent = ''; setRows([]); } clear();
 }
 function clear() { turn++; res = null; stale = false; for (const k in G) delete G[k]; msg(''); if (vue.startsWith('fichier-') || vue === 'tunnels') aller('source'); else dessiner(); }
@@ -466,7 +471,7 @@ async function run() {
   }
   const me = ++turn; let j; msg('Conversion en cours…');
   const envoi = ifs.map(r => ({ src: r.src.trim(), dst: r.dst.trim(), ip: r.ip.trim(), wan: r.wan })).filter(r => r.src);
-  try { j = await api('/api/convertir', { text, dir, ifaces: envoi, vdom: $('vdom').value, slot: +$('slot').value || 9, keep: $('keep').checked }); }
+  try { j = await api('/api/convertir', { text, dir, ifaces: envoi, vdom: $('vdom').value, slot: +$('slot').value || 9, keep: $('keep').checked, fortios: $('fos').value.trim(), model: $('mod').value.trim() }); }
   catch (e) { if (me === turn) { clear(); msg('La conversion a échoué : ' + e.message, 'bad'); } return; }
   // Une saisie ou une autre conversion est passée entre-temps : ce résultat est périmé.
   if (me !== turn) { if ($('msg').textContent === 'Conversion en cours…') msg(PERIME, 'warn'); return; }
@@ -475,11 +480,11 @@ async function run() {
   const s = j.res.stats; setRows(j.res.ifaces);
   if (!s.rules && !s.addr && !s.svc && !s.routes && !s.ifaces && !j.res.trace.length) { const i = j.res.issues[0]; clear(); return msg(i ? i.msg : 'Aucun objet ni règle reconnu dans ce texte.', 'bad'); }
   res = j.res; stale = false;
-  const { w, o } = attenteVerif(), todo = res.trace.filter(t => t.todo), k = todo.length, kv = todo.filter(estVpn).length, quoi = !kv ? `${pl(k, 'règle désactivée', 'règles désactivées')},` : kv === k ? pl(k, 'tunnel') + ' VPN' : `${nb(k)} règles et tunnels VPN`;
+  const { w, o } = attenteVerif(), todo = res.trace.filter(t => t.todo), k = todo.length, kv = todo.filter(estVpn).length, quoi = !kv ? `${pl(k, 'règle')}` : kv === k ? pl(k, 'tunnel') + ' VPN' : `${nb(k)} règles et tunnels VPN`;
   const pre = inverse ? `Conf ${V[dir]} reconnue, sens corrigé. ` : '';
   if (w) msg(`${pre}Accès élargi possible sur ${pl(w, 'règle')} : ne pas importer avant d'avoir lu la contre-vérification.`, 'bad', ['Contre-vérification', 'verification']);
   else if (o) msg(`${pre}Conversion terminée, avec ${pl(o, 'écart')} à vérifier.${res.verify.blind ? ' Compléter d\'abord le tableau des interfaces.' : ''}`, 'warn', res.verify.blind ? ['Interfaces', 'interfaces'] : ['Contre-vérification', 'verification']);
-  else if (k) msg(`${pre}Conversion terminée. ${quoi} à régler avant la mise en production.`, 'warn', ['À régler', 'a-regler']);
+  else if (k) msg(`${pre}Conversion terminée. ${quoi} à régler avant la mise en production${k > kv && todo.some(ouvre) ? ', avec accès élargi' : ''}.`, 'warn', ['À régler', 'a-regler']);
   else msg(pre + 'Conversion terminée.', 'ok');
   return true;
 }
@@ -503,7 +508,7 @@ async function load(files) {
 $('d-sns').onclick = () => dir !== 'sns' && setDir('sns'); $('d-fgt').onclick = () => dir !== 'fgt' && setDir('fgt');
 $('sample').onclick = async () => { try { const s = await api('/api/exemple/' + dir); setRows(s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; await convertir(); } catch (e) { msg(e.message, 'bad'); } };
 $('go').onclick = convertir; $('in').oninput = () => { $('noms').textContent = $('noms').title = ''; touched(); };
-$('slot').onchange = $('keep').onchange = $('vdom').onchange = reconvertir;
+$('slot').onchange = $('fos').onchange = $('mod').onchange = $('keep').onchange = $('vdom').onchange = reconvertir;
 $('pick').onclick = () => $('file').click(); $('file').onchange = e => { read([...e.target.files]); e.target.value = ''; };
 // Les fichiers peuvent être déposés n'importe où dans la page.
 const fichiers = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');

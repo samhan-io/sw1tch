@@ -5,7 +5,8 @@
 //! vise l'adresse publique, et la translation est décrite à part dans `Ir::nats`.
 //!
 //! Principe : ne jamais élargir un accès en silence. Une règle qui ne peut pas être
-//! traduite fidèlement est écrite DÉSACTIVÉE et signalée (sévérité `manual`).
+//! traduite fidèlement reste ACTIVE, avec « any » à la place de ce qui manque, et elle est
+//! signalée (sévérité `manual`). Voir `Ir::completer` pour les cas où « any » est exclu.
 
 pub mod audit;
 pub mod convertir;
@@ -13,6 +14,7 @@ pub mod ecrit_fgt;
 pub mod ecrit_ifs;
 pub mod ecrit_sns;
 pub mod exemples;
+pub mod fortios;
 pub mod json;
 pub mod lit_fgt;
 pub mod lit_sns;

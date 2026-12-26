@@ -127,6 +127,8 @@ fn conversion(q: &J) -> J {
         vdom: q.get("vdom").texte().into(),
         slot: if let J::N(n) = q.get("slot") { *n as i64 } else { 9 },
         garder: q.get("keep").vrai(),
+        fortios: q.get("fortios").texte().into(),
+        modele: q.get("model").texte().into(),
     };
     let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
     J::O(vec![("dir", nom(fgt)), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())])

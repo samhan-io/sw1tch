@@ -499,6 +499,7 @@ pub fn juger(ir: &mut Ir, fgt: bool) {
                 l.retain(|i| !perdus.contains(i));
                 if n > 0 && l.is_empty() {
                     r.flag("manual", "Règle liée à un tunnel IPsec qui n'a pas pu être créé.");
+                    r.vider();
                 }
             }
         }
@@ -514,7 +515,7 @@ fn trace(t: &Tunnel, vers: String) -> Trace {
     let l = |d: bool| premiers(&t.reseaux(d).into_iter().map(plage).collect::<Vec<_>>(), 3);
     Trace {
         de: format!("VPN {}", t.nom), nom: if t.dns.is_empty() { t.passerelle.map_or(String::new(), n2ip) } else { t.dns.clone() }, on: t.actif(),
-        vers: if t.refus.is_empty() { vers } else { "Non créé".into() }, flags, off: t.off(), pass: true, flux: format!("{} ↔ {}", l(false), l(true)),
+        vers: if t.refus.is_empty() { vers } else { "Non créé".into() }, flags, off: t.off(), pass: true, effet: "Flux coupé", flux: format!("{} ↔ {}", l(false), l(true)),
     }
 }
 fn q(s: &str) -> String {
@@ -643,7 +644,8 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> (Fichier, Vec<Trace>) {
             // Une route plus précise l'emporterait sur le tunnel, alors que Stormshield consulte l'IPsec d'abord.
             let precises: Vec<&Route> = ir.routes.iter().filter(|r| r.on && r.len > 0 && cibles.iter().any(|&(a, m)| r.len >= m && net_start(r.net, m) == a)).collect();
             for r in precises {
-                suivi.flag("verify", format!("Une route existe vers {}/{}{}, dans les réseaux du tunnel : celle du tunnel est écrite prioritaire (distance 5), comme sur Stormshield. À confirmer.", n2ip(r.net), r.len, if r.ifc.is_empty() { String::new() } else { format!(" par {}", ir.map_if(&r.ifc)) }));
+                let suite = if t.off() { "une politique placée en tête bloque ces réseaux tant que le tunnel n'est pas actif." } else { "celle du tunnel est écrite prioritaire (distance 5), comme sur Stormshield. À confirmer." };
+                suivi.flag("verify", format!("Une route existe vers {}/{}{}, dans les réseaux du tunnel : {suite}", n2ip(r.net), r.len, if r.ifc.is_empty() { String::new() } else { format!(" par {}", ir.map_if(&r.ifc)) }));
                 if !cibles.contains(&(r.net, r.len)) {
                     cibles.push((r.net, r.len));
                 }

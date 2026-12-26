@@ -26,6 +26,22 @@ struct Pol<'a> {
     pool: Option<String>,
     /// Tunnels à servir par une politique à part, sans NAT.
     apart: Vec<String>,
+    vide: bool,
+    effet: &'static str,
+    /// Négation de la source et de la destination.
+    neg: (bool, bool),
+}
+impl Pol<'_> {
+    /// Condition perdue : on garde l'accès ouvert, mais jamais un blocage plus large que l'original.
+    fn perdue(&mut self, m: &str) {
+        marque(&mut self.flags, "manual", m);
+        if self.r.pass {
+            marque(&mut self.flags, "manual", "ACCÈS ÉLARGI : la règle reste active sans cette condition.");
+            self.effet = "Accès élargi";
+        } else {
+            self.vide = true;
+        }
+    }
 }
 
 fn q(s: &str) -> String {
@@ -73,10 +89,13 @@ fn def_svc(atoms: &[Atom]) -> Option<Vec<String>> {
     }
 }
 
-/// Redirections (DNAT) vers VIP.
-fn redirections(ir: &Ir, r: &Resolveur, points: &mut Vec<Point>) -> Vec<Vip> {
+/// Redirection non convertie : adresses publiées, services et interfaces d'entrée.
+type Perdue<'a> = (Cote, Services, &'a [String]);
+
+/// Redirections (DNAT) vers VIP, et celles qui n'ont pas pu être converties.
+fn redirections<'a>(ir: &'a Ir, r: &Resolveur, points: &mut Vec<Point>) -> (Vec<Vip>, Vec<Perdue<'a>>) {
     let mut noms = Nommeur::new(79, false);
-    let mut vips = vec![];
+    let (mut vips, mut perdues) = (vec![], vec![]);
     for (i, n) in ir.nats.iter().enumerate().filter(|(_, n)| n.on) {
         let Some(vers) = &n.to_dst else { continue };
         let lieu = format!("Règle {}", n.id);
@@ -99,6 +118,9 @@ fn redirections(ir: &Ir, r: &Resolveur, points: &mut Vec<Point>) -> Vec<Vip> {
         };
         if let Some(m) = refus {
             points.push(point("manual", lieu, format!("Redirection non convertie : {m}")));
+            if e.op.is_empty() && !e.all && !n.dst_neg && !n.dst.iter().any(|x| x == "internet") {
+                perdues.push((e, at, n.sif.as_slice()));
+            }
             continue;
         }
         if !r.cote(&n.src, n.src_neg).all {
@@ -115,12 +137,30 @@ fn redirections(ir: &Ir, r: &Resolveur, points: &mut Vec<Point>) -> Vec<Vip> {
             Some(l) => l.iter().enumerate().for_each(|(k, a)| ajoute(k, Some(*a))),
         }
     }
-    vips
+    (vips, perdues)
 }
 
 /// Tunnels créés qui transportent une partie de ce flux.
 fn atteints(ir: &Ir, s: &Cote, d: &Cote) -> Vec<String> {
     ir.tunnels.iter().filter(|t| t.refus.is_empty() && t.liens.iter().any(|l| l.on && !crate::vpn::inter(&s.iv, &l.local).is_empty() && !crate::vpn::inter(&d.iv, &l.portes()).is_empty())).map(|t| t.nom.clone()).collect()
+}
+
+/// Tout, sauf les réseaux raccordés au pare-feu.
+fn hors_raccordes(ir: &Ir) -> Vec<Iv> {
+    invert(&merge(&ir.ifaces.values().flat_map(|i| i.ip.into_iter().chain(i.secondaires.iter().copied())).map(|(a, l)| (net_start(a, l), net_start(a, l) + taille(l) - 1)).collect::<Vec<_>>()))
+}
+
+/// Flux des tunnels coupés qu'une autre route, au moins aussi précise que la leur, emmènerait en clair : `(sources, destinations)`.
+fn fuites(ir: &Ir) -> Vec<(Vec<Iv>, Vec<Iv>)> {
+    let vivants = merge(&ir.tunnels.iter().filter(|t| !t.coupe()).flat_map(|t| t.portes()).collect::<Vec<_>>());
+    let libres = crate::vpn::inter(&hors_raccordes(ir), &invert(&vivants));
+    ir.tunnels.iter().filter(|t| t.actif() && t.off() && t.portes() != [(0, MAX)]).filter_map(|t| {
+        let portes = t.portes();
+        let nets: Vec<(i64, i64)> = portes.iter().flat_map(|v| crate::vpn::reseaux(*v)).collect();
+        let autre = ir.routes.iter().any(|r| r.on && !r.blackhole && r.len > 0 && nets.iter().any(|&(a, m)| r.len >= m && net_start(r.net, m) == a));
+        let d = crate::vpn::inter(&portes, &libres);
+        (autre && !d.is_empty()).then(|| (t.reseaux(false), d))
+    }).collect()
 }
 
 /// Rattache une politique aux tunnels qui portaient ses flux côté Stormshield.
@@ -136,19 +176,30 @@ fn par_tunnel<'a>(ir: &Ir, r: &Resolveur, rt: &Routage, mut p: Pol<'a>) -> Vec<P
     let lies: Vec<String> = [(&p.sif, &deduits.0), (&p.dif, &deduits.1)].iter().flat_map(|(l, d)| if l.is_empty() || !est(l) { (*d).clone() } else { vec![] }).filter(|n| ir.tunnel(n).is_some()).collect();
     // Interface indéductible, mais adresses toutes derrière un tunnel non créé : même risque.
     // Les réseaux raccordés restent joints en direct, même s'ils sont compris dans le distant.
-    let raccordes = invert(&merge(&ir.ifaces.values().flat_map(|i| i.ip.into_iter().chain(i.secondaires.iter().copied())).map(|(a, l)| (net_start(a, l), net_start(a, l) + taille(l) - 1)).collect::<Vec<_>>()));
+    let raccordes = hors_raccordes(ir);
     let dans = |c: &Cote, d: &[Iv]| {
         let reste = crate::vpn::inter(&c.iv, &raccordes);
-        !c.missing && c.op.is_empty() && !reste.is_empty() && crate::vpn::inter(&reste, d) == reste
+        // Un tunnel qui porte tout porte aussi les noms DNS et « internet », dont l'adresse est inconnue ici.
+        let nom = !c.op.is_empty() && d == [(0, MAX)];
+        !c.missing && (nom || (c.op.is_empty() && !reste.is_empty() && crate::vpn::inter(&reste, d) == reste))
     };
     let touche = |c: &Cote, l: &[Iv]| !crate::vpn::inter(&c.iv, l).is_empty();
     let derriere = |t: &&crate::vpn::Tunnel| t.actif() && ((dans(&cd, &t.portes()) && touche(&cs, &t.reseaux(false))) || (dans(&cs, &t.portes()) && touche(&cd, &t.reseaux(false))));
     if let Some(t) = lies.iter().filter_map(|n| ir.tunnel(n)).chain(ir.tunnels.iter().filter(derriere)).find(|t| !t.refus.is_empty()) {
         if x.pass {
-            marque(&mut p.flags, "manual", format!("Flux du tunnel IPsec « {} », qui n'a pas pu être créé : activée, cette règle le laisserait passer en clair.", t.nom));
+            marque(&mut p.flags, "manual", format!("Tunnel IPsec « {} » non créé. La règle reste active, mais son flux est coupé tant que le tunnel n'existe pas.", t.nom));
+            p.effet = "Flux coupé";
+            // Les routes « blackhole » du tunnel retiennent ce flux, sauf si une route plus précise l'emmène ailleurs.
+            let portes = t.portes();
+            let autre = ir.routes.iter().any(|r| r.on && r.len > 0 && !crate::vpn::inter(&[(r.net, r.net + taille(r.len) - 1)], &portes).is_empty());
+            p.vide |= !t.actif() || portes == [(0, MAX)] || autre || !dans(&cd, &portes);
         } else {
             marque(&mut p.flags, "verify", format!("Le tunnel IPsec « {} » n'a pas pu être créé : blocage gardé, sans interface de tunnel.", t.nom));
         }
+    } else if let Some(t) = ir.tunnels.iter().find(|t| x.pass && t.actif() && t.off() && t.portes() == [(0, MAX)] && (p.sif.is_empty() || !p.sif.iter().all(|n| ir.tunnel(n).is_some())) && dans(&cd, &t.portes()) && touche(&cs, &t.reseaux(false))) {
+        // Ce tunnel portait tout, sans route propre : arrêté, son flux suivrait la route par défaut, en clair.
+        marque(&mut p.flags, "manual", format!("Tunnel IPsec « {} » écrit arrêté : il portait tout le trafic de cette source. La règle reste active, mais son flux est coupé pour ne pas partir en clair.", t.nom));
+        (p.effet, p.vide) = ("Flux coupé", true);
     } else if let Some(n) = lies.iter().find(|n| (!p.sif.is_empty() && deduits.0.contains(n)) || (!p.dif.is_empty() && deduits.1.contains(n))) {
         marque(&mut p.flags, "verify", format!("L'interface de cette règle n'est pas le tunnel « {} », qui porte pourtant ces adresses : à corriger si le flux passe par le tunnel.", n));
     }
@@ -170,7 +221,7 @@ fn par_tunnel<'a>(ir: &Ir, r: &Resolveur, rt: &Routage, mut p: Pol<'a>) -> Vec<P
             }
         }
         // « internet » couvre tout ce qui n'est pas interne, donc aussi les sites distants.
-        if p.dst.len() == 1 && p.dst[0] == "internet" && !x.dst_neg {
+        if p.dst.len() == 1 && p.dst[0] == "internet" && !x.dst_neg && !p.vide {
             let sites = atteints(ir, &cs, &Cote::de((0, MAX)));
             if !sites.is_empty() {
                 let mut t = Pol { dst: vec!["any".into()], dif: sites, ..p.clone() };
@@ -186,7 +237,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     let r = Resolveur::new(ir);
     let rt = Routage::new(ir);
     let mut points = vec![];
-    let vips = redirections(ir, &r, &mut points);
+    let (vips, perdues) = redirections(ir, &r, &mut points);
     let wans = ir.wans();
     let mut ports_vip: Carte<Atom> = Carte::new();
 
@@ -200,8 +251,14 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
                 && s_over(sl(&at), v.ports.as_ref().map(|p| std::slice::from_ref(&p.0)))
                 && if_over(&x.sif, &v.sif)
         };
-        let hits: Vec<usize> = if x.dst_neg { vec![] } else { (0..vips.len()).filter(|&i| touche(&vips[i])).collect() };
-        let base = || Pol { r: x, src: x.src.clone(), dst: x.dst.clone(), svc: x.svc.clone(), sif: x.sif.clone(), dif: x.dif.clone(), vip: None, flags: vec![], nat: None, pool: None, apart: vec![] };
+        let hits: Vec<usize> = if x.dst_neg || x.vide { vec![] } else { (0..vips.len()).filter(|&i| touche(&vips[i])).collect() };
+        // Sans la redirection, l'adresse publiée ne mène plus au serveur.
+        let sans_vip = |n: &String| {
+            let c = r.un(n);
+            n != "any" && n != "internet" && perdues.iter().any(|(e, v, i)| if_over(&x.sif, i) && s_over(sl(&at), sl(v)) && (covers(e, &c) || covers(&c, e)))
+        };
+        let coupes = x.pass && !x.vide && !x.dst_neg && hits.is_empty() && x.dst.iter().any(sans_vip);
+        let base = || Pol { r: x, src: x.src.clone(), dst: x.dst.clone(), svc: x.svc.clone(), sif: x.sif.clone(), dif: x.dif.clone(), vip: None, flags: vec![], nat: None, pool: None, apart: vec![], vide: x.vide, effet: x.effet, neg: (x.src_neg, x.dst_neg) };
         for &i in &hits {
             let v = &vips[i];
             let mut p = Pol { vip: Some(i), dif: vec![], ..base() };
@@ -212,7 +269,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
                 }
                 p.svc = vec![cle];
                 if !s_cov(sl(&at), Some(&[ep])) {
-                    marque(&mut p.flags, "manual", "Le service ne couvre qu'une partie de la redirection.");
+                    p.perdue("Le service ne couvre qu'une partie de la redirection.");
                 }
             }
             let n = &ir.nats[v.nat];
@@ -222,7 +279,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
                     p.src = n.src.clone();
                     marque(&mut p.flags, "verify", "La redirection était limitée à certaines sources : la politique est restreinte à ces sources.");
                 } else {
-                    marque(&mut p.flags, "manual", "Les sources de la règle et de la redirection ne se recouvrent qu'en partie.");
+                    p.perdue("Les sources de la règle et de la redirection ne se recouvrent qu'en partie.");
                 }
             }
             p.dif.extend(rt.iface(v.map.0, v.map.1));
@@ -231,7 +288,13 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
         // Les adresses publiées ont leur politique VIP ; le reste garde une politique ordinaire.
         let reste: Vec<String> = x.dst.iter().filter(|n| !hits.iter().any(|&i| ir.addr.get(n).and_then(Addr::ip) == Some(vips[i].ext))).cloned().collect();
         if hits.is_empty() || !reste.is_empty() {
-            pol.push(Pol { dst: if hits.is_empty() { x.dst.clone() } else { reste }, ..base() });
+            let mut p = Pol { dst: if hits.is_empty() { x.dst.clone() } else { reste }, ..base() };
+            if coupes {
+                marque(&mut p.flags, "manual", "La redirection (DNAT) de cette destination n'a pas pu être convertie : le serveur publié n'est plus joignable par cette règle.");
+                p.effet = "Flux coupé";
+                p.vide = x.dst.iter().all(sans_vip);
+            }
+            pol.push(p);
         }
     }
 
@@ -254,18 +317,25 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
         if p.dif.is_empty() && p.vip.is_none() {
             p.dif = creees(rt.deduire(ir, &r, &p.dst, x.dst_neg));
         }
-        for (l, i, neg, nom) in [(&mut p.src, &p.sif, x.src_neg, "source"), (&mut p.dst, &p.dif, x.dst_neg, "destination")] {
+        for (l, i, neg, nom) in [(&mut p.src, &p.sif, &mut p.neg.0, "source"), (&mut p.dst, &p.dif, &mut p.neg.1, "destination")] {
             if !l.iter().any(|n| n == "internet") {
                 continue;
             }
-            if l.len() == 1 && !neg && wans.is_empty() && x.pass {
+            if l.len() == 1 && !*neg && wans.is_empty() && x.pass {
                 // Interface WAN inconnue : ne pas couper le flux, mais le dire.
                 *l = vec!["any".into()];
-                marque(&mut p.flags, "verify", format!("ACCÈS PEUT-ÊTRE ÉLARGI : « internet » en {nom} devient « all », car aucune interface WAN n'est connue. Cocher WAN dans le tableau des interfaces, puis convertir à nouveau."));
+                p.effet = "Accès élargi";
+                marque(&mut p.flags, "manual", format!("ACCÈS ÉLARGI : « internet » en {nom} devient « all », réseaux internes compris, car aucune interface WAN n'est connue. Cocher WAN dans le tableau des interfaces, puis convertir à nouveau."));
                 continue;
             }
-            if l.len() > 1 || neg || wans.is_empty() || i.is_empty() || !i.iter().all(|n| wans.contains(n)) {
+            if l.len() > 1 || *neg || wans.is_empty() || i.is_empty() || !i.iter().all(|n| wans.contains(n)) {
                 marque(&mut p.flags, "manual", format!("« internet » en {nom} : indiquer l'interface WAN dans le tableau des interfaces."));
+                if x.pass {
+                    marque(&mut p.flags, "manual", format!("ACCÈS ÉLARGI : {nom} en « any », faute de traduction. À restreindre."));
+                    (*l, *neg, p.effet) = (vec!["any".into()], false, "Accès élargi");
+                } else {
+                    p.vide = true;
+                }
             } else {
                 *l = vec!["any".into()];
                 marque(&mut p.flags, "info", format!("« internet » en {nom} traduit par « all » limité à l'interface WAN."));
@@ -283,13 +353,13 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             continue;
         }
         let svc = r.svcs(&x.svc);
-        if p.vip.is_none() && (x.dst_neg || p.dst.iter().any(|n| n == "any")) && vips.iter().any(|v| if_over(&v.sif, &p.sif) && s_over(sl(&svc), v.ports.as_ref().map(|z| std::slice::from_ref(&z.0)))) {
+        if p.vip.is_none() && !p.vide && (p.neg.1 || p.dst.iter().any(|n| n == "any")) && vips.iter().any(|v| if_over(&v.sif, &p.sif) && s_over(sl(&svc), v.ports.as_ref().map(|z| std::slice::from_ref(&z.0)))) {
             marque(&mut p.flags, "verify", "Cette règle large autorisait aussi l'accès aux serveurs publiés ; sur FortiGate, « all » ne couvre pas les VIP : ajouter une politique dédiée si c'est voulu.");
         }
         if let Some(i) = p.vip {
             p.nat = ir.nats[vips[i].nat].to_src.clone();
         } else {
-            let (ps, pd) = (r.cote(&p.src, x.src_neg), r.cote(&p.dst, x.dst_neg));
+            let (ps, pd) = (r.cote(&p.src, p.neg.0), r.cote(&p.dst, p.neg.1));
             let (mut partiel, mut avant_vpn) = (false, false);
             for (n, ns, nd, nv) in &nats {
                 if n.to_dst.is_some() || !if_over(&n.sif, &p.sif) || !if_over(&n.dif, &p.dif) || !s_over(sl(nv), sl(&svc)) || !overlaps(ns, &ps) || !overlaps(nd, &pd) {
@@ -393,6 +463,9 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
         let x = p.r;
         let mut fl = x.flags.clone();
         fl.extend(p.flags.iter().cloned());
+        if p.vide {
+            marque(&mut fl, "manual", VIDE);
+        }
         let man = manuel(&fl);
         let mut services: Vec<String> = uniq(p.svc.iter().filter(|n| *n == "any" || n.starts_with('\u{1}') || ir.sgrp.has(n) || svc_ok(n)).map(|n| {
             if ir.svc.get(n).is_some_and(|s| s.atoms.is_none()) { "ALL".into() } else { s_nom(&mut ns, n) }
@@ -417,13 +490,14 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             format!("dstintf {}", ifs(&p.dif)),
             format!("action {}", if x.pass { "accept" } else { "deny" }),
             format!("srcaddr {}", cible(&mut na, &p.src)),
-            format!("dstaddr {}", match p.vip { Some(i) => q(&vips[i].nom), None => cible(&mut na, &p.dst) }),
+            format!("dstaddr {}", match p.vip.filter(|_| !p.vide) {
+                _ if p.vide => cible(&mut na, &[]), Some(i) => q(&vips[i].nom), None => cible(&mut na, &p.dst) }),
             "schedule \"always\"".into(),
             format!("service {}", cites(&services)),
         ];
         let mut si = |c: bool, t: &str| if c { l.push(t.into()) };
-        si(x.src_neg, "srcaddr-negate enable");
-        si(x.dst_neg, "dstaddr-negate enable");
+        si(p.neg.0, "srcaddr-negate enable");
+        si(p.neg.1 && !p.vide, "dstaddr-negate enable");
         si(x.log, "logtraffic all");
         si(x.pass && !x.log, "logtraffic utm");
         si(x.reset, "send-deny-packet enable");
@@ -432,13 +506,35 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
         if let Some(n) = &p.pool {
             l.extend(["ippool enable".into(), format!("poolname {}", q(n))]);
         }
-        if !x.on || man {
+        if !x.on {
             l.push("status disable".into());
         }
         let com = if x.comment.is_empty() { String::new() } else { format!(" - {}", x.comment) };
         l.extend(commentaire("comments", &format!("{}SNS regle {}{com}", if man { "[A VERIFIER] " } else { "" }, x.id)));
         politiques.push(((k + 1).to_string(), l));
-        trace.push(Trace { de: x.id.clone(), nom: x.name.clone(), on: x.on, vers: format!("Politique {}", k + 1), flags: fl, off: man, pass: x.pass, flux: Trace::flux(x) });
+        trace.push(Trace { de: x.id.clone(), nom: x.name.clone(), on: x.on, vers: format!("Politique {}", k + 1), flags: fl, off: man, pass: x.pass, effet: if p.vide { sans_effet(x.pass) } else if p.effet.is_empty() { "À compléter" } else { p.effet }, flux: Trace::flux(x) });
+    }
+
+    // Blocage en tête, sans décaler les numéros annoncés dans le rapport.
+    for (i, (s, d)) in fuites(ir).into_iter().enumerate().rev() {
+        let mut noms = |na: &mut Nommeur, l: Vec<Iv>, c: &str| {
+            if l.is_empty() || l == [(0, MAX)] {
+                return "\"all\"".to_string();
+            }
+            cites(&l.into_iter().enumerate().map(|(k, (a, b))| {
+                let n = na.get(&format!("\u{1}{c}{i}:{k}"), &format!("TUN_COUPE_{c}_{}_{}", i + 1, k + 1));
+                adresses.push((q(&n), vec!["type iprange".into(), format!("start-ip {}", n2ip(a)), format!("end-ip {}", n2ip(b))]));
+                n
+            }).collect::<Vec<_>>())
+        };
+        let (s, d) = (noms(&mut na, s, "SRC"), noms(&mut na, d, "DST"));
+        let id = politiques.len() + 1;
+        politiques.insert(0, (id.to_string(), vec![
+            format!("name {}", q(&nr.get(&format!("coupe{i}"), "Tunnel IPsec coupe"))), "srcintf \"any\"".into(), "dstintf \"any\"".into(), "action deny".into(),
+            format!("srcaddr {s}"), format!("dstaddr {d}"), "schedule \"always\"".into(), "service \"ALL\"".into(), "logtraffic all".into(),
+            "comments \"[A VERIFIER] A retirer une fois le tunnel IPsec actif\"".into(),
+        ]));
+        points.push(point("verify", "Tunnels IPsec", format!("Politique {id} ajoutée en tête : elle bloque les réseaux d'un tunnel non créé ou arrêté, qu'une autre route enverrait en clair. La retirer une fois ce tunnel actif.")));
     }
 
     let defs: Vec<_> = us.iter().filter(|n| svc_defini(n)).map(|n| {

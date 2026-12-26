@@ -321,6 +321,9 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
                 _ => v.bad = format!("redirection de port « {p} »"),
             }
         }
+        if v.bad.is_empty() && e.est("status", "disable") {
+            v.bad = "désactivée dans la conf lue".into();
+        }
         vips.set(&e.nom, v);
     }
     let vgrp: HashMap<_, _> = sec("firewall vipgrp").iter().map(|e| (e.nom.clone(), e.liste("member"))).collect();
@@ -632,11 +635,33 @@ fn selecteur(ir: &Ir, p: &Noeud, c: &str) -> Vec<Iv> {
     }
 }
 
+/// Conditions qui réduisent le trafic visé par une politique.
+const CONDITIONS: &[(&[&str], &str)] = &[
+    (&["tos-mask"], "champ DSCP"),
+    (&["src-vendor-mac"], "fabricant de la carte réseau"),
+    (&["reputation-minimum"], "réputation minimale"),
+    (&["sgt-check"], "étiquette SGT"),
+    (&["ztna-status", "ztna-ems-tag-secondary", "ztna-geo-tag"], "ZTNA"),
+    (&["internet-service-group", "internet-service-custom", "internet-service-custom-group", "internet-service-src-id", "internet-service-src-group", "internet-service-src-custom", "internet-service-src-custom-group", "network-service-dynamic", "network-service-src-dynamic"], "Internet Service"),
+];
+/// Réglages de politique déjà traités ailleurs, ou sans effet sur ce que la politique laisse passer.
+const POLITIQUE: &[&str] = &[
+    "name", "uuid", "srcintf", "dstintf", "action", "srcaddr", "dstaddr", "srcaddr6", "dstaddr6", "srcaddr-negate", "dstaddr-negate", "service", "service-negate", "schedule", "status", "comments",
+    "logtraffic", "logtraffic-start", "nat", "ippool", "poolname", "groups", "users", "fsso-groups", "internet-service", "internet-service-src", "internet-service-name", "internet-service-id", "internet-service-src-name",
+    "ztna-ems-tag", "utm-status", "inspection-mode", "ssl-ssh-profile", "av-profile", "webfilter-profile", "ips-sensor", "application-list", "dnsfilter-profile", "emailfilter-profile", "file-filter-profile",
+    "waf-profile", "profile-group", "profile-type", "profile-protocol-options", "traffic-shaper", "traffic-shaper-reverse", "per-ip-shaper", "match-vip", "match-vip-only", "send-deny-packet", "global-label", "label",
+    "auto-asic-offload", "np-acceleration", "capture-packet", "vpntunnel", "inbound", "outbound", "tos", "tos-mask", "tos-negate", "src-vendor-mac", "reputation-minimum", "reputation-direction", "sgt-check", "sgt",
+    "ztna-status", "ztna-ems-tag-secondary", "ztna-geo-tag", "internet-service-group", "internet-service-custom", "internet-service-custom-group", "internet-service-src-id", "internet-service-src-group",
+    "internet-service-src-custom", "internet-service-src-custom-group", "network-service-dynamic", "network-service-src-dynamic", "schedule-timeout", "session-ttl", "tcp-mss-sender", "tcp-mss-receiver",
+];
+
 fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips: &mut Carte<Vip>, vgrp: &HashMap<String, Vec<String>>, pools: &HashMap<String, Option<Iv>>) {
     let accept = e.est("action", "accept");
     let mut r = Regle { id: e.nom.clone(), name: e.ou("name", ""), on: !e.est("status", "disable"), pass: accept, comment: e.ou("comments", ""), ..Default::default() };
     if e.est("action", "ipsec") {
         r.flag("manual", "Politique IPsec (mode policy-based) : tunnel à recréer.");
+        // Sans son tunnel, ce flux partirait en clair.
+        (r.pass, r.vide) = (true, true);
     }
     r.log = e.est("logtraffic", "all");
     let ifs = |k: &str| {
@@ -681,6 +706,18 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
     }
     if e.est("service-negate", "enable") {
         r.flag("manual", "Négation sur le service non reprise.");
+        r.svc = vec![];
+    }
+    // Valeurs par défaut écartées : seules les conditions réelles comptent.
+    let nul = |k: &str| e.liste(k).iter().all(|v| ["", "0", "0x0", "0x00", "disable"].contains(&v.as_str()));
+    for (l, noms) in CONDITIONS {
+        if let Some(k) = l.iter().find(|k| !nul(k)) {
+            r.flag("manual", format!("Critère non repris : {noms} ({}).", premiers(&e.liste(k), 4)));
+        }
+    }
+    let reste = crate::vpn::non_lus(e.sets.iter().map(|(k, v)| (k, v.join(" "))), POLITIQUE);
+    if !reste.is_empty() {
+        r.flag("verify", format!("Réglages non interprétés, à comparer à la main : {}.", premiers(&reste, 12)));
     }
     let pl = e.ou("schedule", "always");
     if pl != "always" {
@@ -706,9 +743,10 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
         r.flag("info", "Limitation de débit (shaper) non reprise.");
     }
 
-    let (vip_d, simples): (Vec<_>, Vec<_>) = dst.iter().cloned().partition(|n| vips.has(n));
+    let (mut vip_d, mut simples): (Vec<_>, Vec<_>) = dst.iter().cloned().partition(|n| vips.has(n));
     if !vip_d.is_empty() && r.dst_neg {
         r.flag("manual", "Négation combinée à une VIP.");
+        (vip_d, simples) = (vec![], vec![]);
     }
     let nat = e.est("nat", "enable") && r.pass;
     let mut pool_obj = None;
@@ -722,7 +760,7 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
         }
     }
     let mut parts: Vec<(Regle, Option<Redirection>)> = vec![];
-    if !simples.is_empty() || dst.is_empty() {
+    if !simples.is_empty() || vip_d.is_empty() {
         parts.push((Regle { dst: norme(ir, simples), ..r.clone() }, None));
     }
     for n in &vip_d {
@@ -730,6 +768,7 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
         let mut q = Regle { dif: vec![], ..r.clone() };
         if !v.bad.is_empty() {
             q.flag("manual", format!("VIP « {n} » non reprise : {}.", v.bad));
+            q.vide = true; // sans la redirection, « any » n'ouvrirait que des accès inutiles
             q.dst = vec![];
             parts.push((q, None));
             continue;
@@ -740,6 +779,7 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
                 Some((a, _)) => v.ext = (a, a),
                 None => {
                     q.flag("manual", format!("VIP « {n} » : IP publique dynamique, à définir."));
+                    q.vide = true;
                     q.dst = vec![];
                     parts.push((q, None));
                     continue;
@@ -750,8 +790,11 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
         if let Some((ep, mp)) = v.ports {
             // FortiGate filtre sur le port APRÈS translation ; le modèle commun filtre avant.
             let at = Resolveur::new(ir).svcs(&r.svc);
-            if !s_cov(sl(&at), Some(&[mp])) {
-                q.flag("manual", if s_over(sl(&at), Some(&[mp])) {
+            if ir.svc_inconnu(&r.svc) {
+                q.flag("manual", format!("Service illisible ou nié : la règle vise toute la redirection de la VIP « {n} »."));
+            } else if !s_cov(sl(&at), Some(&[mp])) {
+                q.vide = !s_over(sl(&at), Some(&[mp]));
+                q.flag("manual", if !q.vide {
                     format!("Le service ne couvre qu'une partie des ports de la VIP « {n} ».")
                 } else {
                     format!("Le service de la règle ne correspond pas au port interne de la VIP « {n} » : elle ne laissait rien passer.")

@@ -15,7 +15,7 @@ Première conversion disponible : règles, interfaces et tunnels IPsec de pare-f
 ## Principes
 
 - **Rien ne sort du PC.** L'interface s'affiche dans le navigateur, mais elle ne parle qu'à `sw1tch.exe`, sur l'adresse locale 127.0.0.1. Aucune bibliothèque externe, aucun appel réseau.
-- **Ne jamais élargir un accès en silence.** Une règle qui ne peut pas être traduite fidèlement sort désactivée et signalée.
+- **Ne jamais élargir un accès en silence.** Une règle qui ne peut pas être traduite fidèlement reste active, avec `any` à la place de ce qui manque, et le rapport dit ce qui est élargi.
 - **Contre-vérification.** La conf produite est relue, puis des flux d'essai sont comparés entre l'avant et l'après, NAT compris. Un accès élargi s'affiche en rouge dès la fin de la conversion.
 
 ## Utilisation
@@ -57,7 +57,7 @@ Sans rôle dans la conf FortiGate, une interface en DHCP, en PPPoE ou avec une a
 Correspondant, version IKE, propositions, groupes DH, PFS, durées de vie, identités et réseaux échangés sont repris, avec toutes les valeurs écrites. Côté FortiGate, les routes vers les réseaux distants sont ajoutées, avec une route « blackhole » pour que rien ne parte en clair si le tunnel tombe.
 
 - **Les clés ne sont jamais recopiées.** Leur place reste vide en fin de ligne : les saisir avant d'importer.
-- **Les règles suivent leur tunnel.** Si un tunnel n'est pas créé ou sort désactivé, les règles qui l'ouvrent sortent désactivées aussi ; les blocages restent actifs. Côté Stormshield, une règle bloque ses réseaux tant qu'il n'est pas actif : la retirer ensuite.
+- **Les règles suivent leur tunnel.** Si un tunnel n'est pas créé ou sort désactivé, ses règles restent actives, mais leur flux est coupé pour que rien ne parte en clair : par une règle de blocage côté Stormshield (à retirer ensuite), par des routes « blackhole » côté FortiGate, avec une politique de blocage en tête si une autre route les prenait de vitesse (à retirer aussi).
 - Côté Stormshield, qui n'a pas d'interface de tunnel, une règle est limitée aux réseaux que le tunnel transporte. Les réseaux joints par un autre chemin sont exclus du tunnel (`peer=none`).
 - Côté FortiGate, le NAT n'est appliqué au trafic d'un tunnel que si `beforevpn=on` le demandait.
 - Un réglage qui n'est pas compris est nommé dans le rapport, jamais ignoré en silence.
@@ -68,16 +68,28 @@ Correspondant, version IKE, propositions, groupes DH, PFS, durées de vie, ident
 
 ## Avant la mise en production
 
-Une règle dont l'adresse, le service ou une condition ne se traduit pas sort **désactivée** : le flux serait coupé. Ces règles sont réunies dans l'onglet « À régler avant la mise en production » et en tête du rapport CSV. Ne pas basculer tant qu'il en reste.
+Aucune règle n'est désactivée par la conversion. Une règle qui autorise un flux, mais dont l'adresse, le service ou une condition ne se traduit pas, reste active avec `any` à la place : le flux passe, **mais l'accès est plus large que l'original**.
 
-Si seule l'interface manque, la règle reste active avec `any`, et c'est signalé.
+`any` n'est pas utilisé quand il serait dangereux ou inutile. La règle reste alors active avec l'adresse provisoire `A_COMPLETER`, qui ne laisse rien passer et ne bloque rien :
+
+- une règle de blocage : `any` couperait tout le trafic ;
+- une règle liée à une redirection (VIP) ou à un tunnel qui n'a pas pu être repris ;
+- un flux qui partirait en clair au lieu de passer par son tunnel.
+
+Ces règles sont réunies dans l'onglet « À régler avant la mise en production » et en tête du rapport CSV, avec leur effet : accès élargi, flux coupé, blocage absent ou incomplet. Ne pas basculer tant qu'il en reste. En ligne de commande, le code de retour est 2 si un accès est élargi ou si un blocage est perdu.
+
+### Version du FortiGate
+
+La conversion vers FortiGate vise la version [recommandée par Fortinet](https://community.fortinet.com/fortigate-3/recommended-release-for-fortios-116639) : FortiOS 7.6 (7.6.8) pour la plupart des modèles, une branche plus ancienne pour quelques modèles. Indiquer la version et le modèle visés (`--fortios`, `--modele`) : une autre branche est signalée en rouge. L'outil ne se connecte à rien : la liste date du 26/12/2026.
+
+Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : l'accès des postes nomades est à refaire en IPsec.
 
 ## Limites connues
 
 - Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), utilisateurs, plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), routage dynamique, serveurs DHCP.
 - Interfaces à refaire à la main : accès d'administration (aucun `allowaccess` n'est écrit), ponts, interfaces de tunnel, Wi-Fi, PPPoE, VLAN dans un VLAN (QinQ). Un LACP statique n'a pas d'équivalent Stormshield.
 - Un port physique sans adresse, qui ne porte ni VLAN ni agrégat, n'est pas repris, mais il est listé dans les points d'attention.
-- Un portail captif n'est pas repris : les règles qui en dépendent sortent désactivées.
+- Un portail captif n'est pas repris : les règles qui en dépendent restent actives sans authentification, et c'est signalé.
 - Les commandes d'interfaces viennent de la documentation officielle, mais n'ont pas été essayées sur un équipement réel. Avant import, vérifier l'adresse des ports existants pour ne pas perdre l'accès.
 - La conversion des tunnels n'a pas été essayée sur un équipement réel. Tester chaque tunnel, et vérifier que rien ne passe quand il est coupé.
 - Les noms d'algorithmes IPsec Stormshield ne sont pas tous publiés pour la ligne de commande : les contrôler après l'import.

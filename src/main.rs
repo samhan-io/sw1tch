@@ -15,10 +15,13 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, en local.
                                        (adresse et côté vides : ceux de la conf)
       --vdom NOM                       VDOM à convertir (le premier par défaut)
       --politique N                    politique Stormshield à remplir, 1 à 10 (9 par défaut)
+      --fortios VERSION                version du FortiGate visé, 7.6 par exemple (celle recommandée par défaut)
+      --modele NOM                     modèle du FortiGate visé, 100F par exemple
       --garder                         garde les objets inutilisés
       --ecraser                        remplace les fichiers déjà présents
 
-  Code de retour : 0 terminé, 1 erreur, 2 accès peut-être élargi (à lire avant tout import).";
+  Code de retour : 0 terminé, 1 erreur, 2 accès élargi ou version de FortiOS non recommandée
+                   (à lire avant tout import).";
 
 fn main() -> ExitCode {
     // Une pile large : les groupes imbriqués sont parcourus récursivement.
@@ -123,6 +126,8 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
             "--interfaces" => lignes = interfaces(Path::new(&v()?))?,
             "--vdom" => opt.vdom = v()?,
             "--politique" => opt.slot = Some(v()?).filter(|x| chiffres(x)).and_then(|x| x.parse().ok()).filter(|n| (1..=10).contains(n)).ok_or("--politique attend un nombre de 1 à 10")?,
+            "--fortios" => opt.fortios = v()?,
+            "--modele" => opt.modele = v()?,
             "--garder" => opt.garder = true,
             "--ecraser" => ecraser = true,
             x if x.starts_with("--") => return Err(format!("option inconnue « {x} ». Voir sw1tch --aide")),
@@ -158,7 +163,7 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     println!("{} règles reprises, {} à vérifier, {} à traiter à la main.", s.ok, s.check, s.manual);
     let couper = r.trace.iter().filter(|t| t.a_regler()).count();
     if couper > 0 {
-        println!("À RÉGLER AVANT LA MISE EN PRODUCTION : {couper} règle(s) ou tunnel(s) désactivé(s) par la conversion, en tête du rapport.");
+        println!("À RÉGLER AVANT LA MISE EN PRODUCTION : {couper} règle(s) ou tunnel(s) sans traduction fidèle, en tête du rapport.");
     }
     let points = r.ir.issues.iter().filter(|i| i.sev != "info").count();
     if points > 0 {
@@ -169,9 +174,21 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     }
     if r.elargis() > 0 {
         eprintln!("ATTENTION : accès peut-être élargi sur {} règle(s). Ne pas importer sans vérifier :", r.elargis());
-        for d in r.verif.iter().flat_map(|v| &v.diffs).filter(|d| d.elargi) {
+        for d in r.verif.iter().flat_map(|v| &v.diffs).filter(|d| d.elargi && !d.attendu) {
             eprintln!("  règle {} : {}", d.id, d.ex);
         }
+        return Ok(2);
+    }
+    if r.hors_branche {
+        eprintln!("ATTENTION : {}", r.ir.issues.iter().find(|i| i.lieu == "Version de FortiOS").map_or("", |i| &i.msg));
+    }
+    if r.blocages_perdus() > 0 {
+        eprintln!("ATTENTION : {} blocage(s) absent(s) ou incomplet(s) : une règle placée plus bas peut laisser passer ce trafic.", r.blocages_perdus());
+    }
+    if r.ouvertes() > 0 {
+        eprintln!("ATTENTION : {} règle(s) laissée(s) active(s) avec un accès élargi (« any » ou condition perdue). À restreindre avant la mise en production.", r.ouvertes());
+    }
+    if r.hors_branche || r.blocages_perdus() + r.ouvertes() > 0 {
         return Ok(2);
     }
     println!("À relire, puis à essayer sur un équipement de test.");

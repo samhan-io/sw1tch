@@ -841,14 +841,13 @@ fn regle(ir: &mut Ir, o: &Champs) {
             None => r.flag("manual", format!("Protocole IP « {pr} » inconnu.")),
             Some(1) => {
                 let t = v("icmptype");
-                r.svc = vec![if t.is_empty() {
-                    ir.nouveau_svc("icmp_all", vec![Atom::new(1, 0, 255)])
-                } else {
-                    let x = num(t).unwrap_or(-1);
-                    if x < 0 {
-                        r.flag("manual", format!("Type ICMP « {t} » non reconnu."));
-                    }
-                    ir.nouveau_svc(&format!("icmp_type_{t}"), vec![Atom::new(1, x, x)])
+                let x = num(t).filter(|&x| x >= 0);
+                if !t.is_empty() && x.is_none() {
+                    r.flag("manual", format!("Type ICMP « {t} » non reconnu : tout ICMP."));
+                }
+                r.svc = vec![match x {
+                    Some(x) => ir.nouveau_svc(&format!("icmp_type_{t}"), vec![Atom::new(1, x, x)]),
+                    None => ir.nouveau_svc("icmp_all", vec![Atom::new(1, 0, 255)]),
                 }];
                 if !v("icmpcode").is_empty() {
                     r.flag("manual", "Code ICMP précis non repris.");
@@ -869,8 +868,10 @@ fn regle(ir: &mut Ir, o: &Champs) {
         let debuts = uniq(at.iter().map(|x| x.a.to_string())).len();
         if at.is_empty() {
             r.flag("manual", format!("Opérateur de port « {op} » non repris."));
+            r.svc = vec![];
         } else if at.len() > 2 || (op == "ne" && debuts > 1) {
             r.flag("manual", format!("Opérateur de port « {op} » sur plusieurs services."));
+            r.svc = vec![];
         } else {
             let mut l = vec![];
             for x in at {
@@ -917,6 +918,8 @@ fn regle(ir: &mut Ir, o: &Champs) {
     }
     if !["pass", "block", "reset"].contains(&act.as_str()) {
         r.flag("manual", format!("Action « {act} » sans équivalent direct."));
+        // Le déchiffrement laisse passer. Les autres (log, count…) ne décident rien.
+        (r.pass, r.vide) = (act == "decrypt", act != "decrypt");
     }
     for (k, l) in [
         ("srcuser", "utilisateur"), ("srcgeo", "géolocalisation source"), ("dstgeo", "géolocalisation destination"), ("srciprep", "réputation source"),
@@ -937,13 +940,16 @@ fn regle(ir: &mut Ir, o: &Champs) {
             }
         } else {
             r.flag("manual", format!("Critère non repris : provenance (via) ({}).", v("via")));
+            r.vide = true; // ce flux sort d'un tunnel absent de la cible : « any » l'ouvrirait à tous
         }
     }
     if !["", "anytime", "any"].contains(&v("schedule").to_lowercase().as_str()) {
         r.flag("manual", format!("Planning « {} » à recréer.", v("schedule")));
     }
     if pose("proto") {
-        r.flag("verify", format!("Protocole applicatif « {} » imposé : à reproduire avec le contrôle applicatif.", v("proto")));
+        // Sans port précis, ou pour un blocage, oublier le protocole étendrait la règle à d'autres flux.
+        let large = !r.pass || r.svc.iter().any(|s| s == "any");
+        r.flag(if large { "manual" } else { "verify" }, format!("Critère non repris : protocole applicatif « {} », à reproduire avec le contrôle applicatif.{}", v("proto"), if large { "" } else { " Sans lui, tout protocole passe sur ces ports." }));
     }
     if pose("route") {
         r.flag("verify", format!("Routage par politique vers « {} » à recréer (router policy).", v("route")));

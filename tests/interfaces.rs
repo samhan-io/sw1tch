@@ -551,11 +551,11 @@ fn port_desactive_reste_desactive() {
     assert!(dit(&r, "Membre d'agrégat désactivé"));
 }
 #[test]
-fn portail_captif_regle_desactivee() {
+fn portail_captif_regle_a_regler() {
     let c = fconf(&[port("port1"), vlan("invites", "port1", 30, "set security-mode captive-portal")]);
     let c = c + "config firewall policy\n edit 1\n set srcintf \"invites\"\n set dstintf \"port1\"\n set srcaddr \"all\"\n set dstaddr \"all\"\n set action accept\n set schedule \"always\"\n set service \"ALL\"\n next\nend\n";
     let r = avec(&c, true, noms(&[("port1", "out")]));
-    assert!(r.trace[0].a_regler() && dit(&r, "captive-portal"));
+    assert!(r.trace[0].a_regler() && r.trace[0].effet == "Accès élargi" && dit(&r, "captive-portal"));
 }
 #[test]
 fn reglages_non_repris_signales() {

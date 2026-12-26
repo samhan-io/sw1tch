@@ -5,7 +5,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{ecrit_fgt, ecrit_ifs, ecrit_sns, lit_fgt, lit_sns, vpn};
+use crate::{ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -15,10 +15,13 @@ pub struct Options {
     /// Politique de filtrage Stormshield à remplir (1 à 10).
     pub slot: i64,
     pub garder: bool,
+    /// Version de FortiOS et modèle du FortiGate visés ; vides : version recommandée.
+    pub fortios: String,
+    pub modele: String,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { ifaces: vec![], vdom: String::new(), slot: 9, garder: false }
+        Options { ifaces: vec![], vdom: String::new(), slot: 9, garder: false, fortios: String::new(), modele: String::new() }
     }
 }
 #[derive(Clone, Debug, Default)]
@@ -44,6 +47,8 @@ pub struct Resultat {
     pub audit: Vec<Constat>,
     pub verif: Option<Verif>,
     pub stats: Stats,
+    /// Le FortiGate visé n'est pas dans la branche recommandée.
+    pub hors_branche: bool,
 }
 
 /// `Some(true)` pour FortiGate, `Some(false)` pour Stormshield.
@@ -83,6 +88,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         ir.appliquer_ifaces(&opt.ifaces);
     }
     let audit = auditer(&ir);
+    ir.completer();
     ecrit_ifs::nommer(&mut ir, !de_fgt);
     vpn::juger(&mut ir, !de_fgt);
     let mut s = if de_fgt { ecrit_sns::ecrire(&ir, opt.garder, opt.slot.clamp(1, 10)) } else { ecrit_fgt::ecrire(&ir, opt.garder) };
@@ -91,6 +97,12 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         let (f, t) = if de_fgt { vpn::stormshield(&ir, opt.slot.clamp(1, 10), &mut s.points) } else { vpn::fortigate(&ir, &mut s.points) };
         s.fichiers.push(f);
         s.trace.extend(t);
+    }
+    let mut hors_branche = false;
+    if !de_fgt {
+        let (p, h) = fortios::garde(&opt.fortios, &opt.modele);
+        s.points.splice(0..0, p);
+        hors_branche = h;
     }
     ir.issues.extend(s.points);
     let ifaces: Vec<(LigneIface, String)> = ir.ifaces.values().map(|i| (
@@ -101,7 +113,9 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     let verif = (!ir.rules.is_empty()).then(|| {
         let mut v = verifier(&ir, &s.fichiers[0].texte, !de_fgt, &tbl);
         let off: HashSet<&str> = s.trace.iter().filter(|t| t.off).map(|t| t.de.as_str()).collect();
-        v.diffs.iter_mut().for_each(|d| d.attendu = !d.elargi && off.contains(d.id.as_str()));
+        // Un blocage qui laisse passer n'est annoncé que si le rapport le dit.
+        let muets: HashSet<&str> = s.trace.iter().filter(|t| t.off && !t.pass && !t.effet.starts_with("Blocage")).map(|t| t.de.as_str()).collect();
+        v.diffs.iter_mut().for_each(|d| d.attendu |= off.contains(d.id.as_str()) && !(d.elargi && muets.contains(d.id.as_str())));
         let parle_nat = |m: &str| ["NAT", "VIP", "redirection"].iter().any(|x| m.contains(x));
         v.nat_diffs.iter_mut().for_each(|d| d.attendu = s.trace.iter().any(|t| t.de == d.id && t.flags.iter().any(|f| f.sev != "info" && parle_nat(&f.msg))));
         v
@@ -118,7 +132,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         addr: ir.addr.len() + ir.agrp.len(), svc: ir.svc.values().filter(|s| !s.auto).count() + ir.sgrp.len(),
         nats: ir.nats.iter().filter(|x| !x.keep).count(), routes: ir.routes.len(), ifaces: ir.ifaces.values().filter(|i| !matches!(i.genre, TypeIf::Inconnu | TypeIf::Tunnel)).count(), tunnels: ir.tunnels.len(),
     };
-    Resultat { ir, ifaces, fichiers: s.fichiers, trace: s.trace, renommes: s.renommes, audit, verif, stats }
+    Resultat { ir, ifaces, fichiers: s.fichiers, trace: s.trace, renommes: s.renommes, audit, verif, stats, hors_branche }
 }
 
 fn etat(t: &Trace) -> &'static str {
@@ -141,8 +155,17 @@ fn niveau(s: &str) -> &'static str {
 }
 
 impl Resultat {
+    /// Accès élargis que rien n'explique dans le rapport.
     pub fn elargis(&self) -> usize {
-        self.verif.as_ref().map_or(0, |v| v.diffs.iter().filter(|d| d.elargi).count())
+        self.verif.as_ref().map_or(0, |v| v.diffs.iter().filter(|d| d.elargi && !d.attendu).count())
+    }
+    /// Règles gardées actives avec « any » ou sans une condition.
+    pub fn ouvertes(&self) -> usize {
+        self.trace.iter().filter(|t| t.a_regler() && t.effet == "Accès élargi").count()
+    }
+    /// Blocages perdus, en tout ou partie : une règle placée plus bas peut laisser passer leur trafic.
+    pub fn blocages_perdus(&self) -> usize {
+        self.trace.iter().filter(|t| t.a_regler() && t.effet.starts_with("Blocage")).count()
     }
     /// Écarts non expliqués, hors accès élargis.
     pub fn ecarts(&self) -> usize {
@@ -159,7 +182,7 @@ impl Resultat {
         let mut l = vec!["Type;Source;Nom;Résultat;État;Détail".split(';').map(str::to_string).collect::<Vec<_>>()];
         let mut ligne = |x: [&str; 6]| l.push(x.map(str::to_string).into());
         for t in self.trace.iter().filter(|t| t.a_regler()) {
-            ligne(["À régler avant la mise en production", &t.de, &t.nom, &t.vers, t.effet(), &t.flux]);
+            ligne(["À régler avant la mise en production", &t.de, &t.nom, &t.vers, t.effet, &t.flux]);
         }
         for t in &self.trace {
             ligne([if t.tunnel() { "Tunnel VPN" } else { "Règle" }, &t.de, &t.nom, &t.vers, etat(t), &t.flags.iter().map(|f| f.msg.clone()).collect::<Vec<_>>().join(" | ")]);
@@ -180,7 +203,7 @@ impl Resultat {
         J::O(vec![
             ("ifaces", J::L(self.ifaces.iter().map(|(i, a)| J::O(vec![("src", t(&i.src)), ("kind", t(a)), ("dst", t(&i.dst)), ("ip", t(&i.ip)), ("wan", J::B(i.wan))])).collect())),
             ("files", J::L(self.fichiers.iter().map(|f| J::O(vec![("id", t(f.id)), ("name", t(f.nom)), ("label", t(f.label)), ("text", t(&f.texte))])).collect())),
-            ("trace", J::L(self.trace.iter().map(|x| J::O(vec![("from", t(&x.de)), ("name", t(&x.nom)), ("on", J::B(x.on)), ("to", t(&x.vers)), ("flags", marques(&x.flags)), ("off", J::B(x.off)), ("todo", J::B(x.a_regler())), ("effect", t(x.effet())), ("flow", t(&x.flux))])).collect())),
+            ("trace", J::L(self.trace.iter().map(|x| J::O(vec![("from", t(&x.de)), ("name", t(&x.nom)), ("on", J::B(x.on)), ("to", t(&x.vers)), ("flags", marques(&x.flags)), ("off", J::B(x.off)), ("todo", J::B(x.a_regler())), ("effect", t(x.effet)), ("flow", t(&x.flux))])).collect())),
             ("renamed", J::L(self.renommes.iter().map(|(a, b)| J::L(vec![t(a), t(b)])).collect())),
             ("audit", J::L(self.audit.iter().map(|a| J::O(vec![("type", t(a.genre)), ("sev", t(a.sev)), ("id", t(&a.id)), ("msg", t(&a.msg))])).collect())),
             ("issues", J::L(self.ir.issues.iter().map(|i| J::O(vec![("sev", t(i.sev)), ("where", t(&i.lieu)), ("msg", t(&i.msg))])).collect())),

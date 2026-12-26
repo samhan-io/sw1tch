@@ -51,6 +51,15 @@ fn verif(r: &Resultat) -> &Verif {
 fn elargis(v: &Verif) -> Vec<&Ecart> {
     v.diffs.iter().filter(|d| d.elargi).collect()
 }
+/// La règle reste active, l'élargissement est écrit dans le rapport et ne compte pas comme une surprise.
+#[track_caller]
+fn active_elargie(r: &Resultat, attendu: &[&str]) {
+    contient(conf(r), attendu);
+    assert!(!conf(r).contains("status disable") && !conf(r).contains("state=off"), "{}", conf(r));
+    assert!(r.trace[0].a_regler() && r.trace[0].effet == "Accès élargi" && r.ouvertes() == 1, "{:?}", r.trace[0]);
+    contient(&r.rapport(), &["À régler avant la mise en production", "Accès élargi", "ACCÈS ÉLARGI"]);
+    assert_eq!(r.elargis(), 0);
+}
 #[track_caller]
 fn fidele(r: &Resultat) {
     let v = verif(r);
@@ -100,12 +109,13 @@ fn sns_vip_avec_port_traduit() {
     contient(politique(&r, "Publication web"), &["service \"tcp_8443\"", "dstintf \"dmz\""]);
 }
 #[test]
-fn sns_regles_desactivees() {
+fn sns_seule_une_regle_deja_coupee_reste_desactivee() {
     let r = ex_sns();
-    // Critère utilisateur, trafic vers le pare-feu, règle déjà coupée.
-    for n in ["ERP stagiaire", "Admin pare-feu", "TEST a supprimer"] {
-        contient(politique(&r, n), &["status disable"]);
+    // Critère utilisateur, trafic vers le pare-feu.
+    for n in ["ERP stagiaire", "Admin pare-feu"] {
+        assert!(!politique(&r, n).contains("status disable"));
     }
+    contient(politique(&r, "TEST a supprimer"), &["status disable"]);
 }
 #[test]
 fn sns_plage_et_fqdn() {
@@ -130,21 +140,23 @@ fn sns_regle_large_couvrant_une_vip_signalee() {
     assert!(trace(&ex_sns(), "12").flags.iter().any(|f| f.msg.contains("VIP")));
 }
 #[test]
-fn sns_objet_absent_jamais_all() {
-    contient(conf(&sns(&format!("{H}filter,on,pass,inconnu,,any,,http\n"))), &["srcaddr \"A_COMPLETER\"", "status disable"]);
+fn sns_objet_absent_any_signale() {
+    let r = sns(&format!("{H}filter,on,pass,inconnu,,any,,http\n"));
+    active_elargie(&r, &["srcaddr \"all\""]);
+    assert!(r.trace[0].flux.starts_with("inconnu →"), "{}", r.trace[0].flux);
 }
 #[test]
-fn sns_service_absent_jamais_all() {
-    contient(conf(&sns(&format!("{H}filter,on,pass,any,,any,,svc_x\n"))), &["service \"A_COMPLETER_SVC\"", "status disable"]);
+fn sns_service_absent_any_signale() {
+    active_elargie(&sns(&format!("{H}filter,on,pass,any,,any,,svc_x\n")), &["service \"ALL\""]);
 }
 #[test]
 fn sns_internet_sans_wan_reste_active_et_signalee() {
     let r = sns(&format!("{H}filter,on,pass,any,,internet,,http\nfilter,on,block,any,,internet,,http\n"));
     let (a, b) = conf(&r).split_once("edit 2").unwrap();
     contient(a, &["dstintf \"any\"", "dstaddr \"all\""]);
-    assert!(!a.contains("status disable") && b.contains("status disable"));
-    assert!(r.trace[0].flags.iter().any(|f| f.sev == "verify" && f.msg.contains("ÉLARGI")));
-    assert!(!r.trace[0].a_regler() && r.trace[1].a_regler());
+    assert!(!a.contains("status disable") && !b.contains("status disable") && b.contains("dstaddr \"A_COMPLETER\""));
+    assert!(r.trace[0].flags.iter().any(|f| f.sev == "manual" && f.msg.contains("ÉLARGI")));
+    assert!(r.ouvertes() == 1 && r.trace[1].a_regler());
     contient(&r.rapport(), &["À régler avant la mise en production", "Blocage absent"]);
 }
 #[test]
@@ -204,8 +216,8 @@ fn fgt_noms_nettoyes_et_prefixes() {
     assert!(!conf(&r).contains("name=LAN Users"));
 }
 #[test]
-fn fgt_geolocalisation_desactivee() {
-    assert!(ligne(conf(&ex_fgt()), &["state=off action=pass", "Prestataire"]));
+fn fgt_geolocalisation_any() {
+    assert!(ligne(conf(&ex_fgt()), &["state=on action=pass", "srctarget=any ", "Prestataire"]));
 }
 #[test]
 fn fgt_vip_filtre_sur_port_public() {
@@ -231,17 +243,17 @@ fn fgt_action_absente_refus() {
     contient(conf(&fgt(&fp("").replace(" set action accept\n", ""))), &["action=block"]);
 }
 #[test]
-fn fgt_criteres_non_repris_desactivent() {
+fn fgt_criteres_non_repris_restent_actifs() {
     let port_source = format!("config firewall service custom\nedit S\nset tcp-portrange 80:1024-2000\nnext\nend\n{}", fp("").replace("\"ALL\"", "\"S\""));
     for t in [fp("set groups \"vpn\""), fp("").replace("\"always\"", "\"bureau\""), port_source] {
-        contient(conf(&fgt(&t)), &["state=off"]);
+        active_elargie(&fgt(&t), &["state=on action=pass"]);
     }
 }
 #[test]
-fn fgt_service_illisible_desactive() {
+fn fgt_service_illisible_any() {
     for d in ["set protocol ICMP\nset icmptype x", "set protocol IP\nset protocol-number x"] {
         let r = fgt(&format!("config firewall service custom\nedit S\n{d}\nnext\nend\n{}", fp("").replace("\"ALL\"", "\"S\"")));
-        contient(conf(&r), &["state=off"]);
+        active_elargie(&r, &["state=on action=pass", "dstport=any "]);
     }
 }
 #[test]
@@ -384,11 +396,132 @@ fn redirection_limitee_a_une_source() {
 #[test]
 fn redirection_sources_en_partie_communes() {
     let r = nat("filter,on,pass,g,out,pub,,https\nnat,on,nat,g2,out,pub,,https,,original,srv\n");
-    contient(conf(&r), &["status disable"]);
+    assert!(!conf(&r).contains("status disable") && r.ouvertes() == 1);
 }
 #[test]
 fn redirection_port_any_inchange() {
     let r = nat("filter,on,pass,any,out,pub,,https\nnat,on,nat,any,out,pub,,https,,original,srv,any\n");
     contient(conf(&r), &["extport 443", "mappedport 443"]);
     assert!(verif(&r).nat_diffs.is_empty());
+}
+
+/* ---------- règles gardées actives ---------- */
+
+#[test]
+fn un_blocage_n_est_jamais_elargi() {
+    // « any » sur un blocage couperait tout : objet absent, condition perdue, négation.
+    for l in ["filter,on,block,inconnu,,any,,http", "filter,on,block,!inconnu,,any,,http", "filter,on,block,any,,any,,svc_x"] {
+        let r = sns(&format!("{H}{l}\nfilter,on,pass,any,,any,,http\n"));
+        let p = conf(&r).split_once("edit 2").unwrap().0;
+        contient(p, &["action deny", "dstaddr \"A_COMPLETER\""]);
+        assert!(!p.contains("status disable") && r.trace[0].effet == "Blocage absent", "{:?}", r.trace[0]);
+        assert_eq!(r.elargis(), 0);
+    }
+    let bloque = |plus: &str| fgt(&fp(plus).replace("set action accept", "set action deny"));
+    for r in [bloque("set groups \"vpn\""), fgt(&fp("").replace("set action accept", "set action deny").replace("\"always\"", "\"bureau\""))] {
+        contient(conf(&r), &["state=on action=block", "dsttarget=A_COMPLETER "]);
+    }
+}
+#[test]
+fn blocage_garde_ses_elements_connus() {
+    let r = sns(&format!("host,a,10.0.0.1,,static,,\"\"\n{H}filter,on,block,\"a,inconnu\",,any,,http\n"));
+    contient(conf(&r), &["srcaddr \"a\"", "action deny"]);
+    assert_eq!(r.trace[0].effet, "Blocage incomplet");
+}
+#[test]
+fn redirection_ou_tunnel_absent_jamais_any() {
+    // Sans la redirection ni le tunnel, « any » n'ouvrirait que des accès non voulus.
+    let vip = "config firewall vip\nedit v\nset type load-balance\nset extip 203.0.113.9\nset mappedip \"10.0.0.9\"\nset extintf any\nnext\nend\n";
+    let r = fgt(&format!("{vip}{}", fp("").replace("set dstaddr \"all\"", "set dstaddr \"v\"")));
+    contient(conf(&r), &["state=on action=pass", "dsttarget=A_COMPLETER "]);
+    let r = fgt(&fp("").replace("set action accept", "set action ipsec"));
+    contient(conf(&r), &["state=on action=pass", "dsttarget=A_COMPLETER "]);
+    assert_eq!(r.trace[0].effet, "Flux coupé");
+}
+#[test]
+fn nat_suit_la_regle_elargie() {
+    let r = fgt(&fp("set nat enable\nset groups \"vpn\"").replace("set dstintf \"any\"", "set dstintf \"wan1\""));
+    contient(conf(&r), &["type=nat state=on", "type=filter state=on"]);
+}
+
+#[test]
+fn blocage_perdu_compte_comme_une_alerte() {
+    let h = H.replace("dstportop", "dstportop,schedule");
+    let r = sns(&format!("{NO}{h}filter,on,block,any,,srv,,ssh,,nuit\nfilter,on,pass,any,,srv,,any,,\n"));
+    assert!(r.blocages_perdus() == 1 && r.elargis() == 0, "{:?}", r.trace[0]);
+    assert_eq!(ex_sns().blocages_perdus(), 0);
+}
+#[test]
+fn conditions_perdues_annoncees() {
+    let sp = |l: &str| sns(&format!("{NO}{}{l}\n", H.replace("dstportop", "dstportop,proto")));
+    contient(conf(&sp("filter,on,block,any,,srv,,any,,ssh")), &["action deny", "dstaddr \"A_COMPLETER\""]);
+    active_elargie(&sp("filter,on,pass,any,,srv,,any,,http"), &["service \"ALL\""]);
+    assert!(sp("filter,on,pass,any,,srv,,https,,ssl").trace[0].flags.iter().any(|f| f.sev == "verify" && f.msg.contains("tout protocole")));
+    for c in ["set tos-mask 0xfc\nset tos 0xb8", "set src-vendor-mac 12 14", "set reputation-minimum 3"] {
+        active_elargie(&fgt(&fp(c)), &["action=pass"]);
+        contient(conf(&fgt(&fp(c).replace("set action accept", "set action deny"))), &["dsttarget=A_COMPLETER "]);
+    }
+    assert!(!fgt(&fp("set tos-mask 0x00\nset tos 0x00\nset uuid 1-2")).trace[0].a_regler());
+    let r = fgt(&fp("set reglage-nouveau 5"));
+    assert!(!r.trace[0].a_regler() && r.trace[0].flags.iter().any(|f| f.sev == "verify" && f.msg.contains("reglage-nouveau")));
+}
+fn vip(plus: &str, regle: &str) -> Resultat {
+    fgt(&format!("config firewall service custom\nedit \"PLAGE\"\nset tcp-portrange 443:1000\nnext\nend\nconfig firewall vip\nedit v\nset extip 203.0.113.9\nset mappedip \"10.0.0.9\"\nset extintf any\n{plus}\nnext\nend\n{}", fp(regle).replace("set dstaddr \"all\"", "set dstaddr \"v\"")))
+}
+#[test]
+fn vip_desactivee_jamais_publiee() {
+    let r = vip("set status disable", "");
+    contient(conf(&r), &["state=on action=pass", "dsttarget=A_COMPLETER "]);
+    assert!(!conf(&r).contains("type=nat") && r.trace[0].effet == "Flux coupé");
+    assert!(conf(&vip("set status enable", "")).contains("type=nat"));
+}
+#[test]
+fn vip_au_service_illisible_reste_ouverte_et_signalee() {
+    let port = "set portforward enable\nset extport 443\nset mappedport 8443";
+    for (v, s) in [(port, "set service \"PLAGE\""), (port, "set service \"HTTPS\"\nset service-negate enable")] {
+        let r = vip(v, s);
+        active_elargie(&r, &["dstport=tcp_443"]);
+        assert!(!r.rapport().contains("ne laissait rien passer"));
+    }
+    let r = vip("", "set service \"PLAGE\"");
+    let nat = conf(&r).lines().find(|l| l.contains("type=nat")).unwrap();
+    contient(nat, &["dstport=any"]);
+}
+#[test]
+fn sauf_internet_devient_les_reseaux_internes() {
+    let r = avec(&format!("{NO}{H}filter,on,pass,!internet,,srv,,ssh\n"), false, exemples::ifaces(false));
+    assert!(!politique(&r, "Regle_1").contains("srcaddr \"all\""), "{}", conf(&r));
+    assert!(r.ouvertes() == 0 && elargis(verif(&r)).is_empty(), "{:?}", r.trace[0]);
+}
+#[test]
+fn regle_vers_une_redirection_perdue_signalee() {
+    let r = nat("filter,on,pass,any,out,pub,,http,,,,\nnat,on,nat,any,out,pub,,http,,,rg,\n");
+    contient(politique(&r, "Regle_1"), &["dstaddr \"A_COMPLETER\""]);
+    assert_eq!(r.trace[0].effet, "Flux coupé");
+}
+#[test]
+fn regle_deja_coupee_au_message_exact() {
+    let r = fgt(&fp("set status disable\nset groups \"vpn\""));
+    let t = r.rapport();
+    assert!(t.contains("si la règle est réactivée") && !t.contains("la règle reste active"), "{t}");
+}
+
+/* ---------- version de FortiOS ---------- */
+
+#[test]
+fn fortios_branche_recommandee() {
+    use sw1tch::fortios::garde;
+    let dit = |v: &str, m: &str| { let (p, h) = garde(v, m); (p.iter().map(|x| x.msg.clone()).collect::<Vec<_>>().join(" "), h) };
+    for (v, m, h, mots) in [
+        ("", "", false, "7.6.8"), ("7.6", "", false, "7.6.8"), ("v7.6.4", "FortiGate-100F", false, "le modèle 100F"), ("7.4.9", "", true, "7.6.8"), ("8.0.0", "", true, "7.6.8"),
+        ("n'importe quoi", "", true, "7.6.8"), ("7.4", "FG-60E-POE", false, "7.4.13"), ("7.6", "60E", true, "7.4.13"), ("", "FGT100E", false, "plus de support technique"), ("", "FWF-60F", false, "sans client"),
+        ("FortiOS 7.6.8", "", false, "7.6.8"), ("FortiOS v7.4", "", true, "7.6.8"), ("", "FortiGate 60 E", false, "7.4.13"), ("", "FWF-60F-3G4G", false, "le modèle 60F "),
+    ] {
+        let (t, hors) = dit(v, m);
+        assert!(hors == h && t.contains(mots), "{v} {m} : {t}");
+    }
+    assert!(dit("", "").0.contains("VPN SSL") && !dit("", "60E").0.contains("VPN SSL"));
+    let r = convertir(exemples::STORMSHIELD, false, &Options { fortios: "7.2".into(), ..Default::default() });
+    assert!(r.hors_branche && r.rapport().contains("branche recommandée"));
+    assert!(!ex_fgt().hors_branche && !ex_fgt().rapport().contains("Version de FortiOS"));
 }

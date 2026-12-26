@@ -14,5 +14,5 @@ Un ticket est public. Ne jamais y joindre une conf complète.
 ## Proposer une correction
 
 - Pas de dépendance ni d'appel réseau.
-- En cas de doute sur une traduction, la règle sort désactivée et signalée.
+- En cas de doute sur une traduction, la règle reste active et elle est signalée, avec ce que cela élargit.
 - Ajouter un test dans `tests/conversion.rs` et vérifier que `cargo test` passe.

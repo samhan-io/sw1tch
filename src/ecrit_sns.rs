@@ -172,9 +172,9 @@ fn vers_tunnels(ir: &Ir, r: &Resolveur, x: &Regle, tun: &[&crate::vpn::Tunnel]) 
     if cs.missing || cd.missing {
         return Ok(vec![(None, None)]);
     }
-    if !cs.op.is_empty() || !cd.op.is_empty() {
-        return Err("Règle vers un tunnel IPsec avec un nom DNS ou « internet » : à refaire avec les réseaux du tunnel.".into());
-    }
+    // Un nom DNS ou « internet » : tout ce que le tunnel transporte.
+    let tout = |c: &Cote| if c.op.is_empty() { c.iv.clone() } else { vec![(0, MAX)] };
+    let (is, id) = (tout(&cs), tout(&cd));
     let svc = r.svcs(&x.svc);
     let mut par: Vec<(Vec<Iv>, Vec<Iv>)> = vec![];
     for t in tun {
@@ -185,7 +185,7 @@ fn vers_tunnels(ir: &Ir, r: &Resolveur, x: &Regle, tun: &[&crate::vpn::Tunnel]) 
                 return Err(format!("Le tunnel « {} » ne transporte que le protocole {} : limiter la règle à ce protocole.", t.nom, pname(l.proto).map_or(l.proto.to_string(), str::to_string)));
             }
             let distant = crate::vpn::inter(&l.distant, &routes);
-            let (a, b) = (crate::vpn::inter(&cs.iv, &l.local), crate::vpn::inter(&cd.iv, &distant));
+            let (a, b) = (crate::vpn::inter(&is, &l.local), crate::vpn::inter(&id, &distant));
             if a.is_empty() || b.is_empty() {
                 continue;
             }
@@ -198,7 +198,7 @@ fn vers_tunnels(ir: &Ir, r: &Resolveur, x: &Regle, tun: &[&crate::vpn::Tunnel]) 
     if par.is_empty() {
         return Err("Aucune adresse de cette règle ne fait partie des réseaux de son tunnel IPsec.".into());
     }
-    let (ts, td) = (merge(&cs.iv), merge(&cd.iv));
+    let (ts, td) = (if cs.op.is_empty() { merge(&cs.iv) } else { vec![] }, if cd.op.is_empty() { merge(&cd.iv) } else { vec![] });
     Ok(par.into_iter().map(|(a, b)| ((a != ts).then_some(a), (b != td).then_some(b))).collect())
 }
 
@@ -299,15 +299,18 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
     let portes = merge(&ir.tunnels.iter().filter(|t| !t.coupe()).flat_map(|t| crate::vpn::routes_par(ir, t)).collect::<Vec<_>>());
     let sans_route = crate::vpn::sans_route_lue(ir);
     let mut groupe_tunnels: Option<String> = None;
+    let mut vides: HashSet<usize> = HashSet::new();
     for (rang, x) in ir.rules.iter().enumerate() {
         let mut flags = x.flags.clone();
+        let (mut vide, mut effet) = (x.vide, x.effet);
         let tunnels = |l: &[String]| l.iter().filter_map(|n| ir.tunnel(n)).collect::<Vec<_>>();
         let hors = |l: &[String]| l.iter().filter(|n| ir.tunnel(n).is_none()).cloned().collect::<Vec<_>>();
         if ir.nats.iter().any(|n| n.regle == Some(rang) && !n.keep && !(tunnels(&n.sif).is_empty() && tunnels(&n.dif).is_empty())) {
             let seul = hors(&x.sif).is_empty() || hors(&x.dif).is_empty();
             marque(&mut flags, if seul { "manual" } else { "verify" }, "NAT à l'intérieur d'un tunnel IPsec : non repris, à refaire avec l'option de NAT avant chiffrement (beforevpn).");
         }
-        // Un tunnel coupé emporte ses règles : sans lui, leurs flux partiraient en clair.
+        // Une règle dont le tunnel est coupé reste active : la règle 1 bloque ses réseaux, rien ne part en clair.
+        let mut coupee = false;
         let (mut sif, mut dif) = (x.sif.clone(), x.dif.clone());
         for l in [&mut sif, &mut dif] {
             let coupes: Vec<String> = tunnels(l).iter().filter(|t| t.coupe()).map(|t| t.nom.clone()).collect();
@@ -316,7 +319,8 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
                 continue;
             }
             if coupes.len() == l.len() {
-                marque(&mut flags, "manual", format!("Tunnel IPsec non créé ou désactivé : {}. Règle désactivée avec lui, pour que rien ne parte en clair. À activer après le tunnel.", coupes.join(", ")));
+                marque(&mut flags, "manual", format!("Tunnel IPsec non créé ou désactivé : {}. La règle reste active, mais son flux est coupé tant que le tunnel ne l'est pas.", coupes.join(", ")));
+                coupee = true;
             } else {
                 marque(&mut flags, "verify", format!("Tunnel IPsec non créé ou désactivé : {}. La règle ne couvre que ses autres interfaces.", coupes.join(", ")));
                 l.retain(|n| !coupes.contains(n));
@@ -324,7 +328,7 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         }
         let mut sorties: Vec<Limites> = vec![(None, None)];
         let mut entree = None;
-        if !manuel(&flags) {
+        if !vide {
             let (ts, td) = (tunnels(&sif), tunnels(&dif));
             if !ts.is_empty() {
                 let c = r.cote(&x.src, x.src_neg);
@@ -333,6 +337,7 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
                 if c.op.is_empty() && !c.missing {
                     if i.is_empty() {
                         marque(&mut flags, "manual", "Aucune adresse de cette règle ne fait partie des réseaux de son tunnel IPsec.");
+                        vide = true;
                     } else if i != merge(&c.iv) {
                         marque(&mut flags, "info", "Source limitée aux réseaux du tunnel IPsec, seuls à pouvoir en venir.");
                         entree = Some(i);
@@ -345,9 +350,22 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
                         if l.iter().any(|x| x.0.is_some() || x.1.is_some()) {
                             marque(&mut flags, "info", "Source et destination limitées aux réseaux du tunnel IPsec, seuls à pouvoir y passer.");
                         }
+                        let (cs, cd) = (r.cote(&x.src, x.src_neg), r.cote(&x.dst, x.dst_neg));
+                        if !(cs.op.is_empty() && cd.op.is_empty()) {
+                            marque(&mut flags, "manual", if x.pass { "ACCÈS ÉLARGI : nom DNS ou « internet » vers un tunnel IPsec, remplacé par tous les réseaux du tunnel." } else { "Blocage d'un nom DNS ou de « internet » vers un tunnel IPsec : à refaire avec les adresses voulues." });
+                            if x.pass { effet = "Accès élargi" } else { vide = true }
+                        }
+                        // Tunnel coupé : la règle ne reste ouverte que si la règle 1 couvre bien tout ce qu'elle vise.
+                        if td.iter().any(|t| t.coupe()) && x.pass {
+                            let vises = merge(&l.iter().flat_map(|x| x.1.clone().unwrap_or_else(|| cd.iv.clone())).collect::<Vec<_>>());
+                            vide |= vises.is_empty() || crate::vpn::inter(&vises, &bloques) != vises;
+                        }
                         sorties = l;
                     }
-                    Err(m) => marque(&mut flags, "manual", m),
+                    Err(m) => {
+                        marque(&mut flags, "manual", m);
+                        vide = true;
+                    }
                 }
                 marque(&mut flags, "verify", "Sortie par un tunnel IPsec : Stormshield choisit le tunnel d'après les adresses, l'interface de sortie devient « any ».");
             }
@@ -355,9 +373,15 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         // Destination des lignes qui sortent par une autre interface qu'un tunnel.
         let mut directe: Option<String> = None;
         let mut sans_directe = false;
-        if x.pass && !hors(&dif).is_empty() && !portes.is_empty() && !manuel(&flags) {
+        if x.pass && !hors(&dif).is_empty() && !portes.is_empty() && !vide {
             let c = r.cote(&x.dst, x.dst_neg);
-            if c.op.is_empty() && !c.missing && !crate::vpn::inter(&c.iv, &portes).is_empty() {
+            // Avec un nom DNS dans la destination, l'exclusion ne s'écrit pas : le dire.
+            if !c.op.is_empty() && !crate::vpn::inter(&c.iv, &portes).is_empty() {
+                marque(&mut flags, "manual", "ACCÈS ÉLARGI : la destination mêle un nom DNS et des réseaux joints par un tunnel IPsec. Sur Stormshield, cette règle ouvre aussi le tunnel. Séparer le nom et les réseaux en deux règles.");
+                if effet.is_empty() {
+                    effet = "Accès élargi";
+                }
+            } else if c.op.is_empty() && !c.missing && !crate::vpn::inter(&c.iv, &portes).is_empty() {
                 if merge(&c.iv) == [(0, MAX)] {
                     groupe_tunnels.get_or_insert_with(|| borne(&portes));
                     directe = Some("!TUN_RESEAUX".into());
@@ -372,8 +396,16 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
                 }
                 if sans_directe && tunnels(&dif).is_empty() {
                     marque(&mut flags, "manual", "Destination entièrement derrière un tunnel IPsec, mais règle vers une autre interface : elle ne servait pas, et ouvrirait le tunnel sur Stormshield.");
+                    vide = true;
                 }
             }
+        }
+        if vide {
+            marque(&mut flags, "manual", VIDE);
+            (sorties, entree, directe) = (vec![(None, None)], None, None);
+            effet = sans_effet(x.pass);
+        } else if coupee {
+            effet = sans_effet(true);
         }
         let man = manuel(&flags);
         let mut fam = sv.familles(&r, &x.svc);
@@ -388,12 +420,13 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         let seule = [(None, None)];
         for (s, ts) in cotes(ir, &sif) {
             for ((d, td), (ls, ld)) in cotes(ir, &dif).into_iter().flat_map(|c| { let l = if c.1.is_empty() { &seule[..] } else { &sorties[..] }; l.iter().map(move |x| (c.clone(), x)) }) {
-                if sans_directe && td.is_empty() && !man {
+                if sans_directe && td.is_empty() && !vide {
                     continue;
                 }
                 for f in &fam {
                     let src = ls.as_ref().or(entree.as_ref().filter(|_| !ts.is_empty())).map_or_else(|| cible(&mut na, &x.src, x.src_neg), |b| borne(b));
                     let dst = match (ld, &directe) {
+                        _ if vide => cible(&mut na, &[], false),
                         (Some(b), _) => borne(b),
                         (None, Some(t)) if td.is_empty() => t.clone(),
                         _ => cible(&mut na, &x.dst, x.dst_neg),
@@ -402,7 +435,7 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
                     let suite = if x.comment.is_empty() { String::new() } else { format!(" - {}", x.comment) };
                     regles.push(format!(
                         "CONFIG FILTER RULE INSERT index={slot} type=filter state={} action={} loglevel={} srctarget={src} srcif={}{} dsttarget={dst} dstif={}{} dstport={}{titre} comment={}",
-                        if x.on && !man { "on" } else { "off" }, if x.pass { "pass" } else { "block" }, if x.log { "log" } else { "none" },
+                        if x.on { "on" } else { "off" }, if x.pass { "pass" } else { "block" }, if x.log { "log" } else { "none" },
                         q(&s), if ts.is_empty() { "" } else { " via=ipsec" }, q(&d), f.proto(), f.port.as_deref().unwrap_or("any"),
                         com(&format!("{}FGT politique {}{suite}", if man { "[A VERIFIER] " } else { "" }, x.id)),
                     ));
@@ -410,11 +443,14 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
             }
         }
         let vers = if premier == regles.len() { format!("Règle {premier}") } else { format!("Règles {premier} à {}", regles.len()) };
-        trace.push(Trace { de: x.id.clone(), nom: x.name.clone(), on: x.on, vers, flags, off: man, pass: x.pass, flux: Trace::flux(x) });
+        if vide {
+            vides.insert(rang);
+        }
+        trace.push(Trace { de: x.id.clone(), nom: x.name.clone(), on: x.on, vers, flags, off: man, pass: x.pass, effet: if effet.is_empty() { "À compléter" } else { effet }, flux: Trace::flux(x) });
     }
     for n in &ir.nats {
         let fam = sv.familles(&r, &n.svc);
-        if n.regle.is_some_and(|i| manuel(&ir.rules[i].flags)) {
+        if n.regle.is_some_and(|i| vides.contains(&i)) {
             continue;
         }
         // Le NAT dans un tunnel est signalé sur sa règle, jamais écrit.
