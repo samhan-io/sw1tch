@@ -586,7 +586,8 @@ function writeFGT(ir, opt) {
     if (e.op.size || e.all || n.dst.includes('internet') || n.dstNeg || e.iv.length !== 1) { no('la destination d\'origine doit être une adresse unique.'); continue; }
     if (t.op.size || t.iv.length !== 1 || t.iv[0][1] - t.iv[0][0] !== e.iv[0][1] - e.iv[0][0]) { no('adresses publique et interne de tailles différentes.'); continue; }
     if (at && at.some(a => a.p !== 6 && a.p !== 17)) { no('seuls TCP et UDP peuvent être redirigés par port.'); continue; }
-    if (!R.side(n.src, n.srcNeg).all) issue(ir, 'verify', w, 'La redirection était limitée à certaines sources ; sur FortiGate ce contrôle repose sur la politique associée.');
+    if (pt && (!at || at.some(a => { const x = pt.find(z => z.p === a.p) || pt[0]; return !x || x.b - x.a !== a.b - a.a; }))) { no('les ports publics et internes ne se correspondent pas un pour un.'); continue; }
+    if (!R.side(n.src, n.srcNeg).all) issue(ir, 'verify', w, 'La redirection était limitée à certaines sources ; sur FortiGate cette limite est portée par la politique associée.');
     const list = at || [null];
     list.forEach((a, k) => {
       let mp = a; if (a && pt) { const x = pt.find(z => z.p === a.p) || pt[0]; mp = { p: a.p, a: x.a, b: x.a + a.b - a.a }; }
@@ -605,6 +606,11 @@ function writeFGT(ir, opt) {
     for (const v of hits) {
       const p = mk({ vip: v, dif: [], svc: v.ep ? [atomName(v.mp)] : r.svc });
       if (v.ep && !sCov(at, [v.ep])) p.flags.push({ sev: 'manual', msg: 'Le service ne couvre qu\'une partie de la redirection.' });
+      const ns = R.side(v.nat.src, v.nat.srcNeg), rs = R.side(r.src, r.srcNeg);
+      if (!covers(ns, rs)) {
+        if (!v.nat.srcNeg && !r.srcNeg && covers(rs, ns)) { p.src = v.nat.src; p.flags.push({ sev: 'verify', msg: 'La redirection était limitée à certaines sources : la politique est restreinte à ces sources.' }); }
+        else p.flags.push({ sev: 'manual', msg: 'Les sources de la règle et de la redirection ne se recouvrent qu\'en partie.' });
+      }
       if (opt.infer !== false) { const i = ifaceOf(ir, v.map[0], v.map[1]); if (i) p.dif = [i]; }
       pol.push(p); used = true;
     }
@@ -805,27 +811,61 @@ function verify(src, text, target, tbl) {
   const dst = target === 'fgt' ? parseFGT(text) : parseSNS(text, { ifaces: back });
   if (target === 'fgt') applyIf(dst, back);
   dst.routes = routes.map(r => Object.assign({}, r, { ifc: r.ifc ? mapIf(src, r.ifc) : '' })); delete dst._rt;
-  const compile = ir => { const R = resolver(ir); return ir.rules.map(r => ({ r, on: r.on, s: R.side(r.src, r.srcNeg), d: R.side(r.dst, r.dstNeg), v: R.svcs(r.svc) })); };
-  const A = compile(src), B = compile(dst), rev = new Map(tbl.map(t => [t.src, t.dst || t.src]));
-  const hit = (S, x, t) => t !== null ? S.all || S.op.has(t) || (S.ext && t.startsWith('fqdn:')) : inside(x, S.iv);
-  const run = (C, k, conv) => { for (const c of C) { if (!c.on) continue; const i1 = conv ? rev.get(k.si) || k.si : k.si, i2 = conv ? rev.get(k.di) || k.di : k.di; if (i1 && c.r.sif.length && !c.r.sif.includes(i1)) continue; if (i2 && c.r.dif.length && !c.r.dif.includes(i2)) continue; if (c.v && !c.v.some(a => a.p === k.p && k.port >= a.a && k.port <= a.b)) continue; if (hit(c.s, k.s, k.st) && hit(c.d, k.d, k.dt)) return c; } return null; };
+  const rev = new Map(tbl.map(t => [t.src, t.dst || t.src])), same1 = n => n;
+  // Adresse de NAT source sous une forme comparable des deux côtés.
+  const natSrc = (ir, R, t, name) => {
+    if (t[0] === '@') { const n = t.slice(4), i = ir.ifaces.get(n); return i && i.ip !== undefined ? n2ip(i.ip) : 'interface ' + name(n); }
+    const v = R.side([t]).iv[0]; return v ? n2ip(v[0]) + (v[1] > v[0] ? '-' + n2ip(v[1]) : '') : t;
+  };
+  const compile = (ir, name) => {
+    const R = resolver(ir), base = r => ({ r, on: r.on, s: R.side(r.src, r.srcNeg), d: R.side(r.dst, r.dstNeg), v: R.svcs(r.svc) });
+    return { ir, rules: ir.rules.map(base), nats: ir.nats.map(n => Object.assign(base(n), { ts: n.toSrc ? natSrc(ir, R, n.toSrc, name) : '', td: n.toDst ? R.side([n.toDst]).iv[0] : null, tp: n.toDstPort ? R.svcs([n.toDstPort]) : null })) };
+  };
+  const A = compile(src, n => rev.get(n) || n), B = compile(dst, same1);
+  // « internet » sans réseau interne connu : c'est ce qui passe par une interface WAN.
+  const hit = (C, S, x, t, i) => S.all || (t !== null ? S.op.has(t) || (S.ext && t.startsWith('fqdn:')) : inside(x, S.iv) || (S.op.has('internet') && !!i && !!(C.ir.ifaces.get(i) || {}).wan));
+  const match = (C, c, k, i1, i2) => c.on && !(i1 && c.r.sif.length && !c.r.sif.includes(i1)) && !(i2 && c.r.dif.length && !c.r.dif.includes(i2)) &&
+    (!c.v || c.v.some(a => a.p === k.p && k.port >= a.a && k.port <= a.b)) && hit(C, c.s, k.s, k.st, i1) && hit(C, c.d, k.d, k.dt, i2);
+  const side = (k, conv) => conv ? [rev.get(k.si) || k.si, rev.get(k.di) || k.di] : [k.si, k.di];
+  const run = (C, k, conv) => { const [i1, i2] = side(k, conv); return C.rules.find(c => match(C, c, k, i1, i2)) || null; };
+  /* Translation subie par un flux autorisé. FortiGate : celle de la politique retenue ; Stormshield : première règle de NAT qui correspond. */
+  const translate = (C, h, k, conv) => {
+    const [i1, i2] = side(k, conv), x = C.nats.find(c => (C.ir.vendor !== 'fgt' || c.r.rule === h.r) && match(C, c, k, i1, i2)), o = [];
+    if (!x || x.r.keep) return 'aucune';
+    if (x.ts) o.push('source ' + x.ts);
+    if (x.td) {
+      const e = k.dt === null && x.d.iv.find(([a, b]) => k.d >= a && k.d <= b), to = e && e[1] - e[0] === x.td[1] - x.td[0] ? n2ip(x.td[0] + k.d - e[0]) : n2ip(x.td[0]) + (x.td[1] > x.td[0] ? '-' + n2ip(x.td[1]) : '');
+      let port = k.port; if (x.tp && x.tp.length) { const t = x.tp.find(z => z.p === k.p) || x.tp[0], a = x.v && x.v.find(z => z.p === k.p && k.port >= z.a && k.port <= z.b); port = t.a === t.b || !a ? t.a : t.a + k.port - a.a; }
+      o.push('destination ' + to + (k.p === 6 || k.p === 17 ? ':' + port : ''));
+    }
+    return o.join(', ') || 'aucune';
+  };
   let seed = 7; const rnd = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n); };
-  const pick = S => { const c = []; S.iv.forEach(([a, b]) => c.push([a, null], [b, null], [a + rnd(b - a + 1), null])); S.op.forEach(t => c.push([0, t])); return c.length ? c[rnd(c.length)] : null; };
+  const nets = [...src.ifaces.values()].filter(i => i.ip !== undefined && i.len < 32).map(i => [netStart(i.ip, i.len), i.len]);
+  // Pour « any », viser aussi les réseaux connus : un flux doit pouvoir venir d'une interface que la règle exclut.
+  const pick = S => { if (S.all && nets.length && !rnd(3)) { const [a, l] = nets[rnd(nets.length)]; return [a + rnd(Math.pow(2, 32 - l)), null]; } const c = []; S.iv.forEach(([a, b]) => c.push([a, null], [b, null], [a + rnd(b - a + 1), null])); S.op.forEach(t => c.push([0, t])); return c.length ? c[rnd(c.length)] : null; };
   const near = S => { const v = S.iv[rnd(S.iv.length || 1)]; if (!v) return null; const n = rnd(2) ? v[0] - 1 : v[1] + 1; return n < 0 || n > MAX ? null : [n, null]; };
   const PORTS = [[6, 80], [6, 443], [6, 22], [17, 53], [1, 8], [6, 3389], [17, 40000], [47, 0]];
-  let n = 0, same = 0; const diff = new Map(), per = Math.max(6, Math.min(60, Math.floor(6000 / Math.max(1, A.length))));
-  for (const c of A) for (let i = 0; i < per; i++) {
+  const names = [...src.ifaces.keys()], wan = names.filter(n => src.ifaces.get(n).wan), any = l => l.length ? l[rnd(l.length)] : null;
+  let n = 0, same = 0, nn = 0, ns = 0; const diff = new Map(), nd = new Map(), per = Math.max(6, Math.min(60, Math.floor(6000 / Math.max(1, A.rules.length))));
+  for (const c of [...A.rules, ...A.nats.filter(x => x.on && !x.r.keep)]) for (let i = 0; i < per; i++) {
     const s = (i % 5 === 3 && near(c.s)) || pick(c.s), d = (i % 5 === 4 && near(c.d)) || pick(c.d); if (!s || !d) continue;
     let p, port; if (!c.v || !c.v.length || i % 6 === 5) [p, port] = PORTS[rnd(PORTS.length)]; else { const a = c.v[rnd(c.v.length)]; p = a.p; port = [a.a, a.b, a.a + rnd(a.b - a.a + 1)][rnd(3)]; }
-    // Les interfaces du flux suivent le routage ; à défaut, celles de la règle testée.
-    const ifc = (x, l) => (x[1] === null && ifaceOf(src, x[0], x[0])) || l[rnd(l.length || 1)] || null;
+    // Les interfaces suivent le routage ; à défaut celles de la règle testée (deux fois sur trois), le WAN pour un nom, ou une interface au hasard.
+    const ifc = (x, l) => (x[1] === null && ifaceOf(src, x[0], x[0])) || (rnd(3) && any(l)) || (x[1] !== null && any(wan)) || any(names);
     const k = { s: s[0], st: s[1], d: d[0], dt: d[1], p, port, si: ifc(s, c.r.sif), di: ifc(d, c.r.dif) };
     const x = run(A, k, false), y = run(B, k, true), ax = x ? x.r.action : 'block', ay = y ? y.r.action : 'block'; n++;
-    if (ax === ay) { same++; continue; }
-    const id = x ? x.r.id : 'refus implicite', key = id + ax; const e = diff.get(key) || { id, from: ax, to: ay, count: 0, wider: ay === 'pass', ex: `${k.st || n2ip(k.s)} vers ${k.dt || n2ip(k.d)}, ${PNAME[p] || 'IP ' + p}${p === 6 || p === 17 ? '/' + port : ''}` };
+    const ex = () => `${k.st || n2ip(k.s)} vers ${k.dt || n2ip(k.d)}, ${PNAME[p] || 'IP ' + p}${p === 6 || p === 17 ? '/' + port : ''}`;
+    if (ax === ay) {
+      same++; if (ax !== 'pass') continue;
+      const tx = translate(A, x, k, false), ty = translate(B, y, k, true); nn++;
+      if (tx === ty) { ns++; continue; }
+      const key = x.r.id + tx.replace(/[\d.:]+/g, '') + '>' + ty.replace(/[\d.:]+/g, ''), e = nd.get(key) || { id: x.r.id, from: tx, to: ty, count: 0, ex: ex() }; e.count++; nd.set(key, e); continue;
+    }
+    const id = x ? x.r.id : 'refus implicite', key = id + ax; const e = diff.get(key) || { id, from: ax, to: ay, count: 0, wider: ay === 'pass', ex: ex() };
     e.count++; if (ay === 'pass') e.wider = true; diff.set(key, e);
   }
-  return { n, same, diffs: [...diff.values()], rules: dst.rules.length };
+  return { n, same, diffs: [...diff.values()], nat: { n: nn, same: ns, diffs: [...nd.values()] }, blind: ![...src.ifaces.values()].some(i => i.ip !== undefined), rules: dst.rules.length };
 }
 
 function detect(text) {
@@ -841,9 +881,10 @@ function convert(text, from, opt) {
   const safeOff = new Set(res.trace.filter(t => t.off).map(t => t.from));
   const ver = ir.rules.length ? verify(ir, res.files[0].text, target, tbl) : null;
   if (ver) ver.diffs.forEach(d => { d.expected = !d.wider && [...safeOff].includes(d.id); });
+  if (ver) ver.nat.diffs.forEach(d => { d.known = res.trace.some(t => t.from === d.id && t.flags.some(f => f.sev !== 'info' && /NAT|VIP|redirection/i.test(f.msg))); });
   const by = new Map(); res.trace.forEach(t => { const w = t.off ? 2 : t.flags.some(f => f.sev === 'verify') ? 1 : 0; by.set(t.from, Math.max(by.get(t.from) || 0, w)); });
   const v = [...by.values()];
   return { ir, target, ifaces: tbl, files: res.files, trace: res.trace, renamed: res.renamed, audit: au, verify: ver, stats: { rules: v.length, ok: v.filter(x => x === 0).length, check: v.filter(x => x === 1).length, manual: v.filter(x => x === 2).length, addr: ir.addr.size + ir.agrp.size, svc: [...ir.svc.values()].filter(s => !s.auto).length + ir.sgrp.size, nats: ir.nats.filter(x => !x.keep).length, routes: ir.routes.length } };
 }
-root.FW = { convert, detect, parseFGT, parseSNS, fgtVdoms, audit, _: { ip2n, n2ip, mask2len, spanLen, invert, resolver } };
+root.FW = { convert, detect, parseFGT, parseSNS, fgtVdoms, audit, _: { ip2n, n2ip, mask2len, spanLen, invert, resolver, verify } };
 })(typeof window !== 'undefined' ? window : globalThis);

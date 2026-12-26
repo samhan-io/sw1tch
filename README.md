@@ -14,7 +14,7 @@ Première conversion disponible : règles de pare-feu **Stormshield ⇄ FortiGat
 
 - **Rien ne sort de la page.** Pas de serveur, pas de dépendance, et les connexions sortantes sont bloquées par la page elle-même.
 - **Ne jamais élargir un accès en silence.** Une règle qui ne peut pas être traduite fidèlement sort désactivée et signalée.
-- **Contre-vérification.** La conf produite est relue, puis des flux d'essai sont comparés entre l'avant et l'après.
+- **Contre-vérification.** La conf produite est relue, puis des flux d'essai sont comparés entre l'avant et l'après, NAT compris. Un accès élargi s'affiche en rouge dès la fin de la conversion.
 
 ## Utilisation
 
@@ -39,7 +39,7 @@ Objets réseau (machines, réseaux, plages, FQDN), groupes, services, règles de
 - Non convertis : VPN IPsec et SSL, utilisateurs, plannings, profils de sécurité, IPv6, routage dynamique, réglages d'interfaces.
 - Les sauvegardes Stormshield `.na` ne sont pas lisibles : exporter en CSV.
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
-- La contre-vérification ne couvre pas le NAT. Sans adresses d'interfaces, elle peut annoncer à tort un accès élargi.
+- La contre-vérification couvre le filtrage et le NAT, par échantillonnage : elle repère des erreurs, elle ne prouve pas leur absence. Sans adresses d'interfaces, elle est moins sûre.
 
 ## Tests
 

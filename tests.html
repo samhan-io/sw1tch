@@ -63,6 +63,25 @@ t('SNS→FGT : règle any couvrant une VIP signalée', () => S.trace.find(x => x
 t('CSV de règles ouvert avant le CSV d\'objets : même résultat', () => { const s = SAMPLES.sns.text.split('\n').filter(l => !/^CONFIG/.test(l)).join('\n'), k = s.indexOf('#type_slot'), o = { ifaces: SAMPLES.sns.ifaces }, a = cv(s, 'sns', o), b = cv(s.slice(k) + '\n' + s.slice(0, k), 'sns', o); return (b.stats.rules === 13 && JSON.stringify(a.stats) === JSON.stringify(b.stats) && a.files[0].text === b.files[0].text) || [a.stats, b.stats]; });
 t('Fichier binaire côté FortiGate : message clair', () => /binaire/.test(cv('abc\u0000def', 'fgt').ir.issues[0].msg));
 t('Services seuls : reconnus', () => cv('service,x,tcp,8080,,""\n', 'sns').stats.svc === 1);
+const sab = (kind, f, ifs) => { const r = FW.convert(SAMPLES[kind].text, kind, { ifaces: ifs || SAMPLES[kind].ifaces }), x = f(r.files[0].text); if (x === r.files[0].text) throw Error('sabotage sans effet'); return FW._.verify(r.ir, x, r.target, r.ifaces); };
+const natOK = r => (r.verify.nat.n > 0 && r.verify.nat.diffs.every(d => d.known)) || r.verify.nat;
+t('NAT rejoué SNS→FGT : aucun écart non signalé', () => natOK(S));
+t('NAT rejoué FGT→SNS : aucun écart non signalé', () => natOK(F));
+t('Sans interfaces, SNS→FGT : pas de fausse alerte', () => { const r = cv(SAMPLES.sns.text, 'sns'); return (!wide(r).length && !unexpected(r).length && r.verify.blind) || r.verify; });
+t('Sans interfaces, FGT→SNS : pas de fausse alerte', () => { const r = cv(SAMPLES.fgt.text, 'fgt'); return (!wide(r).length && !unexpected(r).length) || r.verify; });
+t('Sabotage : serveur interne de la VIP changé → vu', () => sab('sns', x => x.replace('mappedip "172.16.10.10"', 'mappedip "172.16.10.99"')).nat.diffs.some(d => /10\.99/.test(d.to)));
+t('Sabotage : port interne de la VIP changé → vu', () => { const v = sab('sns', x => x.replace('mappedport 8443', 'mappedport 8444').replace(/8443/g, '8444')); return v.nat.diffs.some(d => /:8444/.test(d.to)) || v; });
+t('Sabotage : NAT de sortie retiré → vu', () => sab('sns', x => x.replace(/\n\s*set nat enable/g, '')).nat.diffs.some(d => d.id === '2' && d.to === 'aucune'));
+t('Sabotage : NAT de sortie retiré côté Stormshield → vu', () => sab('fgt', x => x.split('\n').filter(l => !/type=nat .*natsrctarget=Firewall_out/.test(l)).join('\n')).nat.diffs.some(d => d.id === '1' && d.to === 'aucune'));
+t('Sabotage : destination ouverte à tous → vu', () => sab('sns', x => x.replace(/set dstaddr "srv_web" "srv_mail"/, 'set dstaddr "all"')).diffs.some(d => d.wider));
+t('Sabotage sans adresses : interface source retirée → vu', () => sab('sns', x => x.replace(/set srcintf "out"/g, 'set srcintf "any"'), [{ src: 'out', dst: 'out', wan: true }, { src: 'in', dst: 'in' }]).diffs.some(d => d.wider));
+t('Sabotage avec adresses : interface source retirée → vu', () => sab('sns', x => x.replace(/set srcintf "wan1"/g, 'set srcintf "any"')).diffs.some(d => d.wider));
+const NH = '#type_slot,state,action,srctarget,srcif,dsttarget,dstif,dstport,dstportop,natsrctarget,natdsttarget,natdstport\n', NO = 'host,pub,203.0.113.4,,static,,""\nhost,srv,172.16.10.10,,static,,""\nhost,p,198.51.100.9,,static,,""\nhost,p2,198.51.100.10,,static,,""\ngroup,g,"p,p2",""\ngroup,g2,"p2,pub",""\nservice,rg,tcp,8000,8010,""\nservice,rg2,tcp,9000,9010,""\nservice,one,tcp,80,,""\n';
+const nt = b => cv(NO + NH + b, 'sns', { ifaces: SAMPLES.sns.ifaces });
+t('Redirection : plage de ports vers un seul port → non convertie', () => { const r = nt('filter,on,pass,any,out,pub,,rg\nnat,on,nat,any,out,pub,,rg,,original,srv,one\n'); return (!/firewall vip/.test(r.files[0].text) && r.ir.issues.some(i => i.sev === 'manual' && /un pour un/.test(i.msg))) || r.files[0].text; });
+t('Redirection : plage vers plage de même taille', () => { const r = nt('filter,on,pass,any,out,pub,,rg\nnat,on,nat,any,out,pub,,rg,,original,srv,rg2\n'); return (has(r.files[0].text, 'extport 8000-8010', 'mappedport 9000-9010') === true && !r.verify.nat.diffs.length) || r; });
+t('Redirection limitée à une source : la politique aussi', () => { const r = nt('filter,on,pass,any,out,pub,,https\nnat,on,nat,p,out,pub,,https,,original,srv\n'); return (has(r.files[0].text, 'srcaddr "p"') === true && !r.verify.nat.diffs.length && !wide(r).length) || r.files[0].text; });
+t('Redirection et règle : sources en partie communes → désactivée', () => { const r = nt('filter,on,pass,g,out,pub,,https\nnat,on,nat,g2,out,pub,,https,,original,srv\n'); return has(r.files[0].text, 'status disable'); });
 t('Volume : 3000 règles', () => { let s = ''; for (let i = 0; i < 3000; i++) s += `host,h${i},10.${i >> 8}.${i & 255}.1,,static,,""\n`; s += H; for (let i = 0; i < 3000; i++) s += `filter,on,pass,h${i},,h${(i * 7) % 3000},,https\n`; const a = performance.now(), r = cv(s, 'sns'); window.PERF = Math.round(performance.now() - a); return (r.stats.ok === 3000 && !wide(r).length) || r.stats; });
 document.getElementById('sum').textContent = `${ok} réussis, ${ko} en échec. 3000 règles converties en ${window.PERF} ms.`;
 </script></html>

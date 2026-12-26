@@ -134,7 +134,12 @@ function run() {
   if (!res.stats.rules && !res.stats.addr && !res.stats.svc && !res.stats.routes) { const i = res.ir.issues[0]; clear(); return msg(i ? i.msg : 'Aucun objet ni règle reconnu dans ce texte.', 'bad'); }
   $('which').hidden = false; $('which').replaceChildren(...res.files.map(f => new Option(f.label, f.id))); show();
   $('apply').textContent = dir === 'sns' ? 'À relire, puis importer sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.' : 'À relire, puis exécuter sur un équipement de test. Choisir un numéro de politique inactif : le script y ajoute ses règles. Sauvegarder la conf avant.';
-  msg('Conversion terminée.', 'ok'); $('res').hidden = false; stats(); tabs();
+  const v = res.verify, w = v ? v.diffs.filter(d => d.wider).length : 0, o = v ? v.diffs.filter(d => !d.wider && !d.expected).length + v.nat.diffs.filter(d => !d.known).length : 0;
+  if (w || o) tab = 'verify';
+  if (w) msg(`Accès élargi possible sur ${w} règle(s) : ne pas importer avant d'avoir lu la contre-vérification, en bas de page.`, 'bad');
+  else if (o) msg(`Conversion terminée, avec ${o} écart(s) à vérifier dans la contre-vérification, en bas de page.${v.blind ? ' Compléter d\'abord le tableau des interfaces.' : ''}`, 'warn');
+  else msg('Conversion terminée.', 'ok');
+  $('res').hidden = false; stats(); tabs();
 }
 const cur = () => res.files.find(f => f.id === $('which').value);
 function show() { $('copy').disabled = $('dl').disabled = !cur().text.trim(); $('out').textContent = cur().text.trim() ? cur().text : 'Rien à convertir dans cette catégorie.'; $('out').scrollTop = 0; }
@@ -162,8 +167,11 @@ function tabs() {
   } else if (tab === 'verify') {
     if (!v) return P.append(el('p', 'mute', 'Pas de règle à comparer.'));
     P.append(el('p', '', `La conf produite est relue, puis ${v.n} flux d'essai sont rejoués sur les deux jeux de règles : ${v.same} donnent la même décision, ${v.n - v.same} diffèrent.`));
-    P.append(el('p', 'mute', 'Simulation interne sur source, destination, service et interfaces. Elle ne couvre ni le NAT, ni l\'inspection, ni le comportement réel des équipements.'));
+    P.append(el('p', 'mute', 'Simulation interne sur source, destination, service, interfaces et NAT. Elle ne couvre ni l\'inspection, ni le comportement réel des équipements.'));
     if (v.diffs.length) P.append(table(['Règle source', 'Avant', 'Après', 'Flux', 'Exemple', 'Lecture'], v.diffs.map(d => [d.id, d.from, d.to, String(d.count), d.ex, el('span', 'tag ' + (d.wider ? 'bad' : d.expected ? 'mute' : 'warn'), d.wider ? 'Accès élargi : à corriger' : d.expected ? 'Attendu : règle désactivée' : 'Plus strict : à vérifier')])));
+    if (v.blind) P.append(el('p', 'warn', 'Aucune adresse d\'interface connue : le chemin des flux est tiré au hasard. Compléter le tableau des interfaces pour un résultat plus sûr.'));
+    const hn = el('h2', '', 'NAT'); hn.style.marginTop = '20px'; P.append(hn, el('p', '', v.nat.n ? `Sur ${v.nat.n} flux autorisés des deux côtés, ${v.nat.same} ont la même translation, ${v.nat.n - v.nat.same} diffèrent.` : 'Aucun flux autorisé des deux côtés à comparer.'));
+    if (v.nat.diffs.length) P.append(table(['Règle source', 'Translation avant', 'Translation après', 'Flux', 'Exemple', 'Lecture'], v.nat.diffs.map(d => [d.id, d.from, d.to, String(d.count), d.ex, el('span', 'tag ' + (d.known ? 'mute' : 'warn'), d.known ? 'Déjà signalé sur la règle' : v.blind ? 'Incertain : compléter les interfaces' : 'À vérifier')])));
   } else P.append(res.renamed.length ? table(['Nom d\'origine', 'Nom produit'], res.renamed) : el('p', 'ok', 'Aucun objet renommé.'));
 }
 function save(name, text, type) { const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/plain;charset=utf-8' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
