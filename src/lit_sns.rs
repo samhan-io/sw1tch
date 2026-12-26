@@ -588,7 +588,7 @@ impl Ipsec {
         let lignes: Vec<&Champs> = self.lignes.iter().filter(|l| champ(l, "slot").trim_start_matches('0') == garde).collect();
         let sans = lignes.iter().filter(|l| champ(l, "peer").eq_ignore_ascii_case("none")).count();
         if sans > 0 {
-            ir.point("manual", "Tunnels IPsec", format!("{sans} ligne(s) d'exception (peer=none) : ces flux passent hors tunnel, à régler par les routes sur la cible."));
+            ir.point("manual", "Tunnels IPsec", format!("{sans} ligne(s) d'exception (peer=none) : leurs réseaux sont laissés hors des routes du tunnel. Vérifier par où ils passent sur la cible."));
         }
         if !self.inconnues.is_empty() {
             ir.point("manual", "Tunnels IPsec", format!("Commandes non prises en compte : {}.", self.inconnues.join(", ")));
@@ -717,6 +717,7 @@ impl Ipsec {
         }
 
         // Lignes de politique et profils de phase 2
+        let garde = lignes.first().map_or("", |l| champ(l, "slot").trim_start_matches('0'));
         for (k, l) in lignes.iter().enumerate() {
             let w = |k: &str| champ(l, k);
             let nom = [w("rulename"), w("comment")].into_iter().find(|s| !s.is_empty()).map_or(format!("ligne {}", k + 1), str::to_string);
@@ -737,6 +738,20 @@ impl Ipsec {
             }
             x.local = crate::vpn::plages(ir, w("local"));
             x.distant = crate::vpn::plages(ir, w("remote"));
+            // La première ligne qui correspond gagne : seules les exceptions placées avant comptent.
+            let avant = self.lignes.iter().take_while(|y| !std::ptr::eq(*y, **l)).filter(|y| champ(y, "peer").eq_ignore_ascii_case("none") && champ(y, "slot").trim_start_matches('0') == garde && !champ(y, "state").eq_ignore_ascii_case("off"));
+            for y in avant {
+                let (a, b) = (crate::vpn::plages(ir, champ(y, "local")), crate::vpn::plages(ir, champ(y, "remote")));
+                if a.is_empty() || b.is_empty() {
+                    t.flag("manual", format!("Ligne « {nom} » : une exception (peer=none) placée avant est illisible."));
+                } else if crate::vpn::inter(&a, &x.local).is_empty() || crate::vpn::inter(&b, &x.distant).is_empty() {
+                    continue;
+                } else if crate::vpn::inter(&a, &x.local) != merge(&x.local) || !["", "any"].contains(&champ(y, "proto").to_lowercase().as_str()) {
+                    t.flag("manual", format!("Ligne « {nom} » : une exception (peer=none) ne vise qu'une partie des flux locaux. FortiGate route selon la destination : à refaire avec des routes par politique."));
+                } else {
+                    x.hors.extend(b);
+                }
+            }
             if a_prefixe(w("local"), &["Firewall_"]) {
                 t.flag("manual", format!("Ligne « {nom} » : tunnel routé entre deux adresses de tunnel. Les réseaux transportés viennent des routes : les ajouter en phase 2 et dans les routes de la cible."));
             }

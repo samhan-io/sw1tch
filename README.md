@@ -57,7 +57,7 @@ Sans rôle dans la conf FortiGate, une interface en DHCP, en PPPoE ou avec une a
 Correspondant, version IKE, propositions, groupes DH, PFS, durées de vie, identités et réseaux échangés sont repris, avec toutes les valeurs écrites. Côté FortiGate, les routes vers les réseaux distants sont ajoutées, avec une route « blackhole » pour que rien ne parte en clair si le tunnel tombe.
 
 - **Les clés ne sont jamais recopiées.** Leur place reste vide en fin de ligne : les saisir avant d'importer.
-- **Les règles suivent leur tunnel.** Si un tunnel n'est pas créé ou sort désactivé, ses règles sortent désactivées aussi.
+- **Les règles suivent leur tunnel.** Si un tunnel n'est pas créé ou sort désactivé, les règles qui l'ouvrent sortent désactivées aussi ; les blocages restent actifs. Côté Stormshield, une règle bloque ses réseaux tant qu'il n'est pas actif : la retirer ensuite.
 - Côté Stormshield, qui n'a pas d'interface de tunnel, une règle est limitée aux réseaux que le tunnel transporte. Les réseaux joints par un autre chemin sont exclus du tunnel (`peer=none`).
 - Côté FortiGate, le NAT n'est appliqué au trafic d'un tunnel que si `beforevpn=on` le demandait.
 - Un réglage qui n'est pas compris est nommé dans le rapport, jamais ignoré en silence.

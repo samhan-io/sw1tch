@@ -79,7 +79,13 @@ impl Flux {
 
 fn compiler<'a>(ir: &'a Ir, rev: Option<&'a HashMap<String, String>>, noms: &HashMap<String, String>) -> Cible<'a> {
     let r = Resolveur::new(ir);
-    let base = |i: usize, x: &'a Regle| Ligne { r: x, i, s: r.cote(&x.src, x.src_neg), d: r.cote(&x.dst, x.dst_neg), v: r.svcs(&x.svc), ts: String::new(), td: None, tp: None };
+    // « Tout sauf ces réseaux » couvre aussi un nom DNS, dont l'adresse n'est pas connue ici.
+    let cote = |l: &[String], neg: bool| {
+        let c = r.cote(l, neg);
+        let ext = c.ext || (neg && c.op.is_empty() && !c.missing && !c.iv.is_empty());
+        Cote { ext, ..c }
+    };
+    let base = |i: usize, x: &'a Regle| Ligne { r: x, i, s: cote(&x.src, x.src_neg), d: cote(&x.dst, x.dst_neg), v: r.svcs(&x.svc), ts: String::new(), td: None, tp: None };
     let source = |t: &str| match t.strip_prefix("@if:") {
         Some(n) => match ir.ifaces.get(n).and_then(|i| i.ip) {
             Some((a, _)) => n2ip(a),
@@ -208,11 +214,12 @@ pub fn verifier(src: &Ir, texte: &str, vers_fgt: bool, tbl: &[LigneIface]) -> Ve
         let t = i.as_ref().and_then(|i| src.tunnel(i))?;
         let (Bout::Ip(d), Bout::Ip(l)) = (distant, local) else { return Some((true, true)) };
         let dans = |v: &[Iv], n: &i64| v.iter().any(|x| n >= &x.0 && n <= &x.1);
-        Some((dans(&t.reseaux(true), d), t.liens.iter().any(|x| x.on && dans(&x.local, l) && dans(&x.distant, d))))
+        Some((dans(&t.reseaux(true), d), t.liens.iter().any(|x| x.on && dans(&x.local, l) && dans(&x.portes(), d))))
     };
     let a = compiler(src, None, &rev);
     let b = compiler(&dst, Some(&rev), &HashMap::new());
     let rt = Routage::new(src);
+    let incertains = if src.fgt { crate::vpn::sans_route_lue(src) } else { vec![] };
     let nets: Vec<(i64, i64)> = src.ifaces.values().filter_map(|i| i.ip).filter(|x| x.1 < 32).map(|(a, l)| (net_start(a, l), l))
         .chain(src.tunnels.iter().flat_map(|t| [true, false].into_iter().flat_map(|d| t.reseaux(d))).filter(|v| *v != (0, MAX)).flat_map(crate::vpn::reseaux)).collect();
     let noms: Vec<String> = src.ifaces.keys().cloned().collect();
@@ -259,6 +266,11 @@ pub fn verifier(src: &Ir, texte: &str, vers_fgt: bool, tbl: &[LigneIface]) -> Ve
                 continue;
             }
             let (px, py) = (!perdu && x.is_some_and(|x| x.r.pass), y.is_some_and(|y| y.r.pass));
+            // Aucune route lue vers ce tunnel : la source laissait peut-être ce flux au WAN. L'exclure est prudent
+            // et signalé dans le rapport ; un accès ouvert en plus reste, lui, une alerte.
+            if px && !py && matches!(k.d, Bout::Ip(n) if incertains.iter().any(|v| n >= v.0 && n <= v.1)) {
+                continue;
+            }
             o.n += 1;
             let mot = |p: bool| if p { "pass" } else { "block" }.to_string();
             if px != py {

@@ -180,7 +180,8 @@ fn vers_tunnels(ir: &Ir, r: &Resolveur, x: &Regle, tun: &[&crate::vpn::Tunnel]) 
     for t in tun {
         let routes = crate::vpn::routes_par(ir, t);
         for l in t.liens.iter().filter(|l| l.on) {
-            if l.proto != 0 && !sl(&svc).is_some_and(|v| v.iter().all(|a| a.p == l.proto)) {
+            // Un blocage plus large que le tunnel ne change rien : le reste n'y passait pas.
+            if x.pass && l.proto != 0 && !sl(&svc).is_some_and(|v| v.iter().all(|a| a.p == l.proto)) {
                 return Err(format!("Le tunnel « {} » ne transporte que le protocole {} : limiter la règle à ce protocole.", t.nom, pname(l.proto).map_or(l.proto.to_string(), str::to_string)));
             }
             let distant = crate::vpn::inter(&l.distant, &routes);
@@ -289,6 +290,15 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
     };
     let (mut regles, mut trace, mut nats) = (vec![], vec![], vec![]);
     let mut place_s = false;
+    let bloques = crate::vpn::a_bloquer(ir);
+    if !bloques.is_empty() {
+        regles.push(format!("CONFIG FILTER RULE INSERT index={slot} type=filter state=on action=block loglevel=log srctarget=any srcif=any dsttarget={} dstif=any dstport=any comment=\"Tunnel IPsec coupe : a retirer une fois le tunnel actif\"", borne(&bloques)));
+        points.push(point("verify", "Tunnels IPsec", "Règle 1 ajoutée : elle bloque les réseaux des tunnels non créés ou désactivés, pour que rien ne parte en clair. La retirer une fois ces tunnels actifs."));
+    }
+    // Ce que les tunnels actifs transportent : une règle vers une autre interface ne doit pas l'ouvrir.
+    let portes = merge(&ir.tunnels.iter().filter(|t| !t.coupe()).flat_map(|t| crate::vpn::routes_par(ir, t)).collect::<Vec<_>>());
+    let sans_route = crate::vpn::sans_route_lue(ir);
+    let mut groupe_tunnels: Option<String> = None;
     for (rang, x) in ir.rules.iter().enumerate() {
         let mut flags = x.flags.clone();
         let tunnels = |l: &[String]| l.iter().filter_map(|n| ir.tunnel(n)).collect::<Vec<_>>();
@@ -301,7 +311,8 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         let (mut sif, mut dif) = (x.sif.clone(), x.dif.clone());
         for l in [&mut sif, &mut dif] {
             let coupes: Vec<String> = tunnels(l).iter().filter(|t| t.coupe()).map(|t| t.nom.clone()).collect();
-            if coupes.is_empty() {
+            // Un blocage reste actif : il ne laisse rien passer.
+            if coupes.is_empty() || !x.pass {
                 continue;
             }
             if coupes.len() == l.len() {
@@ -341,6 +352,29 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
                 marque(&mut flags, "verify", "Sortie par un tunnel IPsec : Stormshield choisit le tunnel d'après les adresses, l'interface de sortie devient « any ».");
             }
         }
+        // Destination des lignes qui sortent par une autre interface qu'un tunnel.
+        let mut directe: Option<String> = None;
+        let mut sans_directe = false;
+        if x.pass && !hors(&dif).is_empty() && !portes.is_empty() && !manuel(&flags) {
+            let c = r.cote(&x.dst, x.dst_neg);
+            if c.op.is_empty() && !c.missing && !crate::vpn::inter(&c.iv, &portes).is_empty() {
+                if merge(&c.iv) == [(0, MAX)] {
+                    groupe_tunnels.get_or_insert_with(|| borne(&portes));
+                    directe = Some("!TUN_RESEAUX".into());
+                } else {
+                    let reste = crate::vpn::inter(&c.iv, &invert(&portes));
+                    if reste.is_empty() { sans_directe = true } else { directe = Some(borne(&reste)) }
+                }
+                if !crate::vpn::inter(&c.iv, &sans_route).is_empty() {
+                    marque(&mut flags, "verify", "Réseaux d'un tunnel IPsec exclus de la destination, mais aucune route vers ce tunnel n'a été lue : vérifier que ces réseaux passent bien par lui.");
+                } else if !sans_directe {
+                    marque(&mut flags, "info", "Réseaux des tunnels IPsec exclus de la destination : sur Stormshield, cette règle les aurait ouverts aussi.");
+                }
+                if sans_directe && tunnels(&dif).is_empty() {
+                    marque(&mut flags, "manual", "Destination entièrement derrière un tunnel IPsec, mais règle vers une autre interface : elle ne servait pas, et ouvrirait le tunnel sur Stormshield.");
+                }
+            }
+        }
         let man = manuel(&flags);
         let mut fam = sv.familles(&r, &x.svc);
         if fam.is_empty() {
@@ -353,10 +387,17 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         let premier = regles.len() + 1;
         let seule = [(None, None)];
         for (s, ts) in cotes(ir, &sif) {
-            for ((d, _), (ls, ld)) in cotes(ir, &dif).into_iter().flat_map(|c| { let l = if c.1.is_empty() { &seule[..] } else { &sorties[..] }; l.iter().map(move |x| (c.clone(), x)) }) {
+            for ((d, td), (ls, ld)) in cotes(ir, &dif).into_iter().flat_map(|c| { let l = if c.1.is_empty() { &seule[..] } else { &sorties[..] }; l.iter().map(move |x| (c.clone(), x)) }) {
+                if sans_directe && td.is_empty() && !man {
+                    continue;
+                }
                 for f in &fam {
                     let src = ls.as_ref().or(entree.as_ref().filter(|_| !ts.is_empty())).map_or_else(|| cible(&mut na, &x.src, x.src_neg), |b| borne(b));
-                    let dst = ld.as_ref().map_or_else(|| cible(&mut na, &x.dst, x.dst_neg), |b| borne(b));
+                    let dst = match (ld, &directe) {
+                        (Some(b), _) => borne(b),
+                        (None, Some(t)) if td.is_empty() => t.clone(),
+                        _ => cible(&mut na, &x.dst, x.dst_neg),
+                    };
                     let titre = if x.name.is_empty() { String::new() } else { format!(" rulename={}", com(&x.name)) };
                     let suite = if x.comment.is_empty() { String::new() } else { format!(" - {}", x.comment) };
                     regles.push(format!(
@@ -407,6 +448,11 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
     for (x, y) in reseaux_tunnel.values() {
         cli.push(x.clone());
         csv.push(y.clone());
+    }
+    if let Some(l) = &groupe_tunnels {
+        cli.push("CONFIG OBJECT GROUP NEW name=TUN_RESEAUX comment=\"Reseaux joints par un tunnel IPsec\"".into());
+        cli.extend(l.split(',').map(|n| format!("CONFIG OBJECT GROUP ADDTO group=TUN_RESEAUX node={n}")));
+        csv.push(format!("group,TUN_RESEAUX,\"{l}\",\"Reseaux joints par un tunnel IPsec\""));
     }
     if place {
         let (x, y) = objet(PLACE_A, 3_221_225_985, 3_221_225_985, "Objet provisoire : a remplacer");

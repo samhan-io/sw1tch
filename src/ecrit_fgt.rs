@@ -120,7 +120,7 @@ fn redirections(ir: &Ir, r: &Resolveur, points: &mut Vec<Point>) -> Vec<Vip> {
 
 /// Tunnels créés qui transportent une partie de ce flux.
 fn atteints(ir: &Ir, s: &Cote, d: &Cote) -> Vec<String> {
-    ir.tunnels.iter().filter(|t| t.refus.is_empty() && t.liens.iter().any(|l| l.on && !crate::vpn::inter(&s.iv, &l.local).is_empty() && !crate::vpn::inter(&d.iv, &l.distant).is_empty())).map(|t| t.nom.clone()).collect()
+    ir.tunnels.iter().filter(|t| t.refus.is_empty() && t.liens.iter().any(|l| l.on && !crate::vpn::inter(&s.iv, &l.local).is_empty() && !crate::vpn::inter(&d.iv, &l.portes()).is_empty())).map(|t| t.nom.clone()).collect()
 }
 
 /// Rattache une politique aux tunnels qui portaient ses flux côté Stormshield.
@@ -135,11 +135,20 @@ fn par_tunnel<'a>(ir: &Ir, r: &Resolveur, rt: &Routage, mut p: Pol<'a>) -> Vec<P
     // L'interface donnée par la règle prime, mais un tunnel non créé ne doit pas être contourné.
     let lies: Vec<String> = [(&p.sif, &deduits.0), (&p.dif, &deduits.1)].iter().flat_map(|(l, d)| if l.is_empty() || !est(l) { (*d).clone() } else { vec![] }).filter(|n| ir.tunnel(n).is_some()).collect();
     // Interface indéductible, mais adresses toutes derrière un tunnel non créé : même risque.
-    let dans = |c: &Cote, d: &[Iv]| !c.missing && c.op.is_empty() && !c.iv.is_empty() && crate::vpn::inter(&c.iv, d) == merge(&c.iv);
+    // Les réseaux raccordés restent joints en direct, même s'ils sont compris dans le distant.
+    let raccordes = invert(&merge(&ir.ifaces.values().flat_map(|i| i.ip.into_iter().chain(i.secondaires.iter().copied())).map(|(a, l)| (net_start(a, l), net_start(a, l) + taille(l) - 1)).collect::<Vec<_>>()));
+    let dans = |c: &Cote, d: &[Iv]| {
+        let reste = crate::vpn::inter(&c.iv, &raccordes);
+        !c.missing && c.op.is_empty() && !reste.is_empty() && crate::vpn::inter(&reste, d) == reste
+    };
     let touche = |c: &Cote, l: &[Iv]| !crate::vpn::inter(&c.iv, l).is_empty();
-    let derriere = |t: &&crate::vpn::Tunnel| t.actif() && ((dans(&cd, &t.reseaux(true)) && touche(&cs, &t.reseaux(false))) || (dans(&cs, &t.reseaux(true)) && touche(&cd, &t.reseaux(false))));
+    let derriere = |t: &&crate::vpn::Tunnel| t.actif() && ((dans(&cd, &t.portes()) && touche(&cs, &t.reseaux(false))) || (dans(&cs, &t.portes()) && touche(&cd, &t.reseaux(false))));
     if let Some(t) = lies.iter().filter_map(|n| ir.tunnel(n)).chain(ir.tunnels.iter().filter(derriere)).find(|t| !t.refus.is_empty()) {
-        marque(&mut p.flags, "manual", format!("Flux du tunnel IPsec « {} », qui n'a pas pu être créé : activée, cette règle le laisserait passer en clair.", t.nom));
+        if x.pass {
+            marque(&mut p.flags, "manual", format!("Flux du tunnel IPsec « {} », qui n'a pas pu être créé : activée, cette règle le laisserait passer en clair.", t.nom));
+        } else {
+            marque(&mut p.flags, "verify", format!("Le tunnel IPsec « {} » n'a pas pu être créé : blocage gardé, sans interface de tunnel.", t.nom));
+        }
     } else if let Some(n) = lies.iter().find(|n| (!p.sif.is_empty() && deduits.0.contains(n)) || (!p.dif.is_empty() && deduits.1.contains(n))) {
         marque(&mut p.flags, "verify", format!("L'interface de cette règle n'est pas le tunnel « {} », qui porte pourtant ces adresses : à corriger si le flux passe par le tunnel.", n));
     }
@@ -233,15 +242,17 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     let pol = pol.into_iter().flat_map(|p| par_tunnel(ir, &r, &rt, p)).collect::<Vec<_>>();
     let mut pol = pol;
     let nats: Vec<_> = ir.nats.iter().filter(|n| n.on && !manuel(&n.flags)).map(|n| (n, r.cote(&n.src, n.src_neg), r.cote(&n.dst, n.dst_neg), r.svcs(&n.svc))).collect();
+    // Un tunnel non créé n'est pas une interface de la cible.
+    let creees = |l: Vec<String>| l.into_iter().filter(|n| ir.tunnel(n).is_none_or(|t| t.refus.is_empty())).collect::<Vec<_>>();
     let mut noms_pool = Nommeur::new(35, false);
     let mut pools: Carte<(String, Iv)> = Carte::new();
     for p in pol.iter_mut() {
         let x = p.r;
         if p.sif.is_empty() {
-            p.sif = rt.deduire(ir, &r, &p.src, x.src_neg);
+            p.sif = creees(rt.deduire(ir, &r, &p.src, x.src_neg));
         }
         if p.dif.is_empty() && p.vip.is_none() {
-            p.dif = rt.deduire(ir, &r, &p.dst, x.dst_neg);
+            p.dif = creees(rt.deduire(ir, &r, &p.dst, x.dst_neg));
         }
         for (l, i, neg, nom) in [(&mut p.src, &p.sif, x.src_neg, "source"), (&mut p.dst, &p.dif, x.dst_neg, "destination")] {
             if !l.iter().any(|n| n == "internet") {

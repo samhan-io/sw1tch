@@ -22,6 +22,8 @@ pub struct Lien {
     pub nom: String,
     pub local: Vec<Iv>,
     pub distant: Vec<Iv>,
+    /// Réseaux du distant que la conf lue garde hors du tunnel (`peer=none`).
+    pub hors: Vec<Iv>,
     pub proto: i64,
     /// Chiffrement et intégrité, dans l'ordre de préférence.
     pub props: Vec<(String, String)>,
@@ -32,6 +34,12 @@ pub struct Lien {
     /// Tunnel monté sans attendre de trafic.
     pub permanent: bool,
     pub on: bool,
+}
+impl Lien {
+    /// Réseaux distants réellement envoyés dans le tunnel.
+    pub fn portes(&self) -> Vec<Iv> {
+        if self.hors.is_empty() { merge(&self.distant) } else { inter(&self.distant, &invert(&merge(&self.hors))) }
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Dpd {
@@ -90,6 +98,12 @@ impl Tunnel {
     /// Réseaux distants (ou locaux) que le tunnel peut transporter.
     pub fn reseaux(&self, distant: bool) -> Vec<Iv> {
         merge(&self.liens.iter().filter(|l| l.on).flat_map(|l| if distant { &l.distant } else { &l.local }).copied().collect::<Vec<_>>())
+    }
+}
+impl Tunnel {
+    /// Réseaux distants réellement envoyés dans le tunnel, exceptions déduites.
+    pub fn portes(&self) -> Vec<Iv> {
+        merge(&self.liens.iter().filter(|l| l.on).flat_map(Lien::portes).collect::<Vec<_>>())
     }
 }
 /// Fonctions attendues sur `Ir` par les règles.
@@ -185,25 +199,54 @@ pub fn non_lus<'a>(l: impl Iterator<Item = (&'a String, String)>, connus: &[&str
 /// Réseaux que les routes FortiGate envoient vraiment dans ce tunnel. Sans aucune route lue
 /// (routage dynamique, par exemple), tout son distant.
 pub fn routes_par(ir: &Ir, t: &Tunnel) -> Vec<Iv> {
-    let distant = t.reseaux(true);
-    let l: Vec<Iv> = ir.routes.iter().filter(|r| r.on && !r.blackhole && ir.route_if(r).as_deref() == Some(t.nom.as_str())).map(|r| (r.net, r.net + taille(r.len) - 1)).collect();
-    let l = if l.is_empty() { distant.clone() } else { inter(&distant, &l) };
-    let exc = exceptions(ir, t);
+    routes_de(ir, t, &t.reseaux(true))
+}
+/// Réseaux des tunnels actifs dont aucune route n'a été lue : peut-être appris par routage dynamique.
+pub fn sans_route_lue(ir: &Ir) -> Vec<Iv> {
+    merge(&ir.tunnels.iter().filter(|t| !t.coupe() && routes_vers(ir, t).is_empty()).flat_map(|t| t.portes()).collect::<Vec<_>>())
+}
+fn routes_vers(ir: &Ir, t: &Tunnel) -> Vec<Iv> {
+    ir.routes.iter().filter(|r| r.on && !r.blackhole && ir.route_if(r).as_deref() == Some(t.nom.as_str())).map(|r| (r.net, r.net + taille(r.len) - 1)).collect()
+}
+fn routes_de(ir: &Ir, t: &Tunnel, distant: &[Iv]) -> Vec<Iv> {
+    let l = routes_vers(ir, t);
+    let l = if l.is_empty() { distant.to_vec() } else { inter(distant, &l) };
+    let exc = exceptions_de(ir, t, distant);
     if exc.is_empty() { l } else { inter(&l, &invert(&exc)) }
 }
 
 /// Réseaux compris dans le distant d'un tunnel FortiGate mais que ses routes envoient ailleurs.
 /// Stormshield consulte la politique IPsec avant les routes : ils doivent en être exclus.
 pub fn exceptions(ir: &Ir, t: &Tunnel) -> Vec<Iv> {
-    let distant = t.reseaux(true);
+    exceptions_de(ir, t, &t.reseaux(true))
+}
+/// Réseaux qu'aucun tunnel actif ne porte plus sur Stormshield : à y bloquer, pour que rien ne parte en clair.
+pub fn a_bloquer(ir: &Ir) -> Vec<Iv> {
+    let actifs: Vec<Iv> = ir.tunnels.iter().filter(|t| !t.coupe()).flat_map(|t| routes_par(ir, t)).collect();
+    let mut o = vec![];
+    for t in ir.tunnels.iter().filter(|t| t.coupe() && !t.arret) {
+        let (vers, lus) = (merge(&routes_vers(ir, t)), t.reseaux(true));
+        // Phase 2 illisible ou « tout » : les routes disent ce qui passait par ce tunnel.
+        let l = if lus.is_empty() || lus == [TOUT] { vers } else { lus };
+        if !l.is_empty() && l != [TOUT] {
+            o.extend(routes_de(ir, t, &l));
+        }
+    }
+    if actifs.is_empty() { merge(&o) } else { inter(&o, &invert(&merge(&actifs))) }
+}
+fn exceptions_de(ir: &Ir, t: &Tunnel, distant: &[Iv]) -> Vec<Iv> {
     let mut table: Vec<(i64, i64, bool)> = ir.ifaces.values().flat_map(|i| i.ip.into_iter().chain(i.secondaires.iter().copied())).map(|(a, l)| (net_start(a, l), l, false)).collect();
     table.extend(ir.routes.iter().filter(|r| r.on && !r.blackhole && r.len > 0).map(|r| (r.net, r.len, ir.route_if(r).is_some_and(|i| ir.tunnel(&i).is_some()))));
+    // Un autre tunnel sans route lue (routage dynamique) garde ses réseaux.
+    for u in ir.tunnels.iter().filter(|u| u.nom != t.nom && !u.coupe() && routes_vers(ir, u).is_empty()) {
+        table.extend(u.liens.iter().filter(|l| l.on).flat_map(|l| l.distant.iter().flat_map(|v| reseaux(*v))).map(|(a, l)| (a, l, true)));
+    }
     // À préfixe égal, un réseau raccordé ou une route hors tunnel ne prime pas : tri stable, tunnel d'abord.
     table.sort_by_key(|x| (-x.1, !x.2));
     let (mut vus, mut o): (Vec<Iv>, Vec<Iv>) = (vec![], vec![]);
     for (a, l, tunnel) in table {
         let v = (a, a + taille(l) - 1);
-        let dedans = inter(&distant, &[v]);
+        let dedans = inter(distant, &[v]);
         if dedans.is_empty() || dedans == distant {
             continue;
         }
@@ -430,9 +473,12 @@ pub fn juger(ir: &mut Ir, fgt: bool) {
     }
     // Deux tunnels vers les mêmes réseaux : seul le premier recevrait le trafic.
     {
-        let vus: Vec<(String, Vec<Iv>, Vec<Iv>)> = ir.tunnels.iter().filter(|t| t.refus.is_empty() && !t.reseaux(false).contains(&TOUT) && !t.reseaux(true).contains(&TOUT)).map(|t| (t.nom.clone(), t.reseaux(false), t.reseaux(true))).collect();
-        for (k, (_, l, d)) in vus.iter().enumerate() {
-            if let Some((autre, ..)) = vus[..k].iter().find(|(_, l2, d2)| (fgt || !inter(l, l2).is_empty()) && d.iter().any(|x| d2.contains(x))) {
+        // Phase 2 par phase 2 : un tunnel peut porter un réseau commun parmi d'autres.
+        type Couples = Vec<(Vec<Iv>, Vec<Iv>)>;
+        let vus: Vec<(String, Couples)> = ir.tunnels.iter().filter(|t| t.refus.is_empty() && !t.reseaux(false).contains(&TOUT) && !t.reseaux(true).contains(&TOUT)).map(|t| (t.nom.clone(), t.liens.iter().filter(|l| l.on).map(|l| (l.local.clone(), [l.portes(), if l.hors.is_empty() { l.distant.clone() } else { vec![] }].concat())).collect())).collect();
+        for (k, (_, c)) in vus.iter().enumerate() {
+            let double = |c2: &Couples| c.iter().any(|(l, d)| c2.iter().any(|(l2, d2)| (fgt || !inter(l, l2).is_empty()) && d.iter().any(|x| d2.contains(x))));
+            if let Some((autre, _)) = vus[..k].iter().find(|x| double(&x.1)) {
                 let m = if fgt {
                     format!("Mêmes réseaux distants que le tunnel « {autre} ». FortiGate choisit le tunnel par la route, pas par la source : ajouter des routes par politique (policy routes) avant de l'activer.")
                 } else {
@@ -593,7 +639,7 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> (Fichier, Vec<Trace>) {
         }
         // Un tunnel non créé garde ses routes « blackhole » : ses flux ne doivent pas partir en clair.
         if t.actif() {
-            let mut cibles: Vec<(i64, i64)> = t.reseaux(true).into_iter().filter(|v| *v != TOUT).flat_map(reseaux).collect();
+            let mut cibles: Vec<(i64, i64)> = t.portes().into_iter().filter(|v| *v != TOUT).flat_map(reseaux).collect();
             // Une route plus précise l'emporterait sur le tunnel, alors que Stormshield consulte l'IPsec d'abord.
             let precises: Vec<&Route> = ir.routes.iter().filter(|r| r.on && r.len > 0 && cibles.iter().any(|&(a, m)| r.len >= m && net_start(r.net, m) == a)).collect();
             for r in precises {

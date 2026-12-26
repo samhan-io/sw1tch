@@ -1313,3 +1313,121 @@ fn valeurs_supposees_annoncees() {
     signale(&r, "info", &["valeurs habituelles supposées", "mode", "natt"]);
     signale(&r, "verify", &["PFS absent"]);
 }
+
+/* ---------- défauts trouvés à la relecture ---------- */
+
+fn internet(id: i64) -> String {
+    politique(id, "internal", "wan1", "all", "all", &[])
+}
+fn conf_r(ph1: &[String], ph2: &[String], pol: &[String], routes: &str) -> Resultat {
+    vers_sns(&fconf(ph1, ph2, &format!("{}{}{routes}", adresses(), section("firewall policy", pol))))
+}
+fn bloc_ajoute(r: &Resultat) -> Option<String> {
+    let l = fichier(r, "conf").lines().find(|l| l.starts_with("CONFIG FILTER RULE"))?;
+    l.contains("Tunnel IPsec coupe").then(|| {
+        contient(l, &["state=on action=block", "srctarget=any srcif=any", "dstif=any"]);
+        cibles(r, l, "dsttarget").join(",")
+    })
+}
+#[test]
+fn tunnel_coupe_ses_reseaux_sont_bloques() {
+    let route = route_t("10.2.0.0 255.255.255.0");
+    for (a, b) in [(&["proposal chacha20poly1305-prfsha256"][..], &[][..]), (&["proposal aes256-md5"], &[]), (&[], &["dst-subnet 0.0.0.0 0.0.0.0"])] {
+        let r = conf_r(&[p1("t", a)], &[p2("a", "t", b)], &[internet(1)], &route);
+        assert_eq!(bloc_ajoute(&r).as_deref(), Some("10.2.0.0/255.255.255.0"), "{a:?} {b:?}\n{}", fichier(&r, "conf"));
+        signale(&r, "verify", &["Règle 1 ajoutée"]);
+        assert!(regles(&r, 1)[0].contains("state=on"));
+        assert_eq!(r.elargis(), 0);
+    }
+    // Un autre tunnel, actif, porte le même réseau : ne pas le bloquer.
+    let r = conf_r(&[p1("t", &[]), p1("u", &["proposal chacha20poly1305-prfsha256", "remote-gw 198.51.100.9"])], &[p2("a", "t", &[]), p2("b", "u", &[])], &[internet(1)], &route);
+    assert_eq!(bloc_ajoute(&r), None);
+    let r = conf_r(&[p1("t", &[])], &[p2("a", "t", &[])], &[internet(1)], &route);
+    assert_eq!(bloc_ajoute(&r), None);
+}
+#[test]
+fn blocage_garde_sans_son_tunnel() {
+    let refus = politique(1, "internal", "t", "all", "srv", &["action deny"]);
+    let r = conf_r(&[p1("t", &["proposal chacha20poly1305-prfsha256"])], &[p2("a", "t", &[])], &[refus, internet(2)], &route_t("10.2.0.0 255.255.255.0"));
+    assert!(regles(&r, 1).iter().all(|l| l.contains("state=on action=block")), "{:?}", regles(&r, 1));
+    assert_eq!(r.elargis(), 0);
+    let r = un_sns(&[&PH1.replace("enc=aes/256", "enc=aes_ctr/256"), PH2, PEER, LIGNE, DEFAUT, &regle_s("Network_in", "", "srv", "").replace("action=pass", "action=block"), &regle_s("Network_in", "", "any", "")]);
+    for b in politiques(&r, 1) {
+        contient(b, &["set action deny"]);
+        absent(b, &["set status disable", "\"site\""]);
+    }
+    assert_eq!(r.elargis(), 0);
+}
+#[test]
+fn exceptions_stormshield_hors_du_tunnel() {
+    let plus = "CONFIG OBJECT NETWORK NEW name=siege ip=10.0.0.0 mask=255.0.0.0\nCONFIG OBJECT NETWORK NEW name=interne ip=10.4.0.0 mask=255.255.0.0\nCONFIG OBJECT HOST NEW name=rt ip=10.1.0.254 resolve=static\nCONFIG NETWORK ROUTE ADD remote=interne gateway=rt interface=in\n";
+    let exc = "CONFIG IPSEC POLICY GATEWAY ADD slot=01 state=on local=Network_in remote=interne peer=none\n";
+    let large = LIGNE.replace("remote=lyon", "remote=siege");
+    let (a, b) = (regle_s("Network_in", "", "interne", ""), regle_s("Network_in", "", "lyon", ""));
+    let r = un_sns(&[plus, PH1, PH2, PEER, exc, &large, DEFAUT, &a, &b]);
+    assert_eq!(val(politiques(&r, 1)[0], "dstintf"), "\"internal\"");
+    assert_eq!(val(politiques(&r, 2)[0], "dstintf"), "\"site\"");
+    assert_eq!(val(phases2(&r)[0], "dst-subnet"), "10.0.0.0 255.0.0.0", "la phase 2 reste celle de l'autre côté");
+    let (net, masque) = (|s: &str| s.split('.').fold(0u32, |x, y| x * 256 + y.parse::<u32>().unwrap()), blocs(vpn(&r), "router static"));
+    assert!(!masque.is_empty());
+    for x in masque {
+        let (i, m) = val(x, "dst").split_once(' ').unwrap();
+        assert_ne!(net("10.4.0.5") & net(m), net(i), "{x}");
+    }
+    // Placée après le tunnel, l'exception ne servait pas.
+    let r = un_sns(&[plus, PH1, PH2, PEER, &large, exc, DEFAUT, &a]);
+    assert_eq!(val(politiques(&r, 1)[0], "dstintf"), "\"site\"");
+    // Elle ne vise qu'une machine locale : pas d'équivalent par les routes.
+    let un = format!("CONFIG OBJECT HOST NEW name=pc ip=10.1.0.9 resolve=static\n{}", exc.replace("local=Network_in", "local=pc"));
+    let r = un_sns(&[plus, PH1, PH2, PEER, &un, &large, DEFAUT, &a]);
+    signale(&r, "manual", &["qu'une partie des flux locaux"]);
+}
+#[test]
+fn double_parmi_plusieurs_reseaux() {
+    let c = fconf(&[p1("a", &[]), p1("b", &["remote-gw 198.51.100.8"])], &[p2("a1", "a", &[]), p2("a2", "a", &["dst-subnet 10.2.1.0 255.255.255.0"]), p2("b1", "b", &[])], "");
+    let r = vers_sns(&c);
+    signale(&r, "manual", &["VPN b", "Mêmes réseaux que le tunnel « a »"]);
+    assert_eq!(traces(&r).iter().map(|t| t.off).collect::<Vec<_>>(), [false, true]);
+}
+#[test]
+fn exception_sans_deborder_sur_un_autre_tunnel() {
+    let routes = section("router static", &[edit("1", &["dst 10.0.0.0 255.0.0.0", "device \"a\""], &[]), edit("2", &["dst 10.4.0.0 255.255.0.0", "gateway 10.1.0.254", "device \"internal\""], &[])]);
+    let r = vers_sns(&fconf(&[p1("a", &[]), p1("b", &["remote-gw 198.51.100.8"])], &[p2("a1", "a", &["dst-subnet 10.0.0.0 255.0.0.0"]), p2("b1", "b", &["dst-subnet 10.4.1.0 255.255.255.0"])], &routes));
+    let l: Vec<&str> = lignes(&r, "CONFIG IPSEC POLICY GATEWAY ADD").into_iter().filter(|x| x.contains("peer=none")).collect();
+    assert!(!l.is_empty());
+    for x in l {
+        let o = arg(x, "remote").trim_start_matches("VPN_").to_string();
+        let p: Vec<u32> = o.split('_').map(|x| x.parse().unwrap()).collect();
+        let (n, m) = (p[..4].iter().fold(0, |a, b| a * 256 + b), u32::MAX << (32 - p.get(4).copied().unwrap_or(32)));
+        assert_ne!((10 << 24 | 4 << 16 | 1 << 8 | 7) & m, n, "{x}");
+    }
+}
+#[test]
+fn regle_internet_sans_les_reseaux_du_tunnel() {
+    let pol = [politique(1, "internal", "t", "all", "srv", &["service \"HTTPS\""]), internet(2), politique(3, "internal", "wan1", "all", "dc", &[]), politique(4, "internal", "wan1", "all", "srv", &[])];
+    let r = conf_r(&[p1("t", &[])], &[p2("a", "t", &[])], &pol, &route_t("10.2.0.0 255.255.255.0"));
+    assert_eq!(arg(regles(&r, 2)[0], "dsttarget"), "!TUN_RESEAUX");
+    contient(fichier(&r, "conf"), &["GROUP NEW name=TUN_RESEAUX", "ADDTO group=TUN_RESEAUX node=TUN_10_2_0_0_24"]);
+    assert_eq!(cibles(&r, regles(&r, 3)[0], "dsttarget"), ["10.0.0.0/255.254.0.0", "10.2.1.0-10.255.255.255"]);
+    assert!(regles(&r, 4)[0].contains("state=off"));
+    assert_eq!(r.elargis(), 0);
+    let r = conf_r(&[], &[], &[internet(2)], "");
+    assert_eq!(arg(regles(&r, 2)[0], "dsttarget"), "any");
+}
+#[test]
+fn tunnel_large_refuse_sans_couper_le_reseau_local() {
+    let r = un_sns(&[&PH1.replace("enc=aes/256", "enc=aes_ctr/256"), PH2, PEER, DEFAUT, "CONFIG OBJECT NETWORK NEW name=siege ip=10.0.0.0 mask=255.0.0.0\n", &LIGNE.replace("remote=lyon", "remote=siege"),
+        &regle_s("Network_in", "", "any", ""), &regle_s("Network_in", "", "siege", "")]);
+    assert!(politiques(&r, 1).iter().all(|b| !b.contains("set status disable")), "{:?}", politiques(&r, 1));
+    assert!(politiques(&r, 2).iter().all(|b| b.contains("set status disable")));
+}
+#[test]
+fn exclusion_sans_route_lue_signalee() {
+    let ph = (&[p1("t", &[])], &[p2("a", "t", &[])]);
+    let r = conf_r(ph.0, ph.1, &[internet(1)], "");
+    assert_eq!(arg(regles(&r, 1)[0], "dsttarget"), "!TUN_RESEAUX");
+    signale(&r, "verify", &["aucune route vers ce tunnel"]);
+    assert_eq!(r.elargis(), 0);
+    let r = conf_r(ph.0, ph.1, &[internet(1)], &route_t("10.2.0.0 255.255.255.0"));
+    assert!(!format!("{:?}", traces(&r).iter().flat_map(|t| &t.flags).map(|f| &f.msg).collect::<Vec<_>>()).contains("aucune route vers ce tunnel"));
+}

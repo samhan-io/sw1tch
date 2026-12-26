@@ -619,7 +619,7 @@ impl Routage {
         // Côté Stormshield, la politique IPsec passe avant les routes, mais pas avant les réseaux
         // directement raccordés. Un tunnel non créé reste visible : ses flux ne doivent pas passer ailleurs.
         if !ir.fgt {
-            let tun: Vec<(i64, i64, String)> = ir.tunnels.iter().flat_map(|x| x.reseaux(true).into_iter().filter(|v| *v != (0, MAX)).flat_map(crate::vpn::reseaux).map(|(a, l)| (a, l, x.nom.clone()))).collect();
+            let tun: Vec<(i64, i64, String)> = ir.tunnels.iter().flat_map(|x| x.portes().into_iter().filter(|v| *v != (0, MAX)).flat_map(crate::vpn::reseaux).map(|(a, l)| (a, l, x.nom.clone()))).collect();
             let raccordes = ir.ifaces.values().filter(|i| i.ip.is_some()).count();
             for x in t.iter_mut().skip(raccordes) {
                 if let Some(y) = tun.iter().filter(|y| y.1 <= x.1 && net_start(x.0, y.1) == y.0).max_by_key(|y| y.1) {
