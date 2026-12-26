@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Aucune connexion sortante possible : la conf ne quitte pas la page. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; img-src data:; font-src 'none'; object-src 'none'; frame-src 'none'">
+<title>Bascule : convertisseur Stormshield ⇄ FortiGate</title>
+<style>
+:root{--bg:#f4f6f7;--card:#fff;--ink:#17242b;--mute:#5a6b74;--line:#d5dde1;--acc:#0b6e75;--acc-ink:#fff;--ok:#1d7a46;--warn:#96600a;--bad:#b3322b;--code:#f9fafb}
+@media(prefers-color-scheme:dark){:root{--bg:#12191d;--card:#1a2429;--ink:#e4ebee;--mute:#9aabb4;--line:#2f3d44;--acc:#4fb6bd;--acc-ink:#0b1a1c;--ok:#62c48c;--warn:#e0ac55;--bad:#f0857d;--code:#151e22}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1440px;margin:0 auto;padding:24px 20px 60px}
+h1{font-size:24px;margin:0;line-height:1.25}h2{font-size:16px;margin:0}
+.sub{color:var(--mute);margin:4px 0 20px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sp{flex:1}
+button,select,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:7px 13px;cursor:pointer}
+button:hover{border-color:var(--acc)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-radius:0}.seg [aria-pressed=true]{background:var(--acc);color:var(--acc-ink);font-weight:600}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
+textarea,pre{width:100%;height:400px;margin:10px 0 0;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--code);color:var(--ink);font:12.5px/1.55 Consolas,"Cascadia Mono",monospace;white-space:pre;overflow:auto;resize:vertical;tab-size:4}
+textarea.drag{outline:2px dashed var(--acc)}
+.stats{display:flex;flex-wrap:wrap;gap:8px 32px;margin-top:16px;align-items:baseline}
+.stat b{font-size:26px;font-variant-numeric:tabular-nums;margin-right:6px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.mute{color:var(--mute)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin-top:10px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600;font-size:13px}
+td input[type=text]{width:100%;min-width:110px;padding:5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--code)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:20px 0 0;flex-wrap:wrap}
+.tabs button{border:0;background:none;border-bottom:3px solid transparent;border-radius:0;padding:9px 12px}
+.tabs [aria-selected=true]{border-color:var(--acc);font-weight:600}
+.tag{font-weight:600;white-space:nowrap}
+#msg{min-height:22px;margin-top:10px}
+label.chk{display:inline-flex;gap:6px;align-items:center}
+input[type=number]{width:58px;padding:5px;border:1px solid var(--line);border-radius:5px;background:var(--code)}
+select{padding:6px;border:1px solid var(--line);border-radius:5px;background:var(--card)}
+ul{margin:8px 0;padding-left:20px}
+[hidden]{display:none!important}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}textarea,pre{height:280px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Bascule <span class="mute">Stormshield ⇄ FortiGate</span></h1>
+  <p class="sub">Tout se passe dans cette page : aucune donnée n'est envoyée. Une règle impossible à traduire fidèlement sort désactivée et signalée.</p>
+  <p class="sub warn">Version bêta : testée sur des confs fictives, jamais sur un équipement réel. Tout relire avant d'importer.</p>
+
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Sens de conversion">
+      <button id="d-sns" aria-pressed="true">Stormshield → FortiGate</button>
+      <button id="d-fgt" aria-pressed="false">FortiGate → Stormshield</button>
+    </div>
+    <button id="sample">Charger un exemple</button>
+    <span class="sp"></span>
+    <label id="vwrap" hidden>VDOM <select id="vdom"></select></label>
+    <label id="swrap" hidden>Politique n° <input id="slot" type="number" min="1" max="10" value="9"></label>
+    <label class="chk"><input id="keep" type="checkbox"> Garder les objets inutilisés</label>
+    <button class="pri" id="go">Convertir</button>
+  </div>
+  <div id="msg" role="status"></div>
+
+  <div class="grid">
+    <section class="card">
+      <div class="bar"><h2 id="t-in">Conf Stormshield</h2><span class="sp"></span><button id="pick">Ouvrir des fichiers</button><input id="file" type="file" multiple hidden></div>
+      <textarea id="in" spellcheck="false" aria-labelledby="t-in"></textarea>
+      <p class="mute" id="hint"></p>
+    </section>
+    <section class="card">
+      <div class="bar"><h2 id="t-out">Conf FortiGate</h2><span class="sp"></span><select id="which" aria-label="Fichier affiché"></select><button id="copy" disabled>Copier</button><button id="dl" disabled>Télécharger</button></div>
+      <pre id="out" tabindex="0" aria-labelledby="t-out"></pre>
+      <p class="mute" id="apply"></p>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px">
+    <div class="bar"><h2>Interfaces</h2><span class="mute">L'adresse et le côté WAN servent à déduire les interfaces de chaque règle. Compléter, puis convertir à nouveau.</span><span class="sp"></span><button id="addif">Ajouter une interface</button></div>
+    <div class="scroll"><table><thead><tr><th>Nom source</th><th>Nom cible</th><th>Adresse IP / préfixe</th><th>WAN</th></tr></thead><tbody id="ifs"></tbody></table></div>
+  </section>
+
+  <div id="res" hidden>
+    <div class="stats" id="stats"></div>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <section class="card" id="panel" role="tabpanel" style="border-top:0;border-radius:0 0 8px 8px"></section>
+  </div>
+</main>
+<script src="engine.js"></script>
+<script src="samples.js"></script>
+<script>
+const $ = i => document.getElementById(i);
+const el = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; e.append(...k.filter(x => x !== null && x !== undefined)); return e; };
+let dir = 'sns', res = null, tab = 'rules', stale = false;
+const V = { sns: 'Stormshield', fgt: 'FortiGate' };
+const HINT = { sns: 'Accepte ensemble : objets exportés en CSV, règles exportées en CSV (CONFIG FILTER EXPORT ou interface web) et commandes CLI « CONFIG … ». Les sauvegardes .na ne sont pas lisibles.', fgt: 'Coller la sauvegarde .conf ou le résultat de « show full-configuration ».' };
+
+function rows() { return [...$('ifs').children].map(r => ({ src: r.c[0].value.trim(), dst: r.c[1].value.trim(), ip: r.c[2].value.trim(), wan: r.c[3].checked })).filter(r => r.src); }
+function addRow(r) {
+  const tr = el('tr'), mk = (v, l, ph) => { const i = el('input'); i.type = 'text'; i.value = v || ''; i.placeholder = ph || ''; i.setAttribute('aria-label', l); i.oninput = () => { i.style.borderColor = ''; touched(); }; return i; };
+  const w = el('input'); w.type = 'checkbox'; w.checked = !!r.wan; w.setAttribute('aria-label', 'Interface WAN'); w.onchange = touched;
+  tr.c = [mk(r.src, 'Nom source'), mk(r.dst, 'Nom cible'), mk(r.ip, 'Adresse', '10.0.0.1/24'), w];
+  tr.c.forEach(i => tr.append(el('td', '', i))); $('ifs').append(tr);
+}
+function setRows(l) { $('ifs').replaceChildren(); l.forEach(addRow); }
+function touched() { if (res && !stale) { stale = true; msg('Modifications non prises en compte : cliquer sur Convertir.', 'warn'); } }
+function msg(t, c) { $('msg').textContent = t; $('msg').className = c || 'mute'; }
+
+function setDir(d, keep) {
+  dir = d; for (const k of ['sns', 'fgt']) $('d-' + k).setAttribute('aria-pressed', k === d);
+  $('t-in').textContent = 'Conf ' + V[d]; $('t-out').textContent = 'Conf ' + V[d === 'sns' ? 'fgt' : 'sns']; $('hint').textContent = HINT[d];
+  $('swrap').hidden = d === 'sns'; $('vwrap').hidden = true;
+  if (!keep) { $('in').value = ''; setRows([]); } clear();
+}
+function clear() { res = null; stale = false; $('res').hidden = true; $('out').textContent = ''; $('which').replaceChildren(); $('which').hidden = true; $('copy').disabled = $('dl').disabled = true; $('apply').textContent = ''; msg(''); }
+
+function run() {
+  const text = $('in').value; if (!text.trim()) return msg('Coller une conf ou charger un exemple.', 'warn');
+  const g = FW.detect(text); if (g && g !== dir) setDir(g, true);
+  for (const r of $('ifs').children) { const v = r.c[2].value.trim(); if (v && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(v)) { r.c[2].style.borderColor = 'var(--bad)'; return msg('Adresse d\'interface invalide : ' + v + '. Format attendu : 10.0.0.1/24.', 'bad'); } }
+  if (dir === 'fgt') {
+    const vd = FW.fgtVdoms(text), cur = $('vdom').value; $('vwrap').hidden = vd.length < 2;
+    $('vdom').replaceChildren(...vd.map(x => new Option(x, x))); if (vd.includes(cur)) $('vdom').value = cur;
+  }
+  try { res = FW.convert(text, dir, { ifaces: rows(), vdom: $('vdom').value, slot: Math.min(10, Math.max(1, +$('slot').value || 9)), keepUnused: $('keep').checked }); }
+  catch (e) { clear(); console.error(e); return msg('La conversion a échoué : ' + e.message, 'bad'); }
+  stale = false; setRows(res.ifaces);
+  if (!res.stats.rules && !res.stats.addr && !res.stats.svc && !res.stats.routes) { const i = res.ir.issues[0]; clear(); return msg(i ? i.msg : 'Aucun objet ni règle reconnu dans ce texte.', 'bad'); }
+  $('which').hidden = false; $('which').replaceChildren(...res.files.map(f => new Option(f.label, f.id))); show();
+  $('apply').textContent = dir === 'sns' ? 'À relire, puis importer sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.' : 'À relire, puis exécuter sur un équipement de test. Choisir un numéro de politique inactif : le script y ajoute ses règles. Sauvegarder la conf avant.';
+  msg('Conversion terminée.', 'ok'); $('res').hidden = false; stats(); tabs();
+}
+const cur = () => res.files.find(f => f.id === $('which').value);
+function show() { $('copy').disabled = $('dl').disabled = !cur().text.trim(); $('out').textContent = cur().text.trim() ? cur().text : 'Rien à convertir dans cette catégorie.'; $('out').scrollTop = 0; }
+function stats() {
+  const s = res.stats, S = (n, t, c) => { const d = el('div', 'stat'), b = el('b', c); b.textContent = n; d.append(b, t); return d; };
+  $('stats').replaceChildren(S(s.ok, 'règles reprises', 'ok'), S(s.check, 'à vérifier', 'warn'), S(s.manual, 'à traiter à la main', 'bad'), el('span', 'mute', `${s.addr} objets réseau, ${s.svc} services, ${s.nats} NAT, ${s.routes} routes lus`));
+}
+const table = (h, r) => { const t = el('table'), th = el('tr'); h.forEach(x => th.append(el('th', '', x))); t.append(el('thead', '', th)); const b = el('tbody'); r.forEach(c => { const tr = el('tr'); c.forEach(x => tr.append(el('td', '', x))); b.append(tr); }); t.append(b); return el('div', 'scroll', t); };
+const lines = l => { const d = el('div'); l.forEach(x => d.append(el('div', '', x))); return d; };
+const ST = t => t.off ? ['À la main', 'bad'] : t.flags.some(f => f.sev === 'verify') ? ['À vérifier', 'warn'] : ['Reprise', 'ok'];
+function tabs() {
+  const v = res.verify, T = [['rules', `Règles (${res.trace.length})`], ['issues', `Points d'attention (${res.ir.issues.length + res.ir.skipped.length})`], ['audit', `Audit (${res.audit.length})`], ['verify', 'Contre-vérification'], ['names', `Renommages (${res.renamed.length})`]];
+  $('tabs').replaceChildren(...T.map(([k, l]) => { const b = el('button', '', l); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', k === tab); b.onclick = () => { tab = k; tabs(); }; return b; }));
+  const P = $('panel'); P.replaceChildren();
+  if (tab === 'rules') {
+    const b = el('button', '', 'Exporter le rapport (CSV)'); b.onclick = report; P.append(b);
+    P.append(table(['Règle source', 'Nom', 'Résultat', 'État', 'Détail'], res.trace.map(t => { const [l, c] = ST(t); return [t.from, t.r.name || '', t.to, el('span', 'tag ' + c, l), t.flags.length ? lines(t.flags.map(f => f.msg)) : (t.r.on ? '' : 'Déjà désactivée à l\'origine.')]; })));
+  } else if (tab === 'issues') {
+    if (!res.ir.issues.length && !res.ir.skipped.length) P.append(el('p', 'ok', 'Rien à signaler en dehors des règles.'));
+    if (res.ir.issues.length) P.append(table(['Niveau', 'Élément', 'Détail'], res.ir.issues.map(i => [el('span', 'tag ' + { manual: 'bad', verify: 'warn', info: 'mute' }[i.sev], { manual: 'À la main', verify: 'À vérifier', info: 'Info' }[i.sev]), i.where, i.msg])));
+    if (res.ir.skipped.length) { P.append(el('h2', '', 'Présent dans la conf source, non repris')); const u = el('ul'); res.ir.skipped.forEach(s => u.append(el('li', '', `${s.what} : ${s.count}`))); P.append(u); }
+  } else if (tab === 'audit') {
+    P.append(el('p', 'mute', 'Analyse de la conf d\'origine. Rien n\'est supprimé automatiquement.'));
+    P.append(res.audit.length ? table(['Constat', 'Gravité', 'Règle', 'Détail'], res.audit.map(a => [a.type, el('span', 'tag ' + { high: 'bad', medium: 'warn', info: 'mute' }[a.sev], { high: 'Haute', medium: 'Moyenne', info: 'Info' }[a.sev]), a.id, a.msg])) : el('p', 'ok', 'Aucun constat.'));
+  } else if (tab === 'verify') {
+    if (!v) return P.append(el('p', 'mute', 'Pas de règle à comparer.'));
+    P.append(el('p', '', `La conf produite est relue, puis ${v.n} flux d'essai sont rejoués sur les deux jeux de règles : ${v.same} donnent la même décision, ${v.n - v.same} diffèrent.`));
+    P.append(el('p', 'mute', 'Simulation interne sur source, destination, service et interfaces. Elle ne couvre ni le NAT, ni l\'inspection, ni le comportement réel des équipements.'));
+    if (v.diffs.length) P.append(table(['Règle source', 'Avant', 'Après', 'Flux', 'Exemple', 'Lecture'], v.diffs.map(d => [d.id, d.from, d.to, String(d.count), d.ex, el('span', 'tag ' + (d.wider ? 'bad' : d.expected ? 'mute' : 'warn'), d.wider ? 'Accès élargi : à corriger' : d.expected ? 'Attendu : règle désactivée' : 'Plus strict : à vérifier')])));
+  } else P.append(res.renamed.length ? table(['Nom d\'origine', 'Nom produit'], res.renamed) : el('p', 'ok', 'Aucun objet renommé.'));
+}
+function save(name, text, type) { const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/plain;charset=utf-8' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+function report() {
+  const N = { manual: 'À la main', verify: 'À vérifier', info: 'Info', high: 'Haute', medium: 'Moyenne' };
+  const q = s => { s = String(s || ''); if (/^[=+\-@\t]/.test(s)) s = '\'' + s; return '"' + s.replace(/"/g, '""') + '"'; }, L = [['Type', 'Source', 'Nom', 'Résultat', 'État', 'Détail']];
+  res.trace.forEach(t => L.push(['Règle', t.from, t.r.name, t.to, ST(t)[0], t.flags.map(f => f.msg).join(' | ')]));
+  res.ir.issues.forEach(i => L.push(['Attention', i.where, '', '', N[i.sev], i.msg])); res.ir.skipped.forEach(s => L.push(['Non repris', s.what, '', '', '', s.count])); res.audit.forEach(a => L.push(['Audit', a.id, a.type, '', N[a.sev], a.msg]));
+  save('rapport-migration.csv', '\uFEFF' + L.map(r => r.map(q).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+}
+async function read(files) {
+  try { await load(files); } catch (e) { console.error(e); clear(); msg('Lecture impossible (dossier, fichier déplacé ou accès refusé) : ' + e.message, 'bad'); }
+}
+async function load(files) {
+  const t = []; for (const f of files) { if (f.size > 60e6) { msg(f.name + ' dépasse 60 Mo.', 'bad'); return; } const b = new Uint8Array(await f.arrayBuffer()); let s = new TextDecoder('utf-8').decode(b); if (s.includes('\uFFFD')) s = new TextDecoder('windows-1252').decode(b); t.push(s); }
+  if (!t.length) return; clear(); setRows([]); $('in').value = t.join('\n'); run();
+}
+$('d-sns').onclick = () => dir !== 'sns' && setDir('sns'); $('d-fgt').onclick = () => dir !== 'fgt' && setDir('fgt');
+$('sample').onclick = () => { clear(); $('in').value = SAMPLES[dir].text; setRows(SAMPLES[dir].ifaces); run(); };
+$('go').onclick = run; $('in').oninput = touched; $('which').onchange = show; $('addif').onclick = () => { addRow({}); $('ifs').lastChild.c[0].focus(); };
+$('slot').onchange = $('keep').onchange = $('vdom').onchange = () => res && run();
+$('pick').onclick = () => $('file').click(); $('file').onchange = e => { read([...e.target.files]); e.target.value = ''; };
+$('in').ondragover = e => { e.preventDefault(); $('in').classList.add('drag'); }; $('in').ondragleave = () => $('in').classList.remove('drag');
+$('in').ondrop = e => { $('in').classList.remove('drag'); if (e.dataTransfer.files.length) { e.preventDefault(); read([...e.dataTransfer.files]); } };
+$('dl').onclick = () => save(cur().name, cur().text);
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(cur().text); stale ? msg('Copié, mais les dernières modifications ne sont pas prises en compte : cliquer sur Convertir.', 'warn') : msg('Copié.', 'ok'); } catch { const r = document.createRange(); r.selectNodeContents($('out')); getSelection().removeAllRanges(); getSelection().addRange(r); msg('Copie bloquée par le navigateur : le texte est sélectionné, faire Ctrl+C.', 'warn'); } };
+setDir('sns');
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+# Vraies confs : ne jamais les publier
+*.na
+*.conf
+*.csv
+*.bak
+.vscode/
+Thumbs.db
+.DS_Store
