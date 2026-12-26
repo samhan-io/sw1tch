@@ -1,6 +1,6 @@
 # sw1tch
 
-Un projet de **Thomas SAUTIER @Samhan**.
+Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
@@ -11,6 +11,18 @@ Première conversion disponible : règles, interfaces et tunnels IPsec de pare-f
 *English: local, translates firewall rules, interfaces and site-to-site IPsec tunnels between Stormshield SNS and FortiGate, both ways. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
 
 ![Synthèse d'une conversion FortiGate vers Stormshield](docs/conversion.jpg)
+
+## Où en est le projet
+
+| Conversion | Avancement | État |
+|---|---|---|
+| Stormshield ⇄ FortiGate : règles, NAT, interfaces, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
+| Stormshield ⇄ FortiGate : BGP, OSPF, interfaces avancées | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | En cours |
+| HAProxy → F5 LTM, FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | En cours |
+| SonicWall, Sophos, Palo Alto, OPNsense, pfSense | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
+| nginx, Apache → F5 LTM, FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Prévu |
+
+Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai sur un vrai équipement. Le détail, et comment débloquer un produit : [feuille de route](FEUILLE-DE-ROUTE.md).
 
 ## Principes
 
@@ -110,8 +122,8 @@ Le programme se trouve ensuite dans `target/release/`. Sous Windows, si l'assemb
 
 ## Aider le projet
 
-Le plus utile : des extraits de vraies confs **anonymisés**. Lire d'abord [CONTRIBUTING.md](CONTRIBUTING.md).
+Le plus utile : l'export d'une **maquette** SonicWall, Sophos, Palo Alto, OPNsense ou pfSense. Un seul fichier débloque un produit : voir la [feuille de route](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test). Les extraits de confs **anonymisés** aident aussi. Lire d'abord [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
-[GPLv3](LICENSE). Projet indépendant de Thomas SAUTIER @Samhan, sans lien avec Stormshield ni Fortinet. Les noms cités sont des marques de leurs propriétaires.
+[GPLv3](LICENSE). Projet indépendant de Thomas SAUTIER [@Samhan](https://github.com/samhan-io), sans lien avec Stormshield ni Fortinet. Les noms cités sont des marques de leurs propriétaires.

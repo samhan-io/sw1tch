@@ -2,7 +2,7 @@
 
 ## Avant de partager un extrait de conf
 
-Un ticket est public. Ne jamais y joindre une conf complète.
+Un ticket est public. Ne jamais y joindre une conf complète, sauf l'export d'une maquette sans aucune donnée réelle (voir la [feuille de route](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test)).
 
 - Garder seulement les quelques lignes qui montrent le problème.
 - Retirer mots de passe, clés, certificats, clés pré-partagées et empreintes, même chiffrés (`ENC …`).

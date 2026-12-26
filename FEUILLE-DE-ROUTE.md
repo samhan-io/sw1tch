@@ -1,0 +1,89 @@
+# Feuille de route
+
+Ce qui marche, ce qui arrive, et ce qui bloque. Mise à jour : 26/12/2026.
+
+## Lire les jauges
+
+Chaque case bleue est une étape terminée. Les étapes sont les mêmes pour tous les produits :
+
+| Jauge | Étape terminée | Ce que ça veut dire |
+|---|---|---|
+| ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Format étudié | On sait à quoi ressemble la conf et quels sont ses pièges. |
+| ![2 sur 5](docs/jauges/2.svg)&nbsp;2/5 | Lecture | sw1tch lit la conf. |
+| ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Conversion | sw1tch écrit la conf du nouvel équipement. |
+| ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Tests automatiques | Le résultat est relu et comparé à l'original, sur des confs fictives. |
+| ![5 sur 5](docs/jauges/5.svg)&nbsp;5/5 | Essai sur un vrai équipement | La conf produite a été importée et vérifiée. |
+
+**Aucune conversion n'a encore 5 sur 5.** Tout reste à relire avant la production. Suivi de l'essai réel : [ticket&nbsp;1](https://github.com/samhan-io/sw1tch/issues/1).
+
+## Disponible, en bêta
+
+Stormshield ⇄ FortiGate, dans les deux sens.
+
+| Fonction | Avancement | Il manque |
+|---|---|---|
+| Règles, objets, NAT et routes statiques | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
+| Interfaces, VLAN et agrégats | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
+| Tunnels IPsec site à site | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
+
+## En cours
+
+| Fonction | Avancement | Contenu |
+|---|---|---|
+| Interfaces FortiGate avancées | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Accès d'administration, adresses secondaires, DHCP, zones, VRRP, Wi-Fi, SD-WAN… |
+| BGP et OSPF | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Dans les deux sens, Stormshield ⇄ FortiGate. |
+| HAProxy → F5 LTM et FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Première conversion hors pare-feu. |
+
+## En attente d'un fichier de test
+
+Le format est étudié, mais la documentation ne dit pas tout. Sans un vrai export, on coderait en partie au hasard. **Un seul fichier de maquette débloque un produit.**
+
+| Source | Avancement | Fichier à fournir | Ne convient pas | Suivi |
+|---|---|---|---|---|
+| SonicWall | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Un export texte : `export current-config cli`, ou la sortie de `show current-config`. | Un fichier `.epf` (chiffré). | [ticket&nbsp;2](https://github.com/samhan-io/sw1tch/issues/2) |
+| Sophos Firewall (XG, XGS) | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | L'export complet : *Backup & firmware > Import export*. C'est un `.tar` qui contient `Entities.xml`. | Une sauvegarde de *Backup & restore* (chiffrée). | [ticket&nbsp;3](https://github.com/samhan-io/sw1tch/issues/3) |
+| Sophos UTM 9 (SG) | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Le fichier `Entities.xml` produit par l'utilitaire de migration de Sophos. | Un fichier `.abf` ou `.ebf`. | [ticket&nbsp;4](https://github.com/samhan-io/sw1tch/issues/4) |
+| Palo Alto | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Le fichier `running-config.xml`. Si le pare-feu est géré par Panorama, aussi l'export *device state*, sinon des règles manquent. | Des captures d'écran. | [ticket&nbsp;5](https://github.com/samhan-io/sw1tch/issues/5) |
+| OPNsense | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | La sauvegarde `config.xml`, **sans** cocher le chiffrement. | Une sauvegarde chiffrée. | [ticket&nbsp;6](https://github.com/samhan-io/sw1tch/issues/6) |
+| pfSense | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | La sauvegarde `config.xml`, **sans** cocher le chiffrement. | Une sauvegarde chiffrée. | [ticket&nbsp;7](https://github.com/samhan-io/sw1tch/issues/7) |
+
+Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichier-de-test).
+
+## Prévu ensuite
+
+| Fonction | Avancement |
+|---|---|
+| nginx → F5 LTM et FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
+| Apache → F5 LTM et FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
+| Annuaires et comptes : LDAP, RADIUS | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
+| Accès distant : VPN SSL FortiGate → F5 APM | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
+| Conf FortiGate à plusieurs VDOM, converties ensemble | ![0 sur 5](docs/jauges/0.svg)&nbsp;0/5 |
+
+## L'outil lui-même
+
+| Fonction | Contenu |
+|---|---|
+| Masquage d'une conf | Remplacer adresses, noms et secrets avant de partager un fichier. En cours. |
+| Installation simple | Fichiers prêts pour Windows, Linux et macOS, avec leur empreinte SHA-256. En cours. |
+| Modifier dans l'outil | Renommer en lot, fusionner les doublons, corriger une règle. Prévu. |
+| Rapport PDF et comparaison | Un rapport à joindre au dossier, et l'écart entre deux conversions. Prévu. |
+
+L'ordre peut changer selon les fichiers reçus. Aucune date n'est promise.
+
+## Fournir un fichier de test
+
+Utiliser une **maquette**, jamais la conf d'un vrai site : un ticket GitHub est public.
+
+1. Installer le pare-feu dans une machine virtuelle ou sur un équipement de labo, avec des mots de passe jetables.
+2. Y mettre, si possible :
+   - trois interfaces, dont une vers Internet, et un VLAN ;
+   - quelques adresses, un groupe, une plage et un nom DNS ;
+   - cinq à dix règles, dont un blocage et une règle désactivée ;
+   - une redirection de port, un NAT de sortie et une route statique ;
+   - un tunnel IPsec.
+3. N'utiliser que des adresses privées, ou `192.0.2.x`, `198.51.100.x` et `203.0.113.x`.
+4. Exporter la conf avec la méthode du tableau, et noter la version exacte du logiciel.
+5. Retirer mots de passe, clés, certificats, licence et numéro de série. Lire [CONTRIBUTING.md](CONTRIBUTING.md).
+6. Ouvrir un ticket « Fichier de test » et y joindre le fichier.
+
+Un petit export vaut mieux que rien : même trois règles aident.
