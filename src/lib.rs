@@ -10,6 +10,7 @@
 pub mod audit;
 pub mod convertir;
 pub mod ecrit_fgt;
+pub mod ecrit_ifs;
 pub mod ecrit_sns;
 pub mod exemples;
 pub mod json;
@@ -20,5 +21,5 @@ pub mod outils;
 pub mod serveur;
 pub mod verif;
 
-pub use convertir::{convertir, detecter, Options, Resultat};
+pub use convertir::{completer, convertir, detecter, Options, Resultat};
 pub use modele::{LigneIface, Marque};

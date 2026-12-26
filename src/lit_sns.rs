@@ -165,9 +165,92 @@ fn champ<'a>(o: &'a Champs, k: &str) -> &'a str {
 fn iface_fw(n: &str) -> Option<&str> {
     sans_prefixe(n, "Firewall_").filter(|x| !x.is_empty())
 }
-fn section_iface(s: &str) -> bool {
-    ["ethernet", "vlan", "bridge", "agg", "wifi", "gretun", "gretap", "ipsec", "loopback", "dialup"]
+pub fn section_iface(s: &str) -> bool {
+    ["ethernet", "vlan", "bridge", "agg", "wifi", "gretun", "gretap", "ipsec", "loopback", "dialup", "usbethernet"]
         .iter().any(|p| sans_prefixe(s, p).is_some_and(|r| r.chars().all(est_mot)))
+}
+/// Valeur d'une ligne `Cle=valeur` : guillemets ôtés, commentaire `# …` ignoré.
+fn valeur_ini(v: &str) -> String {
+    let v = v.trim();
+    if let Some((x, _)) = v.strip_prefix('"').and_then(|x| x.split_once('"')) {
+        return x.into();
+    }
+    let fin = v.char_indices().find(|&(i, c)| c == '#' && (i == 0 || v[..i].ends_with(char::is_whitespace))).map_or(v.len(), |x| x.0);
+    v[..fin].trim().into()
+}
+/// Section d'interface désignée par son nom système (`ethernet1`) ou par son nom d'usage (`in`).
+fn trouver(ini: &[(String, Champs)], n: &str) -> Option<usize> {
+    let meme = |a: &str| a.eq_ignore_ascii_case(n);
+    ini.iter().position(|(s, _)| meme(s)).or_else(|| ini.iter().position(|(_, c)| meme(champ(c, "name"))))
+}
+fn section<'a>(ini: &'a mut Vec<(String, Champs)>, n: &str) -> &'a mut Champs {
+    let k = trouver(ini, n).unwrap_or_else(|| {
+        ini.push((n.into(), Champs::from([("state".to_string(), "1".to_string())])));
+        ini.len() - 1
+    });
+    &mut ini[k].1
+}
+fn nom_usage(ini: &[(String, Champs)], k: usize) -> String {
+    let (s, c) = &ini[k];
+    if champ(c, "name").is_empty() { usine(ini, s) } else { champ(c, "name").into() }
+}
+/// Nom d'usine d'un port sans nom : ethernet0 = out, ethernet1 = in, ethernet2 = dmz1…
+fn usine(ini: &[(String, Champs)], s: &str) -> String {
+    let n = match s.to_lowercase().strip_prefix("ethernet").and_then(num) {
+        Some(0) => "out".into(),
+        Some(1) => "in".into(),
+        Some(k) => format!("dmz{}", k - 1),
+        None => return s.into(),
+    };
+    if ini.iter().any(|(_, c)| champ(c, "name").eq_ignore_ascii_case(&n)) { s.into() } else { n }
+}
+fn interface(ini: &[(String, Champs)], k: usize) -> Iface {
+    let (s, c) = &ini[k];
+    let n = nom_usage(ini, k);
+    let v = |x: &str| champ(c, x);
+    // Address/Mask, puis Address1/Mask1, etc.
+    let ip = |x: String| cidr(&format!("{}/{}", v(&format!("address{x}")), v(&format!("mask{x}")))).filter(|_| !v(&format!("mask{x}")).is_empty());
+    let nom = |x: &str| trouver(ini, x).map_or_else(|| usine(ini, x), |k| nom_usage(ini, k));
+    let mut i = Iface {
+        name: n.clone(), alias: s.clone(), wan: v("protected") == "0" || (v("protected").is_empty() && a_prefixe(&n, &["out", "wan"])), ip: ip(String::new()),
+        secondaires: (1..64).filter_map(|k| ip(k.to_string())).collect(), dhcp: v("address").eq_ignore_ascii_case("dhcp"),
+        ipv6: !v("ipv6address").is_empty(), off: v("state") != "1", mtu: num(v("mtu")).filter(|&m| m != 1500), comment: v("comment").into(), ..Default::default()
+    };
+    if i.ip.is_none() && !i.secondaires.is_empty() && !i.dhcp {
+        i.ip = Some(i.secondaires.remove(0));
+    }
+    if !v("gateway").is_empty() {
+        i.notes.push(format!("passerelle « {} » non reprise", v("gateway")));
+    }
+    if v("mask").is_empty() && ip2n(v("address")).is_some() {
+        i.notes.push(format!("adresse {} sans masque, non reprise", v("address")));
+    }
+    let est = |p| a_prefixe(s, &[p]);
+    if est("ethernet") {
+        i.genre = TypeIf::Port;
+    } else if est("vlan") {
+        i.genre = TypeIf::Vlan;
+        i.parent = nom(v("physical"));
+        i.tag = num(v("tag")).unwrap_or(0);
+        if !v("bridge").is_empty() {
+            i.refus = Some("membre d'un pont (bridge)".into());
+        }
+    } else if est("agg") {
+        i.genre = TypeIf::Agregat;
+        i.mode = if v("laggmode").is_empty() { "lacp".into() } else { v("laggmode").to_lowercase() };
+        let cites = v("interfaces").split(',').map(str::trim).filter(|x| !x.is_empty()).map(nom);
+        let lies = (0..ini.len()).filter(|&k| { let a = champ(&ini[k].1, "agg"); !a.is_empty() && (a.eq_ignore_ascii_case(s) || a.eq_ignore_ascii_case(&n)) }).map(|k| nom_usage(ini, k));
+        i.membres = uniq(cites.chain(lies));
+        if !v("bridge").is_empty() {
+            i.refus = Some("membre d'un pont (bridge)".into());
+        }
+    } else if est("loopback") {
+        i.genre = TypeIf::Boucle;
+    } else {
+        let t = [("bridge", "Pont"), ("wifi", "Wi-Fi"), ("dialup", "Modem ou PPPoE"), ("ipsec", "Tunnel IPsec"), ("gre", "Tunnel GRE"), ("usb", "Modem USB")];
+        i.genre = TypeIf::Autre(t.iter().find(|x| est(x.0)).map_or("Autre", |x| x.1).into());
+    }
+    i
 }
 /// `action=` précédé d'un début de mot.
 fn a_cle(l: &str, k: &str) -> bool {
@@ -234,7 +317,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
         }
         if dans_ini {
             if let Some((k, v)) = l.split_once('=').filter(|(k, _)| !k.is_empty() && k.chars().all(est_mot)) {
-                ini.last_mut().unwrap().1.insert(k.to_lowercase(), v.trim().into());
+                ini.last_mut().unwrap().1.insert(k.to_lowercase(), valeur_ini(v));
                 continue;
             }
         }
@@ -294,12 +377,26 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
                     routes.push([("remote", "any"), ("gateway", n)].map(|(a, b)| (a.to_string(), b.to_string())).into());
                 }
             }
+            h @ ("NETWORK INTERFACE CREATE" | "NETWORK INTERFACE UPDATE") if !v("ifname").is_empty() => {
+                // UPDATE ne change pas les adresses : c'est ADDRESS ADD.
+                let garde = h.ends_with("CREATE") || a_prefixe(v("ifname"), &["loopback", "ipsec", "gretun"]);
+                section(&mut ini, v("ifname")).extend(o.iter().filter(|(k, _)| garde || !(k.starts_with("address") || k.starts_with("mask"))).map(|(k, v)| (k.clone(), v.clone())));
+            }
+            "NETWORK INTERFACE ADDRESS ADD" if !v("ifname").is_empty() => {
+                let c = section(&mut ini, v("ifname"));
+                let libre = if champ(c, "address").is_empty() || v("address").eq_ignore_ascii_case("dhcp") { String::new() } else { (1..64).map(|k| k.to_string()).find(|k| !c.contains_key(&format!("address{k}"))).unwrap_or_default() };
+                c.insert(format!("address{libre}"), v("address").into());
+                c.insert(format!("mask{libre}"), v("mask").into());
+            }
+            "NETWORK INTERFACE RENAME" if !v("ifname").is_empty() => {
+                section(&mut ini, v("ifname")).insert("name".into(), n.into());
+            }
             h if ["ACTIVATE", "ADDSEP", "FILTER EXPLICIT", "FILTER EXPORT"].iter().any(|x| h.contains(x)) => {}
             _ => ignorees_cli += 1,
         }
     }
     if ignorees_cli > 0 {
-        ir.skipped.push(("Commandes CLI hors objets, règles et routes".into(), ignorees_cli));
+        ir.skipped.push(("Commandes CLI hors objets, règles, routes et interfaces".into(), ignorees_cli));
     }
     if slots.len() > 1 {
         ir.point("verify", "Règles", "Plusieurs politiques (index) dans le fichier : elles sont mises bout à bout.");
@@ -309,10 +406,21 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     }
 
     // Interfaces : fichier réseau (au mieux), noms vus dans les règles, puis saisie de l'utilisateur.
-    for (s, c) in &ini {
-        let n = if champ(c, "name").is_empty() { s.as_str() } else { champ(c, "name") };
-        let ip = cidr(&format!("{}/{}", champ(c, "address"), champ(c, "mask"))).filter(|_| !champ(c, "mask").is_empty());
-        ir.ifaces.set(n, Iface { name: n.into(), alias: s.clone(), wan: champ(c, "protected") == "0" || a_prefixe(n, &["out", "wan"]), ip, to: String::new() });
+    for k in 0..ini.len() {
+        let i = interface(&ini, k);
+        ir.ifaces.set(&i.name.clone(), i);
+    }
+    // Une règle peut citer une interface dans une autre casse ou par son nom système.
+    let noms: Vec<(String, String)> = (0..ini.len()).map(|k| (ini[k].0.clone(), nom_usage(&ini, k))).collect();
+    for o in regles.iter_mut().chain(routes.iter_mut()) {
+        for k in ["srcif", "dstif", "interface"] {
+            if let Some(v) = o.get_mut(k) {
+                *v = v.split(',').map(|x| {
+                    let n = x.trim();
+                    noms.iter().find(|(_, u)| u.eq_ignore_ascii_case(n)).or_else(|| noms.iter().find(|(s, _)| s.eq_ignore_ascii_case(n))).map_or(x, |y| &y.1)
+                }).collect::<Vec<_>>().join(",");
+            }
+        }
     }
     for o in &regles {
         liste(o.get("srcif")).iter().chain(&liste(o.get("dstif"))).for_each(|n| ir.voir_iface(n));
@@ -328,6 +436,10 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
         }
     }
     routes.iter().for_each(|o| ir.voir_iface(champ(o, "interface")));
+    ir.voir_porteurs();
+    for i in ir.ifaces.values_mut().filter(|i| i.alias.is_empty()) {
+        i.alias = crate::ecrit_ifs::port_sns(&i.name).unwrap_or_default();
+    }
     ir.appliquer_ifaces(ifaces);
     for i in ir.ifaces.values().cloned().collect::<Vec<_>>() {
         let Some((ip, l)) = i.ip else { continue };

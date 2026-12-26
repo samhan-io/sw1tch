@@ -254,7 +254,7 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
             }
         }
         let vers = if premier == regles.len() { format!("Règle {premier}") } else { format!("Règles {premier} à {}", regles.len()) };
-        trace.push(Trace { de: x.id.clone(), nom: x.name.clone(), on: x.on, vers, flags, off: man });
+        trace.push(Trace { de: x.id.clone(), nom: x.name.clone(), on: x.on, vers, flags, off: man, pass: x.pass, flux: Trace::flux(x) });
     }
     for n in &ir.nats {
         let fam = sv.familles(&r, &n.svc);

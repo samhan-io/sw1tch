@@ -254,9 +254,13 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
         if !voulu.is_empty() && e.plein("vdom") && !e.est("vdom", &voulu) {
             continue;
         }
-        let i = Iface { name: e.nom.clone(), alias: e.ou("alias", ""), wan: e.est("role", "wan"), ip: cidr(&e.ou("ip", "")).filter(|c| c.0 != 0), to: String::new() };
-        ir.ifaces.set(&e.nom, i);
+        // Interfaces internes de FortiOS, sans équivalent à recréer.
+        if (["ssl.", "naf.", "l2t."].iter().any(|p| e.nom.starts_with(p)) && !e.plein("vlanid") && !e.plein("ip")) || (e.nom == "modem" && !e.plein("ip")) {
+            continue;
+        }
+        ir.ifaces.set(&e.nom, interface(&t, e));
     }
+    ir.voir_porteurs();
     let zones: HashMap<_, _> = sec("system zone").iter().map(|e| (e.nom.clone(), e.liste("interface"))).collect();
 
     for e in sec("firewall address") {
@@ -390,6 +394,7 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
         }
         ir.routes.push(r);
     }
+    deduire_cote(&mut ir, &sec("system interface"));
     if secs.iter().any(|c| c.0 == "system settings" && t.n[c.1].est("central-nat", "enable")) {
         ir.point("manual", "NAT central", "Le mode central-nat est actif : la table central-snat-map et les VIP ne sont pas reprises automatiquement.");
     }
@@ -400,6 +405,91 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
     exceptions_utiles(&mut ir);
     non_repris(&mut ir, &t, &secs);
     ir
+}
+
+/// Sans rôle dans la conf, une interface n'est tenue pour interne que si son adresse est privée.
+fn deduire_cote(ir: &mut Ir, l: &[&Noeud]) {
+    let privee = |a: i64| [(10 << 24, 8), (0xAC10 << 16, 12), (0xC0A8 << 16, 16)].iter().any(|&(r, n)| net_start(a, n) == r);
+    let (mut dedans, mut dehors) = (vec![], vec![]);
+    for e in l.iter().filter(|e| !e.plein("role") || e.est("role", "undefined")) {
+        let Some(i) = ir.ifaces.get_mut(&e.nom) else { continue };
+        if i.wan || matches!(i.genre, TypeIf::Boucle | TypeIf::Autre(_)) || !(i.adressee() || i.refus.is_some()) {
+            continue;
+        }
+        if i.dhcp || i.refus.is_some() || !i.ip.is_some_and(|x| privee(x.0)) {
+            i.wan = true;
+            dehors.push(i.name.clone());
+        } else {
+            dedans.push(i.name.clone());
+        }
+    }
+    let mut dire = |l: Vec<String>, quoi: &str| {
+        if !l.is_empty() {
+            ir.point("verify", "Interfaces", format!("Rôle absent de la conf. {quoi} : {}. Corriger la case WAN si c'est faux.", l.join(", ")));
+        }
+    };
+    dire(dehors, "Tenues pour externes (DHCP, PPPoE ou adresse publique)");
+    dire(dedans, "Tenues pour internes (adresse privée)");
+}
+
+fn interface(t: &Arbre, e: &Noeud) -> Iface {
+    let ty = e.ou("type", "");
+    let mut i = Iface {
+        name: e.nom.clone(), alias: e.ou("alias", ""), wan: e.est("role", "wan"), ip: cidr(&e.ou("ip", "")).filter(|c| c.0 != 0),
+        dhcp: e.est("mode", "dhcp"), off: e.est("status", "down"), comment: e.ou("description", ""), ..Default::default()
+    };
+    i.ipv6 = e.cfg.iter().filter(|c| c.0 == "ipv6").any(|c| {
+        let n = &t.n[c.1];
+        !n.ou("ip6-address", "").is_empty() && n.ou("ip6-address", "") != "::/0" || n.est("ip6-mode", "dhcp")
+    });
+    if e.est("mtu-override", "enable") {
+        i.mtu = num(&e.ou("mtu", ""));
+    }
+    if e.est("secondary-IP", "enable") {
+        let l = e.cfg.iter().filter(|c| c.0 == "secondaryip").flat_map(|c| &t.n[c.1].edits);
+        i.secondaires = l.filter_map(|&k| cidr(&t.n[k].ou("ip", ""))).filter(|c| c.0 != 0).collect();
+    }
+    i.genre = match ty.as_str() {
+        "aggregate" | "redundant" => TypeIf::Agregat,
+        "loopback" => TypeIf::Boucle,
+        "vlan" => TypeIf::Vlan,
+        "" | "physical" | "hard-switch" if e.plein("vlanid") && e.plein("interface") => TypeIf::Vlan,
+        "" | "physical" | "hard-switch" => TypeIf::Port,
+        x => TypeIf::Autre(x.into()),
+    };
+    match i.genre {
+        TypeIf::Vlan => {
+            i.parent = e.ou("interface", "");
+            i.tag = num(&e.ou("vlanid", "")).unwrap_or(0);
+            if e.est("vlan-protocol", "8021ad") {
+                i.refus = Some("VLAN 802.1ad (QinQ)".into());
+            }
+        }
+        TypeIf::Agregat => {
+            i.membres = e.liste("member");
+            i.mode = if ty == "redundant" { "failover" } else if e.est("lacp-mode", "static") { "static" } else { "lacp" }.into();
+            if e.est("fortilink", "enable") {
+                i.genre = TypeIf::Autre("FortiLink".into());
+            }
+        }
+        _ => {}
+    }
+    if i.dhcp {
+        i.ip = None;
+        i.secondaires.clear();
+    }
+    if ty == "hard-switch" {
+        i.notes.push("commutateur matériel : ses autres ports ne sont pas repris".into());
+    }
+    let sm = e.ou("security-mode", "none");
+    if sm != "none" {
+        i.portail = sm == "captive-portal";
+        i.notes.push(format!("authentification « {sm} » non reprise"));
+    }
+    if e.est("mode", "pppoe") {
+        i.refus = Some("connexion PPPoE, à recréer avec ses identifiants".into());
+    }
+    i
 }
 
 fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips: &mut Carte<Vip>, vgrp: &HashMap<String, Vec<String>>, pools: &HashMap<String, Option<Iv>>) {
@@ -422,6 +512,10 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
         if !ir.ifaces.has(n) {
             ir.ifaces.set(n, Iface { name: n.clone(), ..Default::default() });
         }
+    }
+    let portails: Vec<String> = ir.ifaces.values().filter(|i| i.portail && (r.sif.is_empty() || r.sif.contains(&i.name))).map(|i| i.name.clone()).collect();
+    if accept && !portails.is_empty() {
+        r.flag(if r.sif.is_empty() { "verify" } else { "manual" }, format!("Portail captif sur {} : l'authentification n'est pas reprise.", portails.join(", ")));
     }
     r.src_neg = e.est("srcaddr-negate", "enable");
     r.dst_neg = e.est("dstaddr-negate", "enable");

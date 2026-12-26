@@ -184,11 +184,22 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             if !l.iter().any(|n| n == "internet") {
                 continue;
             }
+            if l.len() == 1 && !neg && wans.is_empty() && x.pass {
+                // Interface WAN inconnue : ne pas couper le flux, mais le dire.
+                *l = vec!["any".into()];
+                marque(&mut p.flags, "verify", format!("ACCÈS PEUT-ÊTRE ÉLARGI : « internet » en {nom} devient « all », car aucune interface WAN n'est connue. Cocher WAN dans le tableau des interfaces, puis convertir à nouveau."));
+                continue;
+            }
             if l.len() > 1 || neg || wans.is_empty() || i.is_empty() || !i.iter().all(|n| wans.contains(n)) {
                 marque(&mut p.flags, "manual", format!("« internet » en {nom} : indiquer l'interface WAN dans le tableau des interfaces."));
             } else {
                 *l = vec!["any".into()];
                 marque(&mut p.flags, "info", format!("« internet » en {nom} traduit par « all » limité à l'interface WAN."));
+            }
+        }
+        for (vide, nom) in [(p.sif.is_empty(), "source"), (p.dif.is_empty() && p.vip.is_none(), "destination")] {
+            if vide {
+                marque(&mut p.flags, "info", format!("Interface de {nom} non précisée dans la conf et non déduite : « any »."));
             }
         }
         if p.vip.is_none() && !p.dst.is_empty() && p.dst.iter().all(|n| n == "Firewall_all" || ir.addr.get(n).is_some_and(|o| o.fw)) {
@@ -331,7 +342,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
         let com = if x.comment.is_empty() { String::new() } else { format!(" - {}", x.comment) };
         l.extend(commentaire("comments", &format!("{}SNS regle {}{com}", if man { "[A VERIFIER] " } else { "" }, x.id)));
         politiques.push(((k + 1).to_string(), l));
-        trace.push(Trace { de: x.id.clone(), nom: x.name.clone(), on: x.on, vers: format!("Politique {}", k + 1), flags: fl, off: man });
+        trace.push(Trace { de: x.id.clone(), nom: x.name.clone(), on: x.on, vers: format!("Politique {}", k + 1), flags: fl, off: man, pass: x.pass, flux: Trace::flux(x) });
     }
 
     let defs: Vec<_> = us.iter().filter(|n| svc_defini(n)).map(|n| {

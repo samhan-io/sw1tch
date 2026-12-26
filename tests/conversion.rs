@@ -138,8 +138,14 @@ fn sns_service_absent_jamais_all() {
     contient(conf(&sns(&format!("{H}filter,on,pass,any,,any,,svc_x\n"))), &["service \"A_COMPLETER_SVC\"", "status disable"]);
 }
 #[test]
-fn sns_internet_sans_wan_desactivee() {
-    contient(conf(&sns(&format!("{H}filter,on,pass,any,,internet,,http\n"))), &["status disable"]);
+fn sns_internet_sans_wan_reste_active_et_signalee() {
+    let r = sns(&format!("{H}filter,on,pass,any,,internet,,http\nfilter,on,block,any,,internet,,http\n"));
+    let (a, b) = conf(&r).split_once("edit 2").unwrap();
+    contient(a, &["dstintf \"any\"", "dstaddr \"all\""]);
+    assert!(!a.contains("status disable") && b.contains("status disable"));
+    assert!(r.trace[0].flags.iter().any(|f| f.sev == "verify" && f.msg.contains("ÉLARGI")));
+    assert!(!r.trace[0].a_regler() && r.trace[1].a_regler());
+    contient(&r.rapport(), &["À régler avant la mise en production", "Blocage absent"]);
 }
 #[test]
 fn sns_operateurs_de_port() {

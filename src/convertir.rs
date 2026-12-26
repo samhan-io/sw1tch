@@ -5,7 +5,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{ecrit_fgt, ecrit_sns, lit_fgt, lit_sns};
+use crate::{ecrit_fgt, ecrit_ifs, ecrit_sns, lit_fgt, lit_sns};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -31,10 +31,11 @@ pub struct Stats {
     pub svc: usize,
     pub nats: usize,
     pub routes: usize,
+    pub ifaces: usize,
 }
 pub struct Resultat {
     pub ir: Ir,
-    /// `(ligne, alias)` de chaque interface.
+    /// `(ligne, nature)` de chaque interface.
     pub ifaces: Vec<(LigneIface, String)>,
     pub fichiers: Vec<Fichier>,
     pub trace: Vec<Trace>,
@@ -57,8 +58,22 @@ pub fn detecter(t: &str) -> Option<bool> {
     let bas = t.to_lowercase();
     let sns = bas.contains("type_slot") || bas.contains("srctarget")
         || t.lines().any(|l| l.trim_start().strip_prefix("CONFIG ").is_some_and(|r| ["OBJECT ", "FILTER ", "NETWORK "].iter().any(|s| r.starts_with(s))))
-        || bas.lines().any(|l| ["host,", "network,", "service,", "range,", "group,"].iter().any(|s| l.starts_with(s)));
+        || bas.lines().any(|l| ["host,", "network,", "service,", "range,", "group,"].iter().any(|s| l.starts_with(s)))
+        || t.lines().any(|l| l.trim().strip_prefix('[').and_then(|l| l.strip_suffix(']')).is_some_and(lit_sns::section_iface));
     sns.then_some(false)
+}
+
+/// Complète les lignes de correspondance dont l'adresse ou le côté n'est pas précisé
+/// (`None`) avec ce que dit la conf : un oubli ne doit pas changer une interface.
+pub fn completer(texte: &str, de_fgt: bool, vdom: &str, lignes: &[(LigneIface, Option<bool>)]) -> Vec<LigneIface> {
+    let ir = if de_fgt { lit_fgt::lire(texte, vdom) } else { lit_sns::lire(texte, &[]) };
+    let mut o = vec![];
+    for (l, wan) in lignes {
+        let lue = ir.ifaces.get(&l.src);
+        let ip = if l.ip.is_empty() { lue.and_then(|i| i.ip).map_or(String::new(), |(a, n)| format!("{}/{n}", n2ip(a))) } else { l.ip.clone() };
+        o.push(LigneIface { ip, wan: wan.unwrap_or(lue.is_some_and(|i| i.wan)), ..l.clone() });
+    }
+    o
 }
 
 pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
@@ -67,11 +82,13 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         ir.appliquer_ifaces(&opt.ifaces);
     }
     let audit = auditer(&ir);
-    let s = if de_fgt { ecrit_sns::ecrire(&ir, opt.garder, opt.slot.clamp(1, 10)) } else { ecrit_fgt::ecrire(&ir, opt.garder) };
+    ecrit_ifs::nommer(&mut ir, !de_fgt);
+    let mut s = if de_fgt { ecrit_sns::ecrire(&ir, opt.garder, opt.slot.clamp(1, 10)) } else { ecrit_fgt::ecrire(&ir, opt.garder) };
+    s.fichiers.push(if de_fgt { ecrit_ifs::stormshield(&ir, &mut s.points) } else { ecrit_ifs::fortigate(&ir, &mut s.points) });
     ir.issues.extend(s.points);
     let ifaces: Vec<(LigneIface, String)> = ir.ifaces.values().map(|i| (
         LigneIface { src: i.name.clone(), dst: ir.map_if(&i.name), ip: i.ip.map_or(String::new(), |(a, l)| format!("{}/{l}", n2ip(a))), wan: i.wan },
-        i.alias.clone(),
+        i.libelle(),
     )).collect();
     let tbl: Vec<LigneIface> = ifaces.iter().map(|x| x.0.clone()).collect();
     let verif = (!ir.rules.is_empty()).then(|| {
@@ -92,7 +109,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     let stats = Stats {
         rules: par.len(), ok: nb(0), check: nb(1), manual: nb(2),
         addr: ir.addr.len() + ir.agrp.len(), svc: ir.svc.values().filter(|s| !s.auto).count() + ir.sgrp.len(),
-        nats: ir.nats.iter().filter(|x| !x.keep).count(), routes: ir.routes.len(),
+        nats: ir.nats.iter().filter(|x| !x.keep).count(), routes: ir.routes.len(), ifaces: ir.ifaces.values().filter(|i| i.genre != TypeIf::Inconnu).count(),
     };
     Resultat { ir, ifaces, fichiers: s.fichiers, trace: s.trace, renommes: s.renommes, audit, verif, stats }
 }
@@ -126,7 +143,7 @@ impl Resultat {
     }
     pub fn vide(&self) -> bool {
         let s = &self.stats;
-        s.rules + s.addr + s.svc + s.routes == 0
+        s.rules + s.addr + s.svc + s.routes + s.ifaces == 0
     }
     /// Rapport CSV, lisible dans un tableur.
     pub fn rapport(&self) -> String {
@@ -134,6 +151,9 @@ impl Resultat {
         let c = |s: &str| format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@', '\t']) { "'" } else { "" }, s.replace('"', "\"\""));
         let mut l = vec!["Type;Source;Nom;Résultat;État;Détail".split(';').map(str::to_string).collect::<Vec<_>>()];
         let mut ligne = |x: [&str; 6]| l.push(x.map(str::to_string).into());
+        for t in self.trace.iter().filter(|t| t.a_regler()) {
+            ligne(["À régler avant la mise en production", &t.de, &t.nom, &t.vers, t.effet(), &t.flux]);
+        }
         for t in &self.trace {
             ligne(["Règle", &t.de, &t.nom, &t.vers, etat(t), &t.flags.iter().map(|f| f.msg.clone()).collect::<Vec<_>>().join(" | ")]);
         }
@@ -151,9 +171,9 @@ impl Resultat {
         let marques = |l: &[Marque]| J::L(l.iter().map(|f| J::O(vec![("sev", t(f.sev)), ("msg", t(&f.msg))])).collect());
         let s = &self.stats;
         J::O(vec![
-            ("ifaces", J::L(self.ifaces.iter().map(|(i, a)| J::O(vec![("src", t(&i.src)), ("alias", t(a)), ("dst", t(&i.dst)), ("ip", t(&i.ip)), ("wan", J::B(i.wan))])).collect())),
+            ("ifaces", J::L(self.ifaces.iter().map(|(i, a)| J::O(vec![("src", t(&i.src)), ("kind", t(a)), ("dst", t(&i.dst)), ("ip", t(&i.ip)), ("wan", J::B(i.wan))])).collect())),
             ("files", J::L(self.fichiers.iter().map(|f| J::O(vec![("id", t(f.id)), ("name", t(f.nom)), ("label", t(f.label)), ("text", t(&f.texte))])).collect())),
-            ("trace", J::L(self.trace.iter().map(|x| J::O(vec![("from", t(&x.de)), ("name", t(&x.nom)), ("on", J::B(x.on)), ("to", t(&x.vers)), ("flags", marques(&x.flags)), ("off", J::B(x.off))])).collect())),
+            ("trace", J::L(self.trace.iter().map(|x| J::O(vec![("from", t(&x.de)), ("name", t(&x.nom)), ("on", J::B(x.on)), ("to", t(&x.vers)), ("flags", marques(&x.flags)), ("off", J::B(x.off)), ("todo", J::B(x.a_regler())), ("effect", t(x.effet())), ("flow", t(&x.flux))])).collect())),
             ("renamed", J::L(self.renommes.iter().map(|(a, b)| J::L(vec![t(a), t(b)])).collect())),
             ("audit", J::L(self.audit.iter().map(|a| J::O(vec![("type", t(a.genre)), ("sev", t(a.sev)), ("id", t(&a.id)), ("msg", t(&a.msg))])).collect())),
             ("issues", J::L(self.ir.issues.iter().map(|i| J::O(vec![("sev", t(i.sev)), ("where", t(&i.lieu)), ("msg", t(&i.msg))])).collect())),
@@ -163,7 +183,7 @@ impl Resultat {
                 ("nat", J::O(vec![("n", n(v.nat_n)), ("same", n(v.nat_same)), ("diffs", ecarts(&v.nat_diffs, "known"))])),
             ]))),
             ("stats", J::O(vec![
-                ("rules", n(s.rules)), ("ok", n(s.ok)), ("check", n(s.check)), ("manual", n(s.manual)), ("addr", n(s.addr)), ("svc", n(s.svc)), ("nats", n(s.nats)), ("routes", n(s.routes)),
+                ("rules", n(s.rules)), ("ok", n(s.ok)), ("check", n(s.check)), ("manual", n(s.manual)), ("addr", n(s.addr)), ("svc", n(s.svc)), ("nats", n(s.nats)), ("routes", n(s.routes)), ("ifaces", n(s.ifaces)),
             ])),
             ("rapport", t(&self.rapport())),
         ])

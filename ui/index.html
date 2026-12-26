@@ -20,6 +20,8 @@ p{margin:0}
 .box{border:1px solid var(--line)}
 .block{margin-top:24px}
 .bar{display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:49px}
+.grid .bar{flex-wrap:wrap}
+#which{min-width:140px}
 .tools{flex-wrap:wrap;gap:8px 12px;background:var(--alt)}
 button,select,input{font:inherit;color:inherit}
 button,select,input[type=number]{height:32px;border:1px solid var(--line);background:var(--bg);white-space:nowrap}
@@ -45,9 +47,9 @@ textarea.drag{outline:2px dashed var(--acc);outline-offset:-4px}
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:7px 12px;border:1px solid var(--line);vertical-align:top}
 th{background:var(--alt);color:var(--mute);font-weight:600;font-size:13px;white-space:nowrap}
-.ifs table{table-layout:fixed;min-width:560px}.ifs th:last-child,.ifs td:last-child{width:72px;text-align:center;vertical-align:middle}
+.ifs table{table-layout:fixed;min-width:720px}.ifs th:last-child,.ifs td:last-child{width:72px;text-align:center;vertical-align:middle}
 .ifs th,.ifs td{border-bottom:0}.ifs th:first-child,.ifs td:first-child{border-left:0}.ifs th:last-child,.ifs td:last-child{border-right:0}
-.ifs td{padding:0}.ifs td input[type=text]{width:100%;height:34px;padding:0 11px;border:1px solid transparent;background:none}
+.ifs td{padding:0}.ifs .kind{padding:7px 12px;color:var(--mute);overflow-wrap:anywhere}.ifs td input[type=text]{width:100%;height:34px;padding:0 11px;border:1px solid transparent;background:none}
 .stats{display:grid;grid-template-columns:repeat(3,1fr) 2fr;border:1px solid var(--line)}
 .stats>*{padding:10px 12px}.stats>*+*{border-left:1px solid var(--line)}
 .stats>span{align-self:stretch;display:flex;align-items:center}
@@ -95,8 +97,8 @@ ul{padding-left:20px;margin-bottom:0}
   </div>
 
   <section class="box block ifs">
-    <div class="bar"><h2>Interfaces</h2><span class="mute">L'adresse et le côté WAN servent à déduire les interfaces de chaque règle.</span><span class="sp"></span><button id="addif">Ajouter une interface</button></div>
-    <div class="scroll"><table><thead><tr><th>Nom source</th><th>Nom cible</th><th>Adresse IP / préfixe</th><th>WAN</th></tr></thead><tbody id="ifs"></tbody></table></div>
+    <div class="bar"><h2>Interfaces</h2><span class="mute">Le nom cible, l'adresse et le côté WAN servent aux règles et à la création des VLAN et agrégats.</span><span class="sp"></span><button id="addif">Ajouter une interface</button></div>
+    <div class="scroll"><table><thead><tr><th>Nom source</th><th>Nom cible</th><th>Adresse IP / préfixe</th><th>Type</th><th>WAN</th></tr></thead><tbody id="ifs"></tbody></table></div>
   </section>
 
   <div id="res" class="block" hidden>
@@ -110,14 +112,15 @@ const $ = i => document.getElementById(i);
 const el = (t, c, ...k) => { const e = document.createElement(t); if (c) e.className = c; e.append(...k.filter(x => x !== null && x !== undefined)); return e; };
 let dir = 'sns', res = null, tab = 'rules', stale = false, turn = 0;
 const V = { sns: 'Stormshield', fgt: 'FortiGate' };
-const HINT = { sns: 'Accepte ensemble : objets exportés en CSV, règles exportées en CSV (CONFIG FILTER EXPORT ou interface web) et commandes CLI « CONFIG … ». Les sauvegardes .na ne sont pas lisibles.', fgt: 'Coller la sauvegarde .conf ou le résultat de « show full-configuration ».' };
+const HINT = { sns: 'Accepte ensemble : objets exportés en CSV, règles exportées en CSV (CONFIG FILTER EXPORT ou interface web), interfaces (CONFIG NETWORK INTERFACE SHOW filter=Ethernet,Vlan,Agg,Bridge,Loopback) et commandes CLI « CONFIG … ». Les sauvegardes .na ne sont pas lisibles.', fgt: 'Coller la sauvegarde .conf ou le résultat de « show full-configuration ».' };
 
+const APPLY = { sns: 'À relire, puis importer sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.', fgt: 'À relire, puis exécuter sur un équipement de test. Choisir un numéro de politique inactif : le script y ajoute ses règles. Sauvegarder la conf avant.', ifs: { sns: 'À importer avant les règles. Peut changer l\'adresse des ports existants : garder un accès console et sauvegarder la conf avant.', fgt: 'À exécuter avant les règles, sur un équipement de test. Rien ne change tant que CONFIG NETWORK INTERFACE ACTIVATE n\'est pas lancé : relire, puis l\'exécuter avec un accès console.' } };
 function rows() { return [...$('ifs').children].map(r => ({ src: r.c[0].value.trim(), dst: r.c[1].value.trim(), ip: r.c[2].value.trim(), wan: r.c[3].checked })).filter(r => r.src); }
 function addRow(r) {
   const tr = el('tr'), mk = (v, l, ph) => { const i = el('input'); i.type = 'text'; i.value = v || ''; i.placeholder = ph || ''; i.setAttribute('aria-label', l); i.oninput = () => { i.style.borderColor = ''; touched(); }; return i; };
   const w = el('input'); w.type = 'checkbox'; w.checked = !!r.wan; w.setAttribute('aria-label', 'Interface WAN'); w.onchange = touched;
   tr.c = [mk(r.src, 'Nom source'), mk(r.dst, 'Nom cible'), mk(r.ip, 'Adresse', '10.0.0.1/24'), w];
-  tr.c.forEach(i => tr.append(el('td', '', i))); $('ifs').append(tr);
+  tr.c.forEach(i => tr.append(el('td', '', i))); tr.insertBefore(el('td', 'kind', r.kind || ''), tr.lastChild); $('ifs').append(tr);
 }
 function setRows(l) { $('ifs').replaceChildren(); l.forEach(addRow); }
 function touched() { turn++; if (res && !stale) { stale = true; msg('Modifications non prises en compte : cliquer sur Convertir.', 'warn'); } }
@@ -148,30 +151,34 @@ async function run() {
   $('vwrap').hidden = j.vdoms.length < 2; const vd = $('vdom').value; $('vdom').replaceChildren(...j.vdoms.map(x => new Option(x, x))); if (j.vdoms.includes(vd)) $('vdom').value = vd;
   res = j.res;
   stale = false; setRows(res.ifaces);
-  if (!res.stats.rules && !res.stats.addr && !res.stats.svc && !res.stats.routes) { const i = res.issues[0]; clear(); return msg(i ? i.msg : 'Aucun objet ni règle reconnu dans ce texte.', 'bad'); }
+  if (!res.stats.rules && !res.stats.addr && !res.stats.svc && !res.stats.routes && !res.stats.ifaces) { const i = res.issues[0]; clear(); return msg(i ? i.msg : 'Aucun objet ni règle reconnu dans ce texte.', 'bad'); }
   $('which').hidden = false; $('which').replaceChildren(...res.files.map(f => new Option(f.label, f.id))); show();
-  $('apply').textContent = dir === 'sns' ? 'À relire, puis importer sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.' : 'À relire, puis exécuter sur un équipement de test. Choisir un numéro de politique inactif : le script y ajoute ses règles. Sauvegarder la conf avant.';
   const v = res.verify, w = v ? v.diffs.filter(d => d.wider).length : 0, o = v ? v.diffs.filter(d => !d.wider && !d.expected).length + v.nat.diffs.filter(d => !d.known).length : 0;
-  if (w || o) tab = 'verify';
+  const k = res.trace.filter(t => t.todo).length;
+  if (w || o) tab = 'verify'; else if (k) tab = 'todo'; else if (tab === 'todo') tab = 'rules';
   if (w) msg(`Accès élargi possible sur ${w} règle(s) : ne pas importer avant d'avoir lu la contre-vérification, en bas de page.`, 'bad');
   else if (o) msg(`Conversion terminée, avec ${o} écart(s) à vérifier dans la contre-vérification, en bas de page.${v.blind ? ' Compléter d\'abord le tableau des interfaces.' : ''}`, 'warn');
+  else if (k) msg(`Conversion terminée. ${k} règle(s) désactivée(s) à régler avant la mise en production, en bas de page.`, 'warn');
   else msg('Conversion terminée.', 'ok');
   $('res').hidden = false; stats(); tabs();
 }
 const cur = () => res.files.find(f => f.id === $('which').value);
-function show() { $('copy').disabled = $('dl').disabled = !cur().text.trim(); $('out').textContent = cur().text.trim() ? cur().text : 'Rien à convertir dans cette catégorie.'; $('out').scrollTop = 0; }
+function show() { $('copy').disabled = $('dl').disabled = !cur().text.trim(); $('out').textContent = cur().text.trim() ? cur().text : 'Rien à convertir dans cette catégorie.'; $('out').scrollTop = 0; $('apply').textContent = cur().id === 'ifs' ? APPLY.ifs[dir] : APPLY[dir]; }
 function stats() {
   const s = res.stats, S = (n, t, c) => { const d = el('div', 'stat'), b = el('b', c); b.textContent = n; d.append(b, t); return d; };
-  $('stats').replaceChildren(S(s.ok, 'règles reprises', 'ok'), S(s.check, 'à vérifier', 'warn'), S(s.manual, 'à traiter à la main', 'bad'), el('span', 'mute', `${s.addr} objets réseau, ${s.svc} services, ${s.nats} NAT, ${s.routes} routes lus`));
+  $('stats').replaceChildren(S(s.ok, 'règles reprises', 'ok'), S(s.check, 'à vérifier', 'warn'), S(s.manual, 'à traiter à la main', 'bad'), el('span', 'mute', `${s.addr} objets réseau, ${s.svc} services, ${s.nats} NAT, ${s.routes} routes, ${s.ifaces} interfaces lus`));
 }
 const table = (h, r) => { const t = el('table'), th = el('tr'); h.forEach(x => th.append(el('th', '', x))); t.append(el('thead', '', th)); const b = el('tbody'); r.forEach(c => { const tr = el('tr'); c.forEach(x => tr.append(el('td', '', x))); b.append(tr); }); t.append(b); return el('div', 'scroll', t); };
 const lines = l => { const d = el('div'); l.forEach(x => d.append(el('div', '', x))); return d; };
 const ST = t => t.off ? ['À la main', 'bad'] : t.flags.some(f => f.sev === 'verify') ? ['À vérifier', 'warn'] : ['Reprise', 'ok'];
 function tabs() {
-  const v = res.verify, T = [['rules', `Règles (${res.trace.length})`], ['issues', `Points d'attention (${res.issues.length + res.skipped.length})`], ['audit', `Audit (${res.audit.length})`], ['verify', 'Contre-vérification'], ['names', `Renommages (${res.renamed.length})`]];
+  const v = res.verify, todo = res.trace.filter(t => t.todo), T = [...(todo.length ? [['todo', `À régler avant la mise en production (${todo.length})`]] : []), ['rules', `Règles (${res.trace.length})`], ['issues', `Points d'attention (${res.issues.length + res.skipped.length})`], ['audit', `Audit (${res.audit.length})`], ['verify', 'Contre-vérification'], ['names', `Renommages (${res.renamed.length})`]];
   $('tabs').replaceChildren(...T.map(([k, l]) => { const b = el('button', '', l); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', k === tab); b.onclick = () => { tab = k; tabs(); }; return b; }));
   const P = $('panel'); P.replaceChildren();
-  if (tab === 'rules') {
+  if (tab === 'todo') {
+    P.append(el('p', 'bad', 'Ces règles étaient actives et sortent désactivées, faute de traduction fidèle. Les régler avant de basculer, sinon ces flux seront coupés ou ne seront plus bloqués.'));
+    P.append(table(['Règle source', 'Nom', 'Effet', 'Flux', 'À faire'], todo.map(t => [t.from, t.name, el('span', 'tag bad', t.effect), t.flow, lines(t.flags.filter(f => f.sev === 'manual').map(f => f.msg))])));
+  } else if (tab === 'rules') {
     const b = el('button', '', 'Exporter le rapport (CSV)'); b.onclick = report; P.append(b);
     P.append(table(['Règle source', 'Nom', 'Résultat', 'État', 'Détail'], res.trace.map(t => { const [l, c] = ST(t); return [t.from, t.name, t.to.replace(/ /g, '\u00a0'), el('span', 'tag ' + c, l), t.flags.length ? lines(t.flags.map(f => f.msg)) : (t.on ? '' : 'Déjà désactivée à l\'origine.')]; })));
   } else if (tab === 'issues') {

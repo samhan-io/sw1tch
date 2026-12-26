@@ -2,11 +2,11 @@
 
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
-Première conversion disponible : règles de pare-feu **Stormshield ⇄ FortiGate**, dans les deux sens. D'autres équipements sont envisagés, y compris hors pare-feu.
+Première conversion disponible : règles et interfaces de pare-feu **Stormshield ⇄ FortiGate**, dans les deux sens. D'autres équipements sont envisagés, y compris hors pare-feu.
 
 > **Version bêta.** Testée sur des confs fictives, jamais sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
 
-*English: local, two-way firewall rule converter between Stormshield SNS and FortiGate, written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
+*English: local, translates firewall rules and interfaces between Stormshield SNS and FortiGate, both ways. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
 
 ![Conversion d'une conf Stormshield vers FortiGate](docs/conversion.jpg)
 
@@ -20,7 +20,7 @@ Première conversion disponible : règles de pare-feu **Stormshield ⇄ FortiGat
 
 1. Compiler sw1tch (voir plus bas), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
 2. Ouvrir ses fichiers, coller une conf, ou cliquer sur « Exemple ».
-3. Compléter le tableau des interfaces (adresse et côté WAN), puis convertir à nouveau.
+3. Compléter le tableau des interfaces (nom cible des ports physiques, adresse et côté WAN), puis convertir à nouveau.
 4. Relire les règles « À vérifier » et « À la main », puis télécharger le résultat.
 
 En ligne de commande :
@@ -36,15 +36,33 @@ Le sens est reconnu tout seul. `interfaces.txt` contient une interface par ligne
 | Stormshield → FortiGate | Objets et règles en CSV, commandes CLI `CONFIG …` | Script FortiOS |
 | FortiGate → Stormshield | Sauvegarde `.conf` ou `show full-configuration` | Commandes CLI, objets en CSV |
 
+Les interfaces sortent dans un fichier à part : `fortigate-interfaces.conf` ou `stormshield-interfaces.txt`. L'importer avant les règles, après l'avoir relu.
+
 ![Rapport règle par règle](docs/rapport.jpg)
 
 ## Ce qui est converti
 
 Objets réseau (machines, réseaux, plages, FQDN), groupes, services, règles de filtrage, NAT source et destination, routes statiques. L'outil signale aussi les règles masquées ou redondantes, les services exposés et les objets inutilisés.
 
+Interfaces : VLAN, agrégats (LACP, redondant) et loopbacks, avec adresses (fixes, secondaires ou DHCP), MTU, état, côté WAN et commentaire. Un port physique qui a une adresse est réglé, pas créé.
+
+Le port physique n'est jamais deviné : indiquer son équivalent dans « Nom cible » (`port1`, `wan1`… côté FortiGate ; `out`, `in`, `dmz1`… côté Stormshield). Sans cela, le VLAN ou l'agrégat qu'il porte n'est pas créé, et la raison est donnée. Un nom refusé par la cible est changé, dans les règles aussi.
+
+Sans rôle dans la conf FortiGate, une interface en DHCP, en PPPoE ou avec une adresse publique est tenue pour externe. Ce choix est signalé et se corrige avec la case WAN.
+
+## Avant la mise en production
+
+Une règle dont l'adresse, le service ou une condition ne se traduit pas sort **désactivée** : le flux serait coupé. Ces règles sont réunies dans l'onglet « À régler avant la mise en production » et en tête du rapport CSV. Ne pas basculer tant qu'il en reste.
+
+Si seule l'interface manque, la règle reste active avec `any`, et c'est signalé.
+
 ## Limites connues
 
-- Non convertis : VPN IPsec et SSL, utilisateurs, plannings, profils de sécurité, IPv6, routage dynamique, réglages d'interfaces.
+- Non convertis : VPN IPsec et SSL, utilisateurs, plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), routage dynamique, serveurs DHCP.
+- Interfaces à refaire à la main : accès d'administration (aucun `allowaccess` n'est écrit), ponts, tunnels, Wi-Fi, PPPoE, VLAN dans un VLAN (QinQ). Un LACP statique n'a pas d'équivalent Stormshield.
+- Un port physique sans adresse, qui ne porte ni VLAN ni agrégat, n'est pas repris, mais il est listé dans les points d'attention.
+- Un portail captif n'est pas repris : les règles qui en dépendent sortent désactivées.
+- Les commandes d'interfaces viennent de la documentation officielle, mais n'ont pas été essayées sur un équipement réel. Avant import, vérifier l'adresse des ports existants pour ne pas perdre l'accès.
 - Les sauvegardes Stormshield `.na` ne sont pas lisibles : exporter en CSV.
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
 - La contre-vérification couvre le filtrage et le NAT, par échantillonnage : elle repère des erreurs, elle ne prouve pas leur absence. Sans adresses d'interfaces, elle est moins sûre.

@@ -1,5 +1,5 @@
 use sw1tch::outils::{chiffres, cidr};
-use sw1tch::{convertir, detecter, serveur, LigneIface, Options};
+use sw1tch::{completer, convertir, detecter, serveur, LigneIface, Options};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -11,7 +11,8 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, en local.
 
   sw1tch convertir FICHIER...          convertit sans interface ; le sens est reconnu tout seul
       --sortie DOSSIER                 où écrire le résultat (dossier courant par défaut)
-      --interfaces FICHIER             une interface par ligne : source;cible;adresse/préfixe;wan
+      --interfaces FICHIER             une interface par ligne : source;cible;adresse/préfixe;wan ou lan
+                                       (adresse et côté vides : ceux de la conf)
       --vdom NOM                       VDOM à convertir (le premier par défaut)
       --politique N                    politique Stormshield à remplir, 1 à 10 (9 par défaut)
       --garder                         garde les objets inutilisés
@@ -90,7 +91,7 @@ fn decoder(b: &[u8]) -> String {
 fn lire(f: &Path) -> Result<String, String> {
     std::fs::read(f).map(|b| decoder(&b)).map_err(|e| format!("{} : {e}", f.display()))
 }
-fn interfaces(f: &Path) -> Result<Vec<LigneIface>, String> {
+fn interfaces(f: &Path) -> Result<Vec<(LigneIface, Option<bool>)>, String> {
     let mut o = vec![];
     for (n, l) in lire(f)?.lines().enumerate().filter(|(_, l)| !l.trim().is_empty() && !l.starts_with('#')) {
         let c: Vec<&str> = l.split(';').map(str::trim).collect();
@@ -103,22 +104,23 @@ fn interfaces(f: &Path) -> Result<Vec<LigneIface>, String> {
             return Err(ici(&format!("adresse invalide « {} »", v(2))));
         }
         let wan = match v(3).to_lowercase().as_str() {
-            "" | "non" | "0" | "lan" => false,
-            "wan" | "oui" | "1" => true,
-            x => return Err(ici(&format!("dernière colonne : wan ou rien, pas « {x} »"))),
+            "" => None,
+            "non" | "0" | "lan" => Some(false),
+            "wan" | "oui" | "1" => Some(true),
+            x => return Err(ici(&format!("dernière colonne : wan, lan ou rien, pas « {x} »"))),
         };
-        o.push(LigneIface { src: v(0), dst: v(1), ip: v(2), wan });
+        o.push((LigneIface { src: v(0), dst: v(1), ip: v(2), wan: false }, wan));
     }
     Ok(o)
 }
 
 fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
-    let (mut opt, mut sortie, mut ecraser, mut fichiers, mut it) = (Options::default(), PathBuf::from("."), false, vec![], args.iter());
+    let (mut opt, mut sortie, mut ecraser, mut fichiers, mut lignes, mut it) = (Options::default(), PathBuf::from("."), false, vec![], vec![], args.iter());
     while let Some(a) = it.next() {
         let mut v = || it.next().cloned().ok_or(format!("{a} attend une valeur"));
         match a.as_str() {
             "--sortie" => sortie = v()?.into(),
-            "--interfaces" => opt.ifaces = interfaces(Path::new(&v()?))?,
+            "--interfaces" => lignes = interfaces(Path::new(&v()?))?,
             "--vdom" => opt.vdom = v()?,
             "--politique" => opt.slot = Some(v()?).filter(|x| chiffres(x)).and_then(|x| x.parse().ok()).filter(|n| (1..=10).contains(n)).ok_or("--politique attend un nombre de 1 à 10")?,
             "--garder" => opt.garder = true,
@@ -136,6 +138,7 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
         return Err(format!("VDOM « {} » absent. Présents : {}.", opt.vdom, if vd.is_empty() { "aucun".into() } else { vd.join(", ") }));
     }
     let fgt = detecter(&texte).ok_or("ni conf FortiGate ni conf Stormshield reconnue")?;
+    opt.ifaces = completer(&texte, fgt, &opt.vdom, &lignes);
     let r = convertir(&texte, fgt, &opt);
     if r.vide() {
         return Err(r.ir.issues.first().map_or("aucun objet ni règle reconnu".into(), |i| i.msg.clone()));
@@ -153,6 +156,14 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     }
     let s = &r.stats;
     println!("{} règles reprises, {} à vérifier, {} à traiter à la main.", s.ok, s.check, s.manual);
+    let couper = r.trace.iter().filter(|t| t.a_regler()).count();
+    if couper > 0 {
+        println!("À RÉGLER AVANT LA MISE EN PRODUCTION : {couper} règle(s) désactivée(s) par la conversion, en tête du rapport.");
+    }
+    let points = r.ir.issues.iter().filter(|i| i.sev != "info").count();
+    if points > 0 {
+        println!("{points} point(s) d'attention sur le reste de la conf : voir le rapport.");
+    }
     if r.ecarts() > 0 {
         println!("{} écart(s) à vérifier. L'interface en donne le détail.", r.ecarts());
     }

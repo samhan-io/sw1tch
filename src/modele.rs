@@ -111,6 +111,18 @@ impl Svc {
         self.atoms.as_ref().is_some_and(|a| a.is_empty())
     }
 }
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum TypeIf {
+    /// Nom vu dans une règle, sans définition dans la conf lue.
+    #[default]
+    Inconnu,
+    Port,
+    Vlan,
+    Agregat,
+    Boucle,
+    /// Non repris (tunnel, pont, wifi…), avec sa nature.
+    Autre(String),
+}
 #[derive(Clone, Debug, Default)]
 pub struct Iface {
     pub name: String,
@@ -118,6 +130,44 @@ pub struct Iface {
     pub wan: bool,
     pub ip: Option<(i64, i64)>,
     pub to: String,
+    pub genre: TypeIf,
+    /// VLAN : interface qui le porte, et numéro.
+    pub parent: String,
+    pub tag: i64,
+    /// Agrégat : ports membres et mode (`lacp`, `failover`, `static`, `broadcast`).
+    pub membres: Vec<String>,
+    pub mode: String,
+    pub secondaires: Vec<(i64, i64)>,
+    pub dhcp: bool,
+    pub off: bool,
+    pub mtu: Option<i64>,
+    /// Une adresse IPv6 existe dans la conf lue : elle n'est pas reprise.
+    pub ipv6: bool,
+    /// Authentification exigée sur l'interface (portail captif).
+    pub portail: bool,
+    /// Réglages lus mais non repris, à signaler.
+    pub notes: Vec<String>,
+    pub comment: String,
+    /// Raison qui empêche de la recréer fidèlement.
+    pub refus: Option<String>,
+}
+impl Iface {
+    pub fn a_creer(&self) -> bool {
+        matches!(self.genre, TypeIf::Vlan | TypeIf::Agregat | TypeIf::Boucle)
+    }
+    pub fn adressee(&self) -> bool {
+        self.ip.is_some() || self.dhcp || !self.secondaires.is_empty()
+    }
+    pub fn libelle(&self) -> String {
+        match &self.genre {
+            TypeIf::Inconnu => String::new(),
+            TypeIf::Port => "Port".into(),
+            TypeIf::Vlan => format!("VLAN {} sur {}", self.tag, self.parent),
+            TypeIf::Agregat => format!("Agrégat : {}", self.membres.join(", ")),
+            TypeIf::Boucle => "Loopback".into(),
+            TypeIf::Autre(t) => format!("{t} (non repris)"),
+        }
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Route {
@@ -244,13 +294,26 @@ impl Ir {
     }
     pub fn appliquer_ifaces(&mut self, t: &[LigneIface]) {
         for l in t.iter().filter(|l| !l.src.is_empty()) {
-            if !self.ifaces.has(&l.src) {
-                self.ifaces.set(&l.src, Iface { name: l.src.clone(), ..Default::default() });
+            // Côté Stormshield, le nom système (ethernet1) désigne aussi l'interface.
+            let sys = if self.fgt || self.ifaces.has(&l.src) { None } else { self.ifaces.values().find(|i| i.alias.eq_ignore_ascii_case(&l.src)).map(|i| i.name.clone()) };
+            let n = sys.unwrap_or(l.src.clone());
+            if !self.ifaces.has(&n) {
+                self.ifaces.set(&n, Iface { name: n.clone(), ..Default::default() });
             }
-            let i = self.ifaces.get_mut(&l.src).unwrap();
+            let i = self.ifaces.get_mut(&n).unwrap();
             i.wan = l.wan;
             i.ip = cidr(&l.ip).filter(|c| c.0 != 0);
+            i.dhcp &= i.ip.is_none();
             i.to = l.dst.clone();
+        }
+    }
+    /// Ajoute les ports cités par un VLAN ou un agrégat sans être définis, pour qu'on puisse les faire correspondre.
+    pub fn voir_porteurs(&mut self) {
+        let l: Vec<String> = self.ifaces.values().filter(|i| i.a_creer()).flat_map(|i| i.membres.iter().chain([&i.parent])).filter(|n| !n.is_empty()).cloned().collect();
+        for n in l {
+            if !self.ifaces.has(&n) {
+                self.ifaces.set(&n, Iface { name: n.clone(), ..Default::default() });
+            }
         }
     }
     pub fn route_if(&self, r: &Route) -> Option<String> {
@@ -677,6 +740,22 @@ pub struct Trace {
     pub vers: String,
     pub flags: Vec<Marque>,
     pub off: bool,
+    pub pass: bool,
+    /// Flux visé, pour savoir ce qui serait coupé.
+    pub flux: String,
+}
+impl Trace {
+    pub fn flux(x: &Regle) -> String {
+        let l = |neg: bool, v: &[String]| format!("{}{}", if neg { "tout sauf " } else { "" }, if v.is_empty() { "?".into() } else { premiers(v, 3) });
+        format!("{} → {}, {}", l(x.src_neg, &x.src), l(x.dst_neg, &x.dst), l(false, &x.svc))
+    }
+    pub fn effet(&self) -> &'static str {
+        if self.pass { "Flux coupé" } else { "Blocage absent" }
+    }
+    /// Règle active à l'origine qui ne le sera plus.
+    pub fn a_regler(&self) -> bool {
+        self.on && self.off
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Fichier {
