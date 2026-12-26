@@ -1,6 +1,6 @@
 //! Le serveur local ne répond qu'à sa propre page.
 
-use bascule::{json::J, serveur};
+use sw1tch::{json::J, serveur};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
@@ -23,7 +23,7 @@ fn acces() {
     let genre = "Content-Type: application/json";
     let conf = r#"{"text":"service,x,tcp,8080,,\"é\"\n","dir":"fgt","ifaces":[],"slot":9}"#;
 
-    assert!(demande(p, &format!("GET / HTTP/1.1\r\n{ici}"), "").contains("<title>Bascule"));
+    assert!(demande(p, &format!("GET / HTTP/1.1\r\n{ici}"), "").contains("<title>sw1tch"));
     let r = demande(p, &format!("{post}\r\n{ici}\r\n{genre}\r\nOrigin: http://127.0.0.1:{p}"), conf);
     let j = J::lire(r.split("\r\n\r\n").nth(1).unwrap()).unwrap();
     assert_eq!(j.get("dir").texte(), "sns");

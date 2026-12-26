@@ -1,15 +1,15 @@
-use bascule::outils::{chiffres, cidr};
-use bascule::{convertir, detecter, serveur, LigneIface, Options};
+use sw1tch::outils::{chiffres, cidr};
+use sw1tch::{convertir, detecter, serveur, LigneIface, Options};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const AIDE: &str = "Bascule : convertisseur Stormshield <-> FortiGate, en local.
+const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, en local.
 
-  bascule                              ouvre l'interface dans le navigateur
+  sw1tch                               ouvre l'interface dans le navigateur
       --port N                         port local à utiliser (libre par défaut)
       --sans-navigateur                affiche seulement l'adresse
 
-  bascule convertir FICHIER...         convertit sans interface ; le sens est reconnu tout seul
+  sw1tch convertir FICHIER...          convertit sans interface ; le sens est reconnu tout seul
       --sortie DOSSIER                 où écrire le résultat (dossier courant par défaut)
       --interfaces FICHIER             une interface par ligne : source;cible;adresse/préfixe;wan
       --vdom NOM                       VDOM à convertir (le premier par défaut)
@@ -39,7 +39,7 @@ fn lancer(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         Some("--version" | "-V") => {
-            println!("bascule {}", env!("CARGO_PKG_VERSION"));
+            println!("sw1tch {}", env!("CARGO_PKG_VERSION"));
             Ok(0)
         }
         _ => interface(args),
@@ -52,12 +52,12 @@ fn interface(args: &[String]) -> Result<u8, String> {
         match a.as_str() {
             "--port" => port = it.next().and_then(|p| p.parse().ok()).ok_or("--port attend un nombre")?,
             "--sans-navigateur" => ouvrir = false,
-            _ => return Err(format!("option inconnue « {a} ». Voir bascule --aide")),
+            _ => return Err(format!("option inconnue « {a} ». Voir sw1tch --aide")),
         }
     }
     let l = serveur::ecouter(port).map_err(|e| format!("port local indisponible : {e}"))?;
     let url = format!("http://{}/", l.local_addr().map_err(|e| e.to_string())?);
-    println!("Bascule est ouvert sur {url}\nAccessible depuis ce PC seulement. Fermer cette fenêtre pour quitter.");
+    println!("sw1tch est ouvert sur {url}\nAccessible depuis ce PC seulement. Fermer cette fenêtre pour quitter.");
     if ouvrir && navigateur(&url).is_err() {
         println!("Le navigateur ne s'est pas ouvert : copier l'adresse ci-dessus.");
     }
@@ -123,15 +123,15 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
             "--politique" => opt.slot = Some(v()?).filter(|x| chiffres(x)).and_then(|x| x.parse().ok()).filter(|n| (1..=10).contains(n)).ok_or("--politique attend un nombre de 1 à 10")?,
             "--garder" => opt.garder = true,
             "--ecraser" => ecraser = true,
-            x if x.starts_with("--") => return Err(format!("option inconnue « {x} ». Voir bascule --aide")),
+            x if x.starts_with("--") => return Err(format!("option inconnue « {x} ». Voir sw1tch --aide")),
             x => fichiers.push(PathBuf::from(x)),
         }
     }
     if fichiers.is_empty() {
-        return Err("aucun fichier à convertir. Voir bascule --aide".into());
+        return Err("aucun fichier à convertir. Voir sw1tch --aide".into());
     }
     let texte = fichiers.iter().map(|f| lire(f)).collect::<Result<Vec<_>, _>>()?.join("\n");
-    let vd = bascule::lit_fgt::vdoms(&texte);
+    let vd = sw1tch::lit_fgt::vdoms(&texte);
     if !opt.vdom.is_empty() && !vd.contains(&opt.vdom) {
         return Err(format!("VDOM « {} » absent. Présents : {}.", opt.vdom, if vd.is_empty() { "aucun".into() } else { vd.join(", ") }));
     }

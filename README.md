@@ -1,6 +1,6 @@
-# Bascule
+# sw1tch
 
-Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `bascule.exe`, écrit en Rust, rien à installer.
+Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
 Première conversion disponible : règles de pare-feu **Stormshield ⇄ FortiGate**, dans les deux sens. D'autres équipements sont envisagés, y compris hors pare-feu.
 
@@ -12,13 +12,13 @@ Première conversion disponible : règles de pare-feu **Stormshield ⇄ FortiGat
 
 ## Principes
 
-- **Rien ne sort du PC.** L'interface s'affiche dans le navigateur, mais elle ne parle qu'à `bascule.exe`, sur l'adresse locale 127.0.0.1. Aucune bibliothèque externe, aucun appel réseau.
+- **Rien ne sort du PC.** L'interface s'affiche dans le navigateur, mais elle ne parle qu'à `sw1tch.exe`, sur l'adresse locale 127.0.0.1. Aucune bibliothèque externe, aucun appel réseau.
 - **Ne jamais élargir un accès en silence.** Une règle qui ne peut pas être traduite fidèlement sort désactivée et signalée.
 - **Contre-vérification.** La conf produite est relue, puis des flux d'essai sont comparés entre l'avant et l'après, NAT compris. Un accès élargi s'affiche en rouge dès la fin de la conversion.
 
 ## Utilisation
 
-1. Compiler Bascule (voir plus bas), puis lancer `bascule.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
+1. Compiler sw1tch (voir plus bas), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
 2. Ouvrir ses fichiers, coller une conf, ou cliquer sur « Exemple ».
 3. Compléter le tableau des interfaces (adresse et côté WAN), puis convertir à nouveau.
 4. Relire les règles « À vérifier » et « À la main », puis télécharger le résultat.
@@ -26,10 +26,10 @@ Première conversion disponible : règles de pare-feu **Stormshield ⇄ FortiGat
 En ligne de commande :
 
 ```
-bascule convertir objets.csv regles.csv --interfaces interfaces.txt --sortie resultat
+sw1tch convertir objets.csv regles.csv --interfaces interfaces.txt --sortie resultat
 ```
 
-Le sens est reconnu tout seul. `interfaces.txt` contient une interface par ligne, par exemple `out;wan1;203.0.113.2/29;wan`. Voir `bascule --aide` pour les autres options.
+Le sens est reconnu tout seul. `interfaces.txt` contient une interface par ligne, par exemple `out;wan1;203.0.113.2/29;wan`. Voir `sw1tch --aide` pour les autres options.
 
 | Sens | En entrée | En sortie |
 |---|---|---|

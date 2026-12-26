@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- La page ne peut parler qu'à Bascule, sur ce PC. -->
+<!-- La page ne peut parler qu'à sw1tch, sur ce PC. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
-<title>Bascule : convertisseur Stormshield ⇄ FortiGate</title>
+<title>sw1tch : convertisseur Stormshield ⇄ FortiGate</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--alt:#f4f5f6;--ink:#15191c;--mute:#59636b;--line:#cdd3d7;--acc:#0b5c63;--acc-ink:#fff;--ok:#1a6e40;--warn:#8a5600;--bad:#b02a23}
 @media(prefers-color-scheme:dark){:root{--bg:#14181b;--alt:#1c2226;--ink:#e6eaec;--mute:#9ba7ae;--line:#38434a;--acc:#5cbcc3;--acc-ink:#0b1a1c;--ok:#66c48f;--warn:#dfae5c;--bad:#f0887f}}
@@ -64,7 +64,7 @@ ul{padding-left:20px;margin-bottom:0}
 </head>
 <body>
 <main>
-  <header class="top"><h1>Bascule</h1><span class="mute">Stormshield ⇄ FortiGate</span><span class="sp"></span><span class="warn">Version bêta, jamais testée sur un équipement réel : tout relire avant d'importer.</span></header>
+  <header class="top"><h1>sw1tch</h1><span class="mute">Stormshield ⇄ FortiGate</span><span class="sp"></span><span class="warn">Version bêta, jamais testée sur un équipement réel : tout relire avant d'importer.</span></header>
   <p class="sub">Aucune donnée ne quitte ce PC. Une règle impossible à traduire fidèlement sort désactivée et signalée.</p>
 
   <div class="bar tools box">
@@ -133,7 +133,7 @@ function clear() { turn++; res = null; stale = false; $('res').hidden = true; $(
 
 async function api(path, body) {
   let r; try { r = await fetch(path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
-  catch { throw Error('Bascule ne répond plus. Relancer bascule.exe, puis recharger cette page.'); }
+  catch { throw Error('sw1tch ne répond plus. Relancer sw1tch.exe, puis recharger cette page.'); }
   const j = await r.json(); if (!r.ok) throw Error(j.erreur); return j;
 }
 async function run() {

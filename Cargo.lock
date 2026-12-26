@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "bascule"
+name = "sw1tch"
 version = "0.1.0"

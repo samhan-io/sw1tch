@@ -1,8 +1,8 @@
 //! Les règles à ne pas casser : surtout, ne jamais élargir un accès en silence.
 
-use bascule::modele::{point, Trace};
-use bascule::verif::{verifier, Ecart, Verif};
-use bascule::{convertir, exemples, lit_fgt, LigneIface, Options, Resultat};
+use sw1tch::modele::{point, Trace};
+use sw1tch::verif::{verifier, Ecart, Verif};
+use sw1tch::{convertir, exemples, lit_fgt, LigneIface, Options, Resultat};
 
 const H: &str = "#type_slot,state,action,srctarget,srcif,dsttarget,dstif,dstport,dstportop,natsrctarget,natdsttarget\n";
 const NH: &str = "#type_slot,state,action,srctarget,srcif,dsttarget,dstif,dstport,dstportop,natsrctarget,natdsttarget,natdstport\n";
