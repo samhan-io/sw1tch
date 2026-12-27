@@ -36,7 +36,7 @@ Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai s
 
 ## Utilisation
 
-1. Compiler sw1tch (voir plus bas), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
+1. [Télécharger sw1tch](https://github.com/samhan-io/sw1tch/releases/tag/v0.1.0) pour Windows, Linux ou macOS ([guide d'installation](docs/installer.md)), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
 2. Ouvrir ses fichiers, coller une conf, ou cliquer sur « Charger l'exemple ».
 3. Compléter le tableau des interfaces (nom cible des ports physiques, adresse et côté WAN), puis convertir à nouveau. Pour choisir les ports dans une liste, charger la conf de l'équipement cible, ou choisir son modèle.
 4. Relire les règles « À vérifier » et « À la main », puis télécharger le résultat.

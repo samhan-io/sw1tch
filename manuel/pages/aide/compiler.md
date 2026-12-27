@@ -1,6 +1,6 @@
 # Compiler depuis les sources
 
-C'est aujourd'hui la façon d'obtenir sw1tch : aucune version n'est encore publiée.
+Une version prête à lancer existe pour [Windows](../commencer/windows.md), [Linux](../commencer/linux.md) et [macOS](../commencer/macos.md). Compiler sert à modifier sw1tch, ou à le vérifier soi-même.
 
 1. Installer [Rust](https://rustup.rs).
 2. Récupérer le code sur [github.com/samhan-io/sw1tch](https://github.com/samhan-io/sw1tch).

@@ -4,7 +4,7 @@ Cet essai utilise la conf FortiGate fictive fournie avec l'outil, convertie vers
 
 ## Pas à pas
 
-1. Lancer `sw1tch.exe` (voir [Compiler](../aide/compiler.md)). L'interface s'ouvre dans le navigateur.
+1. Lancer `sw1tch.exe` (voir l'installation sur [Windows](windows.md), [Linux](linux.md) ou [macOS](macos.md)). L'interface s'ouvre dans le navigateur.
 2. Sur l'écran « Conf source », choisir « FortiGate → Stormshield ».
 3. Cliquer sur « Charger l'exemple ». La conversion se lance et la « Synthèse » s'affiche.
 4. Lire « À faire avant d'importer ». L'exemple donne :

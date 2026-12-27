@@ -74,7 +74,7 @@ Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichie
 | Fonction | Contenu |
 |---|---|
 | Masquage d'une conf | Remplacer adresses, noms et secrets avant de partager un fichier. Disponible dans l'interface et en ligne de commande (`sw1tch masquer`). |
-| Installation simple | Fichiers prêts pour Windows, Linux et macOS, avec leur empreinte SHA-256. En cours. |
+| Installation simple | [Fichiers prêts](https://github.com/samhan-io/sw1tch/releases/tag/v0.1.0) pour Windows, Linux et macOS, avec leur empreinte SHA-256. Disponible. |
 | Modifier dans l'outil | Renommer en lot, fusionner les doublons, corriger une règle. Prévu. |
 | Rapport PDF et comparaison | Un rapport à joindre au dossier, et l'écart entre deux conversions. Prévu. |
 

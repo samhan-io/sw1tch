@@ -1,12 +1,10 @@
 # Installer sur Linux
 
-!!! warning "Aucune version n'est publiée pour l'instant"
+## Télécharger et lancer
 
-    Pour le moment, il faut [compiler depuis les sources](../aide/compiler.md). La suite de cette page servira dès la première version publiée.
+Dernière version : [0.1.0](https://github.com/samhan-io/sw1tch/releases/tag/v0.1.0). On peut aussi [compiler depuis les sources](../aide/compiler.md).
 
-## Avec une version publiée
-
-Sur la page [Releases](https://github.com/samhan-io/sw1tch/releases), prendre `sw1tch-vX.Y.Z-linux-x64.tar.gz` (64 bits, Intel ou AMD) et `SHA256SUMS`. `X.Y.Z` est le numéro de version.
+Sur la page [Releases](https://github.com/samhan-io/sw1tch/releases), prendre `sw1tch-v0.1.0-linux-x64.tar.gz` (64 bits, Intel ou AMD) et `SHA256SUMS`.
 
 1. Vérifier la somme. La ligne du fichier doit finir par `OK`.
 
@@ -17,8 +15,8 @@ Sur la page [Releases](https://github.com/samhan-io/sw1tch/releases), prendre `s
 2. Décompresser et lancer :
 
     ```sh
-    tar -xzf sw1tch-vX.Y.Z-linux-x64.tar.gz
-    cd sw1tch-vX.Y.Z-linux-x64
+    tar -xzf sw1tch-v0.1.0-linux-x64.tar.gz
+    cd sw1tch-v0.1.0-linux-x64
     ./sw1tch
     ```
 

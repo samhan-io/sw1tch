@@ -1,6 +1,6 @@
 # Nouveautés
 
-## 0.1.0 (en préparation)
+## 0.1.0 (27 décembre 2026)
 
 Première version à télécharger, pour Windows, Linux et macOS. Un seul programme, rien à installer, rien ne sort du PC.
 
@@ -22,6 +22,10 @@ Première version à télécharger, pour Windows, Linux et macOS. Un seul progra
 - Contre-vérification de la conf produite, avec des flux d'essai avant et après.
 - Mots de passe et clés jamais recopiés : ils sont à ressaisir sur la cible.
 - Masquage d'une conf avant de la partager.
+
+**Documentation**
+
+- [Manuel en ligne](https://samhan-io.github.io/sw1tch/manuel/) : installation, première conversion, une page par produit, toutes les options.
 
 **À savoir**
 

@@ -6,7 +6,7 @@ sw1tch est un seul programme. Il n'y a pas d'installeur : on le décompresse et 
 
 ## Choisir le fichier
 
-Les fichiers sont sur la page [Releases](https://github.com/samhan-io/sw1tch/releases). Si la page est vide, aucune version n'est encore publiée : [compiler soi-même](https://github.com/samhan-io/sw1tch#compiler-et-tester).
+Les fichiers sont sur la page [Releases](https://github.com/samhan-io/sw1tch/releases). On peut aussi [compiler soi-même](https://github.com/samhan-io/sw1tch#compiler-et-tester).
 
 `X.Y.Z` est le numéro de version.
 
