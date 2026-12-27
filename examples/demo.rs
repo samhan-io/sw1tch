@@ -38,6 +38,13 @@ fn main() {
             d.push(format!("\"/api/masquer/{dir}/{prives}\":{m}"));
         }
     }
+    let brut = demande(p, "GET", "/api/exemple/adc", "");
+    let texte = J::T(J::lire(&brut).unwrap().get("text").texte().into()).ecrire();
+    d.push(format!("\"/api/exemple/adc\":{brut}"));
+    for cible in ["f5", "fortiadc"] {
+        let conv = demande(p, "POST", "/api/adc", &format!("{{\"text\":{texte},\"target\":\"{cible}\"}}"));
+        d.push(format!("\"/api/adc/{cible}\":{conv}"));
+    }
     // Dans une balise script, « < » n'apparaît que dans les textes : on l'écrit autrement.
     let donnees = d.join(",").replace('<', "\\u003c");
 

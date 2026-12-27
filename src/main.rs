@@ -320,14 +320,13 @@ fn repartiteur(args: &[String]) -> Result<u8, String> {
         std::fs::write(f, t).map_err(|e| format!("{} : {e}", f.display()))?;
         println!("Écrit : {}", f.display());
     }
-    println!("{} service(s) et {} pool(s) repris, {} point(s) à vérifier.", r.adc.services.len(), r.adc.pools.len(), r.a_verifier());
+    println!("{}", r.bilan_texte());
     let l = r.a_regler();
     if l.is_empty() {
-        println!("À relire, puis à essayer sur un équipement de test.");
+        println!("{}", r.alerte());
         return Ok(0);
     }
-    let [bloques, elargis, autres] = r.bilan();
-    eprintln!("ATTENTION, avant la mise en production : {bloques} trafic(s) bloqué(s), {elargis} accès élargi(s), {autres} autre(s) point(s). Détail en tête du rapport :");
+    eprintln!("{} Détail en tête du rapport :", r.alerte());
     for (lieu, nom, m) in &l {
         eprintln!("  {lieu}{}{nom} : {m}", if nom.is_empty() { "" } else { ", " });
     }

@@ -134,7 +134,12 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
 .auto{flex:none}.auto table{min-width:0}
 .fich{flex:1;min-height:260px;display:flex;flex-direction:column}
 .appl{padding:10px 12px;border-top:1px solid var(--line);background:var(--alt)}
-#masque,#m-res:not([hidden]){display:flex;flex-direction:column;gap:10px}
+#masque,#m-res:not([hidden]),#lb,#lb-res:not([hidden]){display:flex;flex-direction:column;gap:10px}
+#lb .fich,#lb .saisie{flex:none;min-height:0}#lb pre{flex:none;min-height:0;max-height:360px}#lb textarea{flex:none;height:220px}
+#lb .box{flex:none}#lb .bar h2,#lb .bar>span{min-width:0;overflow-wrap:anywhere}
+#lb .liste li{align-items:flex-start}#lb .liste li>div{flex:1;min-width:0;overflow-wrap:anywhere}
+#lb .grille{flex:none;max-height:70vh}@media(min-width:1000px){#lb .grille table{min-width:0!important}}
+.chiffres>div.alarme{background:var(--bad);color:var(--bg);font-weight:600}
 #masque .fich{flex:none;min-height:0}#masque pre{flex:none;min-height:0;max-height:360px}#masque textarea{flex:none;height:220px}
 #masque .liste li>span{min-width:0;overflow-wrap:anywhere}#masque .bar h2,#masque .bar>span{min-width:0;overflow-wrap:anywhere}
 @media(max-width:1500px){#detail{position:absolute;right:0;top:0;bottom:0;width:min(400px,90%);z-index:4;box-shadow:-6px 0 14px #0003}}
@@ -211,6 +216,22 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
         <div id="m-msg" role="status"></div>
         <div id="m-res" hidden></div>
       </div>
+      <div id="lb" hidden>
+        <div class="sens">
+          <div class="seg" role="group" aria-label="Cible de la conversion">
+            <button type="button" id="c-f5" aria-pressed="true">F5 LTM</button>
+            <button type="button" id="c-fortiadc" aria-pressed="false">FortiADC</button>
+          </div>
+          <span class="mute">La source est reconnue toute seule.</span>
+        </div>
+        <section class="box saisie">
+          <div class="bar"><h2 id="lb-t">Conf du load balancer</h2><span id="lb-noms" class="mute"></span><span class="sp"></span><button type="button" id="lb-sample">Charger l'exemple</button><button type="button" id="lb-pick">Ouvrir un fichier</button><input id="lb-file" type="file" hidden></div>
+          <textarea id="lb-in" spellcheck="false" aria-labelledby="lb-t" placeholder="Coller la conf ici (haproxy.cfg), ou déposer le fichier."></textarea>
+          <div class="appl outils"><span class="sp"></span><button type="button" class="pri" id="lb-go">Convertir</button></div>
+        </section>
+        <div id="lb-msg" role="status"></div>
+        <div id="lb-res" hidden></div>
+      </div>
     </main>
     <aside id="detail" aria-label="Détail" hidden></aside>
   </div>
@@ -251,6 +272,7 @@ function sections() {
   const r = res, todo = r ? r.trace.filter(t => t.todo).length : 0, vpn = r ? r.trace.filter(estVpn).length : 0, a = r && attenteVerif();
   return [
     ['Conversion', 'entree', [['source', 'Conf source'], ['interfaces', 'Interfaces', ifs.length]]],
+    ['Load balancer', 'entree', [['lb', 'Convertir une conf', lres && lres.todo.length || undefined, true]]],
     ['Partage', 'fichier', [['masquer', 'Masquer une conf']]],
     ['Résultat', 'bilan', [['synthese', 'Synthèse'], ['a-regler', 'À régler', r && todo, todo], ['regles', 'Règles', r && r.trace.length - vpn], ...(vpn ? [['tunnels', 'Tunnels VPN', vpn]] : [])]],
     ['Contrôle', 'controle', [['verification', 'Contre-vérification', r && r.verify && a.w + a.o, r && a.w + a.o], ['points', 'Points d\'attention', r && r.issues.length + r.skipped.length], ['audit', 'Audit de la source', r && r.audit.length], ['renommages', 'Renommages', r && r.renamed.length]]],
@@ -279,13 +301,13 @@ function ouvrir(focus) {
 }
 function dessiner() {
   menu(); fermer(); grille = null;
-  const src = vue === 'source', m = vue === 'masquer', D = $('dyn'); $('source').hidden = !src; D.hidden = src || m; D.replaceChildren();
-  // L'écran de masquage a ses propres boutons et messages : ceux de la conversion attendent son retour.
-  $('masque').hidden = !m; $('go').hidden = $('sens').hidden = $('msg').hidden = m;
+  const src = vue === 'source', m = vue === 'masquer', b = vue === 'lb', D = $('dyn'); $('source').hidden = !src; D.hidden = src || m || b; D.replaceChildren();
+  // Les écrans de masquage et de load balancer ont leurs propres boutons et messages : ceux de la conversion attendent son retour.
+  $('masque').hidden = !m; $('lb').hidden = !b; $('go').hidden = $('sens').hidden = $('msg').hidden = m || b;
   const s = sections().find(x => x[2].some(y => y[0] === vue)) || ['Résultat'], id = vue.startsWith('fichier-') ? 'fichier' : vue;
-  const [titre, desc] = TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || m || vue === 'interfaces' || res ? desc : '';
+  const [titre, desc] = TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || m || b || vue === 'interfaces' || res ? desc : '';
   $('fil').textContent = `${s[0]} / ${$('titre').textContent}`; $('main').scrollTop = 0;
-  if (src || m) return;
+  if (src || m || b) return;
   if (!res && vue !== 'interfaces') { D.append(el('div', 'box vide', el('p', '', 'Aucune conversion pour l\'instant.')), el('div', '', bouton('Aller à la conf source', () => aller('source')))); return; }
   VUES[id](D);
 }
@@ -390,6 +412,7 @@ const TITRES = {
   audit: ['Audit de la source', 'Analyse de la conf d\'origine. Rien n\'est supprimé automatiquement.'],
   renommages: ['Renommages', 'Objets dont le nom a dû changer.'],
   fichier: ['Fichier', ''],
+  lb: ['Conversion d\'un load balancer', 'Convertir la conf d\'un load balancer vers F5 LTM ou FortiADC. Cette conversion est à part : celle du pare-feu n\'est pas touchée.'],
   masquer: ['Masquer une conf', 'Obtenir une copie sans secrets, noms ni adresses publiques, pour la partager. Donner ensemble les fichiers d\'une même conf, une marque à la fois. sw1tch n\'écrit rien sur le disque.'],
 };
 const rapport = () => bouton('Exporter le rapport (CSV)', report);
@@ -545,7 +568,7 @@ async function run() {
   const me = ++turn; let j; msg('Conversion en cours…');
   const envoi = ifs.map(r => ({ src: r.src.trim(), dst: r.dst.trim(), ip: r.ip.trim(), wan: r.wan })).filter(r => r.src);
   try { j = await api('/api/convertir', { text, dir, ifaces: envoi, vdom: $('vdom').value, slot: +$('slot').value || 9, keep: $('keep').checked, fortios: $('fos').value.trim(), model: $('mod').value.trim(), sns: $('sns').value.trim(), target: cible ? cible.text : '' }); }
-  catch (e) { if (me === turn) { clear(); msg('La conversion a échoué : ' + e.message, 'bad'); } return; }
+  catch (e) { if (me === turn) { clear(); msg('La conversion a échoué : ' + e.message, 'bad', e.message.includes('« Load balancer »') ? ['Load balancer', 'lb'] : null); } return; }
   // Une saisie ou une autre conversion est passée entre-temps : ce résultat est périmé.
   if (me !== turn) { if ($('msg').textContent === 'Conversion en cours…') msg(PERIME, 'warn'); return; }
   const inverse = j.dir !== dir; if (inverse) setDir(j.dir, true);
@@ -638,6 +661,50 @@ $('m-pick').onclick = () => $('m-file').click(); $('m-file').onchange = e => { a
 $('m-in').oninput = $('m-prives').onchange = mchange; $('m-go').onclick = masquer;
 $('m-ajout').onclick = () => { if (!$('m-in').value.trim()) { mdire('Coller d\'abord une conf.', 'warn'); return; } mf.push({ name: '', text: $('m-in').value }); $('m-in').value = ''; mliste(); mchange(); $('m-in').focus(); };
 
+// ---- Load balancer : un écran à part, avec sa saisie, sa cible et son résultat.
+let lres = null, lturn = 0, lvers = 'f5';
+const ldire = (t, c, lien) => $('lb-msg').replaceChildren(...(t ? [el('div', 'outils', etat(t, c || 'mute'), lien ? bouton(lien[0], () => aller(lien[1])) : null)] : []));
+function lchange() { lturn++; const avait = !!lres; lres = null; delete G.lb; $('lb-res').hidden = true; $('lb-res').replaceChildren(); ldire(avait ? 'Saisie ou cible modifiée : cliquer sur Convertir.' : '', 'warn'); if (avait) menu(); }
+const lpre = f => {
+  const dl = bouton('Télécharger', () => save(f.name, f.text, f.name.endsWith('.csv') ? 'text/csv;charset=utf-8' : undefined)), out = el('pre', '', f.text.replace(/^\uFEFF/, ''));
+  dl.setAttribute('aria-label', 'Télécharger ' + f.name); out.tabIndex = 0; out.setAttribute('aria-label', 'Aperçu de ' + f.name);
+  return el('section', 'box fich', el('div', 'bar', el('h2', '', f.name), el('span', 'mute', pl(f.text.trimEnd().split('\n').length, 'ligne')), el('span', 'sp'), dl), out);
+};
+function lresultat(j) {
+  lres = j; const R = $('lb-res'), s = j.stats, regler = j.todo.length; R.hidden = false;
+  const S = (n, t, c, alarme) => el('div', alarme && n ? 'alarme' : '', el('b', alarme && n ? '' : n ? c : 'mute', icone(n ? c : 'ok'), nb(n)), t);
+  ldire(`Conf ${j.source} reconnue. ${j.alert}`, regler ? 'bad' : 'ok');
+  const bilan = boite('Synthèse', el('div', 'chiffres', S(s.blocked, 'trafic(s) bloqué(s)', 'bad', true), S(s.widened, 'accès élargi(s)', 'bad', true), S(s.other, 'autre(s) point(s) à régler', 'bad')),
+    el('p', 'lus', ...[pl(s.services, 'service'), pl(s.pools, 'pool'), pl(s.verify, 'point') + ' à vérifier'].map(x => el('span', '', x))),
+    el('div', 'appl outils', el('span', '', j.summary), el('span', 'sp'), bouton('Télécharger ' + j.file.name, () => save(j.file.name, j.file.text)), bouton('Exporter le rapport (CSV)', () => save(j.report.name, j.report.text, 'text/csv;charset=utf-8'))));
+  const liste = regler ? el('ul', 'liste', ...j.todo.map(x => { const i = icone('bad'); i.classList.add('bad'); return el('li', '', i, el('div', '', el('div', '', el('b', 'bad', x.effect), el('span', 'mute', ` · ${x.where}${x.name ? ', ' + x.name : ''}`)), el('div', '', x.msg))); }))
+    : el('p', 'vide', 'Rien de bloquant. ' + j.alert);
+  const tab = el('div', 'appl outils'); tab.style.display = 'grid'; tab.style.gridTemplateColumns = 'minmax(0,1fr)';
+  R.replaceChildren(bilan, boite('À régler avant la mise en production', liste), boite('Détail par élément', tab), lpre(j.file), lpre(j.report));
+  const marques = r => [etat(r.state, r.state === 'À la main' ? 'bad' : r.state === 'À vérifier' ? 'warn' : r.state === 'Reprise' ? 'ok' : 'mute'), ...(r.blocked ? [el('div', '', etat('Bloqué', 'bad'))] : []), ...(r.widened ? [el('div', '', etat('Accès élargi', 'bad'))] : [])];
+  tableau(tab, { id: 'lb', titre: 'Détail par élément', rows: j.rows, vide: 'Aucun élément.', large: 980,
+    filtres: [['Tout'], ['Bloqué', r => r.blocked], ['Accès élargi', r => r.widened], ...['À la main', 'À vérifier', 'Reprise', 'Sans effet', 'Info'].filter(e => j.rows.some(r => r.state === e)).map(e => [e, r => r.state === e])],
+    cols: [{ t: 'Type', w: 72, v: r => r.kind }, { t: 'Source', w: 128, v: r => r.from }, { t: 'Nom', w: 110, v: r => r.name }, { t: 'Résultat', w: 120, v: r => r.to }, { t: 'État', w: 124, v: r => r.state, c: marques }, { t: 'Détail', v: r => r.detail }] });
+  menu(); R.querySelector('h2').focus();
+}
+async function lconvertir() {
+  const text = $('lb-in').value; if (!text.trim()) { ldire('Coller une conf ou charger un exemple.', 'warn'); return; }
+  lchange(); const me = lturn; ldire('Conversion en cours…');
+  try { const j = await api('/api/adc', { text, target: lvers }); if (me === lturn) lresultat(j); }
+  catch (e) { if (me === lturn) ldire('La conversion a échoué : ' + e.message, 'bad', e.message.includes('« Conf source »') ? ['Ouvrir la conf source', 'source'] : null); }
+}
+function lsaisie(text, nom) { $('lb-in').value = text; $('lb-noms').textContent = $('lb-noms').title = nom; lchange(); }
+async function louvrir(files) {
+  if (files.length !== 1) { ldire('Un seul fichier à la fois.', 'bad'); return; }
+  const f = files[0]; if (f.size > 60e6) { ldire(f.name + ' dépasse 60 Mo.', 'bad'); return; }
+  let t; try { t = await texteDe(f); } catch (e) { console.error(e); ldire('Lecture impossible : ' + f.name + '.', 'bad'); return; }
+  lsaisie(t, f.name); await lconvertir();
+}
+for (const c of ['f5', 'fortiadc']) $('c-' + c).onclick = () => { if (lvers === c) return; lvers = c; for (const k of ['f5', 'fortiadc']) $('c-' + k).setAttribute('aria-pressed', k === c); lchange(); };
+$('lb-pick').onclick = () => $('lb-file').click(); $('lb-file').onchange = e => { louvrir([...e.target.files]); e.target.value = ''; };
+$('lb-in').oninput = () => { $('lb-noms').textContent = $('lb-noms').title = ''; lchange(); }; $('lb-go').onclick = lconvertir;
+$('lb-sample').onclick = async () => { try { lsaisie((await api('/api/exemple/adc')).text, 'Exemple'); await lconvertir(); } catch (e) { ldire(e.message, 'bad'); } };
+
 $('d-sns').onclick = () => dir !== 'sns' && setDir('sns'); $('d-fgt').onclick = () => dir !== 'fgt' && setDir('fgt');
 $('sample').onclick = async () => { try { const s = await api('/api/exemple/' + dir); setRows(s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; await convertir(); } catch (e) { msg(e.message, 'bad'); } };
 $('go').onclick = convertir; $('in').oninput = () => { $('noms').textContent = $('noms').title = ''; touched(); };
@@ -647,7 +714,7 @@ $('pick').onclick = () => $('file').click(); $('file').onchange = e => { read([.
 const fichiers = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 ondragover = e => { if (fichiers(e)) { e.preventDefault(); document.body.classList.add('depot'); } };
 ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove('depot'); };
-ondrop = e => { document.body.classList.remove('depot'); if (fichiers(e)) { e.preventDefault(); if (e.dataTransfer.files.length) (vue === 'masquer' ? ajouter : read)([...e.dataTransfer.files]); } };
+ondrop = e => { document.body.classList.remove('depot'); if (fichiers(e)) { e.preventDefault(); if (e.dataTransfer.files.length) (vue === 'masquer' ? ajouter : vue === 'lb' ? louvrir : read)([...e.dataTransfer.files]); } };
 $('replier').onclick = () => replier(!document.body.classList.contains('replie'));
 $('saut').onclick = e => { e.preventDefault(); $('titre').focus(); };
 $('main').onclick = () => { if (etroit.matches) replier(true); };

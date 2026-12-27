@@ -32,7 +32,7 @@ Load balancers, en ligne de commande.
 
 | Fonction | Avancement | Il manque |
 |---|---|---|
-| HAProxy → F5 LTM et FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement, et l'interface. Les pages protégées par mot de passe sont bloquées, à refaire à la main |
+| HAProxy → F5 LTM et FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Disponible dans l'interface et en ligne de commande. Les pages protégées par mot de passe sont bloquées, à refaire à la main |
 
 ## En cours
 

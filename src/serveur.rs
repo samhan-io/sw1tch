@@ -4,7 +4,7 @@
 
 use crate::json::J;
 use crate::modele::LigneIface;
-use crate::{cible, convertir, detecter, exemples, lit_fgt, masque, modeles, Options};
+use crate::{adc, cible, convertir, detecter, exemples, lit_fgt, masque, modeles, Options};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -105,8 +105,9 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
         ("GET", "/") => Ok(Reponse(200, "text/html", PAGE.into())),
         ("GET", "/api/exemple/sns") => Ok(json(exemple(false))),
         ("GET", "/api/exemple/fgt") => Ok(json(exemple(true))),
+        ("GET", "/api/exemple/adc") => Ok(json(J::O(vec![("text", J::T(adc::EXEMPLE_HAPROXY.into()))]))),
         ("GET", "/api/modeles") => Ok(json(J::O(vec![("fgt", liste_modeles(true)), ("sns", liste_modeles(false))]))),
-        ("POST", "/api/convertir" | "/api/cible" | "/api/masquer") => {
+        ("POST", "/api/convertir" | "/api/cible" | "/api/masquer" | "/api/adc") => {
             if !genre.starts_with("application/json") {
                 return Ok(erreur(400, "Format inattendu."));
             }
@@ -120,6 +121,7 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
                 let r = match chemin.as_str() {
                     "/api/cible" => lire_cible(&q),
                     "/api/masquer" => masquage(&q),
+                    "/api/adc" => load_balancer(&q),
                     _ => conversion(&q),
                 };
                 r.map_or_else(|m| erreur(400, &m), json)
@@ -146,7 +148,11 @@ fn lire_cible(q: &J) -> Result<J, String> {
 }
 fn conversion(q: &J) -> Result<J, String> {
     let texte = q.get("text").texte();
-    let fgt = detecter(texte).unwrap_or(q.get("dir").texte() == "fgt");
+    let reconnu = detecter(texte);
+    if let (None, Some(s)) = (reconnu, adc::source(texte)) {
+        return Err(format!("Ceci est une conf de load balancer ({s}), pas de pare-feu : utiliser l'écran « Load balancer »."));
+    }
+    let fgt = reconnu.unwrap_or(q.get("dir").texte() == "fgt");
     let opt = Options {
         ifaces: q.get("ifaces").liste().iter().map(|i| LigneIface {
             src: i.get("src").texte().into(), dst: i.get("dst").texte().into(), ip: i.get("ip").texte().into(), wan: i.get("wan").vrai(),
@@ -161,6 +167,36 @@ fn conversion(q: &J) -> Result<J, String> {
     };
     let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
     Ok(J::O(vec![("dir", nom(fgt)), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))
+}
+/// Conversion d'un load balancer. La source est reconnue par la bibliothèque.
+fn load_balancer(q: &J) -> Result<J, String> {
+    let texte = q.get("text").texte();
+    let vers = adc::Cible::lire(q.get("target").texte()).ok_or("Cible inconnue : f5 ou fortiadc.")?;
+    let source = adc::source(texte);
+    if let (None, Some(fgt)) = (source, detecter(texte)) {
+        return Err(format!("Ceci est une conf de pare-feu ({}), pas de load balancer : utiliser l'écran « Conf source ».", if fgt { "FortiGate" } else { "Stormshield" }));
+    }
+    let r = adc::convertir(texte, vers)?;
+    let t = |s: &str| J::T(s.into());
+    let [bloques, elargis, autres] = r.bilan();
+    let todo = r.a_regler().into_iter().map(|(lieu, nom, m)| J::O(vec![("where", J::T(lieu)), ("name", J::T(nom)), ("effect", t(adc::effet(&m))), ("msg", J::T(m))]));
+    // Le bilan et les points à régler ont leur propre affichage : le tableau montre le reste du rapport.
+    let lignes = r.cellules().into_iter().filter(|c| c[0] != "Bilan" && c[0] != "À régler avant la mise en production").map(|c| {
+        let [kind, from, name, to, state, detail] = c;
+        let (blocked, widened) = (detail.contains(adc::modele::BLOQUE), detail.contains("ACCÈS ÉLARGI"));
+        J::O(vec![("kind", J::T(kind)), ("from", J::T(from)), ("name", J::T(name)), ("to", J::T(to)), ("state", J::T(state)), ("detail", J::T(detail)), ("blocked", J::B(blocked)), ("widened", J::B(widened))])
+    });
+    let n = |x: usize| J::N(x as f64);
+    Ok(J::O(vec![
+        ("source", t(source.unwrap_or_default())),
+        ("summary", J::T(r.bilan_texte())),
+        ("alert", J::T(r.alerte())),
+        ("stats", J::O(vec![("services", n(r.adc.services.len())), ("pools", n(r.adc.pools.len())), ("verify", n(r.a_verifier())), ("blocked", n(bloques)), ("widened", n(elargis)), ("other", n(autres))])),
+        ("todo", J::L(todo.collect())),
+        ("rows", J::L(lignes.collect())),
+        ("file", J::O(vec![("name", t(r.fichier.nom)), ("text", t(&r.fichier.texte))])),
+        ("report", J::O(vec![("name", t("rapport-migration.csv")), ("text", J::T(r.rapport()))])),
+    ]))
 }
 /// Copies masquées, sous un nom neutre : du nom d'origine, seule l'extension sert, et il n'est jamais rendu.
 /// En cas de refus, aucune copie ni table. La table va avec ses copies : un second masquage en ferait d'autres.

@@ -123,3 +123,67 @@ fn masquage() {
     c.read_to_string(&mut s).unwrap();
     assert!(s.starts_with("HTTP/1.1 413 "), "{s}");
 }
+
+#[test]
+fn load_balancer() {
+    let l = serveur::ecouter(0).unwrap();
+    let p = l.local_addr().unwrap().port();
+    std::thread::spawn(|| serveur::servir(l));
+    let ici = format!("Host: 127.0.0.1:{p}");
+    let genre = "Content-Type: application/json";
+    let demander = |chemin: &str, champs: Vec<(&'static str, J)>| demande(p, &format!("POST {chemin} HTTP/1.1\r\n{ici}\r\n{genre}"), &J::O(champs).ecrire());
+    let lb = |texte: &str, cible: &str| demander("/api/adc", vec![("text", J::T(texte.into())), ("target", J::T(cible.into()))]);
+    let corps = |r: &str| J::lire(r.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    let ex = sw1tch::adc::EXEMPLE_HAPROXY;
+
+    let r = demande(p, &format!("GET /api/exemple/adc HTTP/1.1\r\n{ici}"), "");
+    assert_eq!(corps(&r).get("text").texte(), ex);
+    for (cible, c) in [("f5", sw1tch::adc::Cible::F5), ("fortiadc", sw1tch::adc::Cible::FortiAdc)] {
+        let r = lb(ex, cible);
+        assert!(r.starts_with("HTTP/1.1 200 "), "{r}");
+        let (j, attendu) = (corps(&r), sw1tch::adc::convertir(ex, c).unwrap());
+        assert_eq!(j.get("source").texte(), "HAProxy");
+        assert_eq!(j.get("file").get("text").texte(), attendu.fichier.texte);
+        assert_eq!(j.get("report").get("text").texte(), attendu.rapport());
+        assert_eq!(j.get("alert").texte(), attendu.alerte());
+        assert_eq!(j.get("todo").liste().len(), attendu.a_regler().len());
+        assert!(!j.get("rows").liste().is_empty());
+    }
+
+    // Accès élargi et trafic bloqué : en tête, et marqués.
+    let risque = "defaults\n mode http\nfrontend f\n bind 192.0.2.1:80\n acl liste src -f /etc/liste\n http-request deny if !liste\n http-request auth unless { http_auth(comptes) }\n default_backend b\nbackend b\n server s 192.0.2.2:80\nuserlist comptes\n user a password $6$SecretFictif\n";
+    let r = lb(risque, "f5");
+    assert!(r.starts_with("HTTP/1.1 200 ") && !r.contains("SecretFictif"), "{r}");
+    let j = corps(&r);
+    for x in ["blocked", "widened"] {
+        assert!(matches!(j.get("stats").get(x), J::N(n) if *n > 0.0), "{x} : {r}");
+    }
+    assert_eq!(j.get("todo").liste()[0].get("effect").texte(), sw1tch::adc::modele::BLOQUE);
+
+    // Chaque écran renvoie vers l'autre.
+    let r = lb(sw1tch::exemples::FORTIGATE, "f5");
+    assert!(r.starts_with("HTTP/1.1 400 ") && r.contains("Conf source"), "{r}");
+    let r = lb(sw1tch::exemples::STORMSHIELD, "fortiadc");
+    assert!(r.starts_with("HTTP/1.1 400 ") && r.contains("Stormshield"), "{r}");
+    let r = demander("/api/convertir", vec![("text", J::T(ex.into())), ("dir", J::T("fgt".into()))]);
+    assert!(r.starts_with("HTTP/1.1 400 ") && r.contains("Load balancer"), "{r}");
+
+    for (texte, cible) in [("", "f5"), ("bonjour", "f5"), (ex, "autre")] {
+        assert!(lb(texte, cible).starts_with("HTTP/1.1 400 "), "{texte}/{cible}");
+    }
+    let q = r#"{"text":"x","target":"f5"}"#;
+    let post = "POST /api/adc HTTP/1.1";
+    for (tete, code) in [
+        (format!("{post}\r\n{ici}\r\n{genre}\r\nOrigin: https://example.com"), 403),
+        (format!("{post}\r\nHost: example.com:{p}\r\n{genre}"), 403),
+        (format!("{post}\r\n{ici}\r\nContent-Type: text/plain"), 400),
+        (format!("GET /api/adc HTTP/1.1\r\n{ici}"), 404),
+    ] {
+        assert!(demande(p, &tete, q).starts_with(&format!("HTTP/1.1 {code} ")), "{tete}");
+    }
+    let mut c = TcpStream::connect(("127.0.0.1", p)).unwrap();
+    write!(c, "{post}\r\n{ici}\r\n{genre}\r\nContent-Length: 200000001\r\n\r\n").unwrap();
+    let mut s = String::new();
+    c.read_to_string(&mut s).unwrap();
+    assert!(s.starts_with("HTTP/1.1 413 "), "{s}");
+}

@@ -2,7 +2,7 @@
 const AVIS = 'Démo : seule la conf d\'exemple est convertie ici. Pour essayer la vôtre, installer sw1tch sur votre PC.';
 window.reponseDemo = async (chemin, o) => {
   const q = o && o.body ? JSON.parse(o.body) : {};
-  const cle = chemin === '/api/convertir' ? chemin + '/' + dir : chemin === '/api/masquer' ? `${chemin}/${dir}/${!!q.prives}` : chemin;
+  const cle = chemin === '/api/convertir' ? chemin + '/' + dir : chemin === '/api/masquer' ? `${chemin}/${dir}/${!!q.prives}` : chemin === '/api/adc' ? `${chemin}/${q.target}` : chemin;
   const j = Object.hasOwn(DEMO, cle) ? structuredClone(DEMO[cle]) : { erreur: AVIS };
   return { ok: !j.erreur, json: async () => j };
 };
@@ -20,7 +20,8 @@ run = async () => {
   const ok = await exemple(); msg(AVIS, 'warn'); return ok;
 };
 // Pas de vraie conf dans une page web : ni collage, ni fichier.
-$('in').readOnly = $('m-in').readOnly = true; $('m-ajout').hidden = true;
+$('in').readOnly = $('m-in').readOnly = $('lb-in').readOnly = true; $('m-ajout').hidden = true;
+$('lb-pick').onclick = () => ldire(AVIS, 'warn');
 $('pick').onclick = () => msg(AVIS, 'warn'); $('m-pick').onclick = () => mdire(AVIS, 'warn');
 ondrop = e => { e.preventDefault(); document.body.classList.remove('depot'); msg(AVIS, 'warn'); };
 for (const d of ['sns', 'fgt']) $('d-' + d).onclick = async () => { if (dir === d) return; setDir(d); await exemple(); dessiner(); };
@@ -39,6 +40,7 @@ const TEXTES = {
   audit: 'Les défauts déjà présents dans la conf de départ : doublons, règles jamais atteintes.',
   renommages: 'Les noms changés parce que la cible ne les accepte pas.',
   fichier: 'Les fichiers produits, à relire puis à importer sur un équipement de test.',
+  lb: 'Convertir la conf d\'un load balancer, vers F5 LTM ou FortiADC. Ici, une conf d\'exemple.',
   masquer: 'Retirer secrets, noms et adresses publiques d\'une conf avant de la partager.',
 };
 const etapes = () => { const l = sections().flatMap(s => s[2].map(x => x[0])), f = l.find(x => x.startsWith('fichier-')); return Object.keys(TEXTES).map(k => k === 'fichier' ? f : k).filter(k => k && l.includes(k)); };
@@ -59,4 +61,5 @@ addEventListener('click', e => { const a = e.target.closest('a[href^="#"]'); if 
 const vraiFocus = HTMLElement.prototype.focus; let geste = false;
 for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { geste = true; }, { capture: true, once: true });
 HTMLElement.prototype.focus = function (o) { if (geste) vraiFocus.call(this, o); };
+lsaisie(DEMO['/api/exemple/adc'].text, 'Exemple'); lconvertir();
 exemple().then(() => { modeles = DEMO['/api/modeles']; ouvrir(false); });

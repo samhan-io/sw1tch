@@ -43,10 +43,26 @@ fn visible(s: &str) -> String {
     s.chars().filter(|c| !c.is_control() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect()
 }
 
+/// Nom de la source reconnue dans ce texte.
+pub fn source(texte: &str) -> Option<&'static str> {
+    lit_haproxy::reconnait(texte).then_some("HAProxy")
+}
+
+/// Ce que fait un point à régler : trafic coupé, accès trop ouvert, ou autre.
+pub fn effet(msg: &str) -> &'static str {
+    if msg.starts_with(BLOQUE) {
+        BLOQUE
+    } else if msg.contains("ACCÈS ÉLARGI") {
+        "Accès élargi"
+    } else {
+        "À la main"
+    }
+}
+
 /// Convertit une conf vers la cible demandée.
 pub fn convertir(texte: &str, cible: Cible) -> Result<Resultat, String> {
-    if !lit_haproxy::reconnait(texte) {
-        return Err("conf de répartiteur non reconnue (source acceptée : HAProxy)".into());
+    if source(texte).is_none() {
+        return Err("conf de load balancer non reconnue (source acceptée : HAProxy)".into());
     }
     let mut adc = lit_haproxy::lire(texte);
     if adc.services.is_empty() && adc.pools.is_empty() {
@@ -108,6 +124,18 @@ impl Resultat {
     pub fn a_verifier(&self) -> usize {
         self.lignes().iter().flat_map(|l| l.4).filter(|m| m.sev == "verify").count() + self.adc.points.iter().filter(|p| p.sev == "verify").count()
     }
+    /// Le décompte, dit de la même façon en ligne de commande et dans l'interface.
+    pub fn bilan_texte(&self) -> String {
+        format!("{} service(s) et {} pool(s) repris, {} point(s) à vérifier.", self.adc.services.len(), self.adc.pools.len(), self.a_verifier())
+    }
+    /// Ce qu'il faut faire avant d'importer.
+    pub fn alerte(&self) -> String {
+        let [bloques, elargis, autres] = self.bilan();
+        if bloques + elargis + autres == 0 {
+            return "À relire, puis à essayer sur un équipement de test.".into();
+        }
+        format!("ATTENTION, avant la mise en production : {bloques} trafic(s) bloqué(s), {elargis} accès élargi(s), {autres} autre(s) point(s).")
+    }
     /// Rapport CSV, mêmes colonnes que pour les pare-feu.
     pub fn rapport(&self) -> String {
         // Une cellule qui commence par = + - @ serait prise pour une formule.
@@ -116,14 +144,19 @@ impl Resultat {
             format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@']) { "'" } else { "" }, s.replace('"', "\"\""))
         };
         let mut l: Vec<[String; 6]> = vec![["Type", "Source", "Nom", "Résultat", "État", "Détail"].map(String::from)];
+        l.extend(self.cellules());
+        "\u{feff}".to_string() + &l.iter().map(|r| r.iter().map(|x| c(x)).collect::<Vec<_>>().join(";")).collect::<Vec<_>>().join("\r\n")
+    }
+    /// Lignes du rapport sans l'en-tête : type, source, nom, résultat, état, détail.
+    pub fn cellules(&self) -> Vec<[String; 6]> {
+        let mut l: Vec<[String; 6]> = vec![];
         let [bloques, elargis, autres] = self.bilan();
         if bloques + elargis + autres > 0 {
             let etat = if elargis > 0 { "Accès élargi" } else if bloques > 0 { BLOQUE } else { "À la main" };
             l.push(["Bilan".into(), String::new(), String::new(), String::new(), etat.into(), format!("{bloques} trafic(s) bloqué(s), {elargis} accès élargi(s), {autres} autre(s) point(s) à régler avant la mise en production.")]);
         }
         for (lieu, nom, m) in self.a_regler() {
-            let effet = if m.starts_with(BLOQUE) { BLOQUE } else if m.contains("ACCÈS ÉLARGI") { "Accès élargi" } else { "À la main" };
-            l.push(["À régler avant la mise en production".into(), lieu, nom, String::new(), effet.into(), m]);
+            l.push(["À régler avant la mise en production".into(), lieu, nom, String::new(), effet(&m).into(), m]);
         }
         for (genre, lieu, nom, vers, m) in self.lignes() {
             let etat = if m.iter().any(|m| m.sev == "manual") {
@@ -145,7 +178,7 @@ impl Resultat {
             };
             l.push(["Attention".into(), p.lieu.clone(), String::new(), String::new(), etat.into(), p.msg.clone()]);
         }
-        "\u{feff}".to_string() + &l.iter().map(|r| r.iter().map(|x| c(x)).collect::<Vec<_>>().join(";")).collect::<Vec<_>>().join("\r\n")
+        l.iter().map(|r| r.each_ref().map(|x| visible(x))).collect()
     }
 }
 

@@ -5,7 +5,7 @@ Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
 - **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens. Règles, NAT, interfaces, tunnels IPsec, BGP et OSPF.
-- **Load balancers** : **HAProxy → F5 LTM et FortiADC**, en ligne de commande.
+- **Load balancers** : **HAProxy → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 
 **[Essayer la démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo)** : la vraie interface, sur une conf d'exemple.
 
@@ -21,7 +21,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 |---|---|---|
 | Stormshield ⇄ FortiGate : règles, NAT, interfaces, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : BGP et OSPF | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
-| HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible en ligne de commande, en bêta |
+| HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 | SonicWall, Sophos, Palo Alto, OPNsense, pfSense | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
 | nginx, Apache → F5 LTM, FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Prévu |
 
@@ -155,7 +155,7 @@ sw1tch adc haproxy.cfg --vers f5 --sortie resultat
 sw1tch adc haproxy.cfg --vers fortiadc --sortie resultat
 ```
 
-Services, pools, serveurs, contrôles de santé, persistance, redirections, en-têtes et règles d'accès sont traduits. En ligne de commande seulement pour l'instant. Commencer par `rapport-migration.csv` : sa première ligne compte les trafics bloqués, les accès élargis et les autres points à régler.
+Services, pools, serveurs, contrôles de santé, persistance, redirections, en-têtes et règles d'accès sont traduits. Dans l'interface, menu « Load balancer » : ouvrir, coller ou déposer la conf (ou « Charger l'exemple »), choisir F5 LTM ou FortiADC, puis « Convertir ». Les trafics bloqués et les accès élargis s'affichent en tête ; la conf produite et le rapport se lisent et se téléchargent. En ligne de commande, commencer par `rapport-migration.csv` : sa première ligne compte les trafics bloqués, les accès élargis et les autres points à régler.
 
 - **Authentification : bloquée.** Une page protégée par mot de passe ou par certificat client obligatoire ne peut pas être reprise. La cible refuse ce trafic, au même endroit que dans HAProxy, jusqu'à ce que la protection y soit refaite.
 - **Autres protections perdues : ouvertes et signalées.** Une liste d'adresses rangée dans un fichier à part, par exemple, n'est pas lue : le service sort ouvert à tous, avec « accès élargi » dans le rapport. **À régler avant la mise en production.**
