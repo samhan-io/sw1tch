@@ -343,7 +343,7 @@ fn table_stormshield_embarquee() {
 #[test]
 fn table_fortigate_embarquee() {
     let l = modeles::tous(true);
-    assert_eq!((l.len(), l.iter().filter(|m| m.confirme).count()), (113, 66));
+    assert_eq!((l.len(), l.iter().filter(|m| m.confirme).count()), (113, 71));
     assert!(l.iter().filter(|m| m.confirme).all(|m| m.cible().is_some()));
     assert!(l.iter().filter(|m| !m.confirme).all(|m| m.cible().is_none() && m.ports.is_empty()));
     let c = modeles::trouver(&l, "60F").unwrap().cible().unwrap();
@@ -351,6 +351,9 @@ fn table_fortigate_embarquee() {
     for n in ["100F", "FortiGate-100F", "FG 100 F", "fg-100f"] {
         assert_eq!(modeles::trouver(&l, n).unwrap().nom, "FG-100F");
     }
+    // Variantes citées par leur page officielle ; les châssis à modules restent à confirmer.
+    assert!(modeles::trouver(&l, "3801G").unwrap().cible().unwrap().port("port22").is_some());
+    assert!(modeles::trouver(&l, "7081F").unwrap().cible().is_none());
     // Les ports d'administration passent en dernier.
     let c = modeles::trouver(&l, "4200F").unwrap().cible().unwrap();
     assert_eq!(c.ports[0].nom, "port1");

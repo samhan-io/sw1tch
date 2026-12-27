@@ -86,14 +86,14 @@ FG-3500G	confirmé	mgmt1,mgmt2,ha1,ha2,wan1,wan2,port1-port32	wan1,wan2	mgmt1,mg
 FG-3501G	confirmé	mgmt1,mgmt2,ha1,ha2,wan1,wan2,port1-port32	wan1,wan2	mgmt1,mgmt2,ha1,ha2	
 FG-3700F	confirmé	mgmt1,mgmt2,ha1,ha2,port1-port26		mgmt1,mgmt2,ha1,ha2	
 FG-3701F	confirmé	mgmt1,mgmt2,ha1,ha2,port1-port26		mgmt1,mgmt2,ha1,ha2	
-FG-3800G	partiel				
-FG-3801G	partiel				
+FG-3800G	confirmé	mgmt1,mgmt2,ha1,ha2,ha3,ha4,wan1,wan2,port1-port22	wan1,wan2	mgmt1,mgmt2,ha1,ha2,ha3,ha4	fortilink=port17,port18
+FG-3801G	confirmé	mgmt1,mgmt2,ha1,ha2,ha3,ha4,wan1,wan2,port1-port22	wan1,wan2	mgmt1,mgmt2,ha1,ha2,ha3,ha4	fortilink=port17,port18
 FG-4200F	confirmé	mgmt1,mgmt2,ha1,ha2,aux1,aux2,port1-port24		mgmt1,mgmt2,ha1,ha2	
 FG-4201F	confirmé	mgmt1,mgmt2,ha1,ha2,aux1,aux2,port1-port24		mgmt1,mgmt2,ha1,ha2	
 FG-4400F	confirmé	mgmt1,mgmt2,ha1,ha2,aux1,aux2,port1-port28		mgmt1,mgmt2,ha1,ha2	
 FG-4401F	confirmé	mgmt1,mgmt2,ha1,ha2,aux1,aux2,port1-port28		mgmt1,mgmt2,ha1,ha2	
-FG-4800F	partiel				
-FG-4801F	partiel				
+FG-4800F	confirmé	mgmt1,mgmt2,ha1,ha2,aux1,aux2,port1-port28		mgmt1,mgmt2,ha1,ha2	
+FG-4801F	confirmé	mgmt1,mgmt2,ha1,ha2,aux1,aux2,port1-port28		mgmt1,mgmt2,ha1,ha2	
 FG-6001F	confirmé	mgmt1,mgmt2,mgmt3,ha1,ha2,port1-port28		mgmt1,mgmt2,mgmt3,ha1,ha2	
 FG-6300F	confirmé	mgmt1,mgmt2,mgmt3,ha1,ha2,port1-port28		mgmt1,mgmt2,mgmt3,ha1,ha2	
 FG-6301F	confirmé	mgmt1,mgmt2,mgmt3,ha1,ha2,port1-port28		mgmt1,mgmt2,mgmt3,ha1,ha2	
@@ -106,7 +106,7 @@ FGR-60F	confirmé	internal1-internal4,wan1,wan2	wan1,wan2		internal=internal4
 FGR-60F-3G4G	partiel				
 FGR-60G	confirmé	lan1-lan4,wan1,wan2,sfp1,sfp2	wan1,wan2		internal=lan1,lan2
 FGR-60G-5G	partiel				
-FGR-60G-M12	partiel				
+FGR-60G-M12	confirmé	lan1-lan4,wan1,wan2,sfp1,sfp2	wan1,wan2		internal=lan1,lan2
 FGR-60G-5G-M12	partiel				
 FGR-70F	confirmé	lan1-lan4,wan1,wan2,sfp1,sfp2	wan1,wan2		internal=lan3,lan4
 FGR-70F-3G4G	partiel				
