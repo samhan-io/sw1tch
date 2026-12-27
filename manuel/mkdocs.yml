@@ -62,6 +62,7 @@ nav:
       - Interfaces et ports de la cible: pare-feu/interfaces.md
       - NAT: pare-feu/nat.md
       - IPsec: pare-feu/ipsec.md
+      - Accès distant (VPN SSL): pare-feu/acces-distant.md
       - BGP et OSPF: pare-feu/bgp-ospf.md
       - SD-WAN: pare-feu/sd-wan.md
       - Utilisateurs, LDAP et RADIUS: pare-feu/utilisateurs.md

@@ -37,4 +37,4 @@ Deux groupes ou comptes que la cible confondrait ne sont pas repris.
 
 ## Non repris
 
-TACACS+, SAML, Kerberos, certificats, invités, groupes renvoyés par RADIUS, second facteur, blocage par utilisateur vers FortiGate. Les agents SSO sont à réinstaller. Le VPN SSL n'est pas encore converti.
+TACACS+, SAML, Kerberos, certificats, invités, groupes renvoyés par RADIUS, second facteur, blocage par utilisateur vers FortiGate. Les agents SSO sont à réinstaller. Pour le VPN SSL, voir [Accès distant](acces-distant.md).

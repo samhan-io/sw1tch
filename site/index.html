@@ -384,6 +384,7 @@ tbody td{border-left:4px solid var(--line)}
 <li>VLAN, agrégats (LACP, redondant), loopbacks, avec leurs adresses</li>
 <li>Tunnels IPsec site à site, avec leurs réglages</li>
 <li>Utilisateurs, groupes, serveurs LDAP et RADIUS, sans aucun mot de passe</li>
+<li>Accès distant : VPN SSL FortiGate vers Stormshield, VPN SSL Stormshield vers IPsec IKEv2 (client à changer sur chaque PC)</li>
 <li>Audit de la source : règles masquées ou redondantes, services exposés, objets inutilisés</li>
 </ul>
 </div>
@@ -411,6 +412,7 @@ tbody td{border-left:4px solid var(--line)}
 <li><strong>Zones, ponts, PPPoE, DHCP, liens redondants</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. VRF, VRRP, Wi-Fi, EMAC VLAN et QinQ sont seulement signalés.</span></li>
 <li><strong>Tunnels IPsec site à site</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement.</span></li>
 <li><strong>Utilisateurs, groupes, LDAP et RADIUS</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. TACACS+, SAML, Kerberos, second facteur et agents SSO sont seulement signalés.</span></li>
+<li><strong>Accès distant (VPN SSL) : Stormshield ⇄ FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Vers FortiGate, il devient un IPsec IKEv2 : le client est à changer sur chaque PC. Un second facteur exigé de tous ou d'un groupe bloque l'accès ; exigé d'un seul utilisateur, il est signalé (code 2). Mode web, favoris, domaines et contrôles du poste sont seulement signalés.</span></li>
 <li><strong>BGP et OSPF en IPv4</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés.</span></li>
 <li><strong>SD-WAN</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main.</span></li>
 <li><strong>pfSense et OPNsense → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Lecture et conversion codées d'après le code source public, à confirmer avec un vrai export. <b>Fichier utile :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. Tunnels IPsec, OpenVPN, WireGuard, DHCP et IPv6 sont seulement signalés.</span></li>
@@ -483,7 +485,7 @@ tbody td{border-left:4px solid var(--line)}
 <h2>À savoir avant d'importer</h2>
 <p class="lead"><strong>Bêta.</strong> Testée sur des confs fictives, jamais sur un équipement réel. Tout relire, et passer par un équipement de test avant la production.</p>
 <ul class="limites">
-<li>Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), plannings, profils de sécurité, IPv6, RIP et IS-IS.</li>
+<li>Non convertis : VPN IPsec pour postes nomades, mode web du VPN SSL, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), plannings, profils de sécurité, IPv6, RIP et IS-IS.</li>
 <li>À refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN.</li>
 <li>Le port physique n'est jamais deviné : indiquez son nom sur la cible.</li>
 <li>Les commandes d'interfaces et les tunnels n'ont pas été essayés sur un équipement réel. Vérifier l'adresse des ports avant l'import pour ne pas perdre l'accès.</li>

@@ -54,7 +54,7 @@ pub fn garde(version: &str, nom: &str) -> (Vec<Point>, bool) {
     if Some(b) != branche(COURANTE) {
         dire("verify", format!("Les commandes sont écrites pour FortiOS {}. Sur la branche {}.{}, relire les messages d'erreur à l'import.", &COURANTE[..3], b.0, b.1));
     } else {
-        dire("info", format!("VPN SSL : le mode tunnel n'existe plus à partir de FortiOS 7.6.3. Refaire l'accès des postes nomades en IPsec{}.", if SANS_VPN_WEB.contains(&m.as_str()) { " ; ce modèle n'a pas non plus le VPN sans client" } else { "" }));
+        dire("info", format!("VPN SSL : le mode tunnel n'existe plus à partir de FortiOS 7.6.3. Celui d'un Stormshield est converti en IPsec IKEv2 ; tout autre accès de postes nomades est à refaire en IPsec{}.", if SANS_VPN_WEB.contains(&m.as_str()) { " ; ce modèle n'a pas non plus le VPN sans client" } else { "" }));
     }
     (o, refus)
 }

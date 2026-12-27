@@ -21,6 +21,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 |---|---|---|
 | Stormshield ⇄ FortiGate : règles, NAT, interfaces, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : BGP, OSPF et SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
+| Stormshield ⇄ FortiGate : accès distant (VPN SSL) | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 | SonicWall, Sophos, Palo Alto | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
@@ -120,6 +121,18 @@ Correspondant, version IKE, propositions, groupes DH, PFS, durées de vie, ident
 - Il n'est pas créé si le correspondant n'a pas d'adresse fixe, ou si un réglage indispensable manque.
 - Côté Stormshield, les tunnels se lisent depuis des commandes `CONFIG IPSEC …`. Les fichiers VPN d'une sauvegarde ne sont pas lus.
 
+## Accès distant (VPN SSL)
+
+*Pas encore dans la v0.1.1 : pour l'instant, compiler depuis les sources.*
+
+Le résultat est dans un fichier à part, `stormshield-acces-distant.txt` ou `fortigate-acces-distant.conf`, à importer après les utilisateurs et avant les règles.
+
+- **FortiGate → Stormshield** : port, adresses des postes, réseaux joignables, DNS, groupes admis et règles (`via=sslvpn`). Le droit par défaut est bloqué, puis chaque groupe cité par une politique active reçoit le sien. Si le service n'écoutait que sur une interface, l'écoute y reste limitée (`BindAddr`, SNS 4.7 ou plus récent). Si les adresses des postes ne forment pas un réseau entier libre d'au moins /28, le service sort éteint (`state=0`).
+- **Stormshield → FortiGate** : le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3. L'accès devient un tunnel IPsec IKEv2 pour postes nomades, avec les groupes dans les politiques. **Le client est à changer sur chaque PC.** La clé prépartagée est à saisir. Le fichier doit contenir la réponse de `CONFIG OPENVPN SHOW` et les commandes `USER ACCESS` : sans elles, le tunnel n'est pas créé.
+- **Une authentification qui ne se traduit pas bloque l'accès** : certificat client exigé, portail absent, groupe illisible. Un second facteur exigé de tous ou d'un groupe bloque aussi l'accès ; exigé d'un seul utilisateur, il est signalé « ACCÈS ÉLARGI », avec le code de retour 2. Une commande inconnue dans ces réglages laisse aussi l'accès fermé. Une adresse source, une interface d'écoute ou un contrôle du poste perdu est signalé « ACCÈS ÉLARGI », avec le code de retour 2.
+- Mode web, favoris, domaines (realms) et contrôles du poste (`host-check`, `CONFIG HOSTCHECKING`) ne sont pas convertis : ils sont nommés un par un dans le rapport.
+- Une règle qui sert à la fois au réseau local et aux postes nomades est coupée en deux au même rang, pour que chaque part garde sa condition.
+
 ## Utilisateurs, groupes et serveurs d'authentification
 
 Serveurs LDAP, Active Directory et RADIUS, utilisateurs locaux et groupes passent dans un fichier à part : `stormshield-utilisateurs.txt` ou `fortigate-utilisateurs.conf`. L'importer après les interfaces et avant les règles.
@@ -133,7 +146,7 @@ Serveurs LDAP, Active Directory et RADIUS, utilisateurs locaux et groupes passen
 - LDAP sans chiffrement est repris tel quel et signalé comme un risque. StartTLS devient LDAPS vers Stormshield.
 - Depuis un Stormshield, ajouter les commandes `CONFIG LDAP …` et `CONFIG AUTH …`, et la réponse de `USER GROUP LIST domainname=…` : elle donne le nom complet (DN) des groupes. Sans elle, il est tiré de `groupsdn` si la conf le donne, et signalé comme supposé. Sinon la condition n'est pas reprise.
 - Toujours depuis un Stormshield, mettre aussi dans le fichier tous les comptes internes et les membres des groupes. S'ils manquent, ou si une commande a pu les retirer, la condition n'est pas reprise. Les suppressions de comptes ne sont pas rejouées : donner plutôt la réponse de `USER GROUP SHOW`.
-- Non repris, et nommés dans le rapport : TACACS+, SAML, Kerberos, certificats, invités, groupes renvoyés par un serveur RADIUS, second facteur, blocage par utilisateur vers FortiGate. Les agents SSO (FSSO et celui de Stormshield) sont à réinstaller.
+- Non repris, et nommés dans le rapport : TACACS+, SAML, Kerberos, certificats, invités, groupes renvoyés par un serveur RADIUS, second facteur (pour l'accès distant, voir plus haut), blocage par utilisateur vers FortiGate. Les agents SSO (FSSO et celui de Stormshield) sont à réinstaller.
 
 ## Routage dynamique : BGP et OSPF
 
@@ -163,11 +176,12 @@ Ces règles sont réunies dans l'onglet « À régler avant la mise en productio
 
 La conversion vers FortiGate vise la version [recommandée par Fortinet](https://community.fortinet.com/fortigate-3/recommended-release-for-fortios-116639) : FortiOS 7.6 (7.6.8) pour la plupart des modèles, une branche plus ancienne pour quelques modèles. Indiquer la version et le modèle visés (`--fortios`, `--modele`) : une autre branche est signalée en rouge. L'outil ne se connecte à rien : la liste date du 26/12/2026.
 
-Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : l'accès des postes nomades est à refaire en IPsec.
+Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : celui d'un Stormshield est converti en IPsec IKEv2 (voir « Accès distant »), jamais en VPN SSL.
 
 ## Limites connues
 
-- Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), RIP, IS-IS et routage dynamique en IPv6.
+- Accès distant : aucune commande n'a été essayée sur un équipement réel. Essayer un compte de chaque groupe, et un compte sans droit.
+- Non convertis : VPN IPsec pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), RIP, IS-IS et routage dynamique en IPv6.
 - Interfaces à refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ). Chacune est nommée dans le rapport. Un LACP statique n'a pas d'équivalent Stormshield.
 - VRF : un tunnel d'une VRF n'est pas créé, et ses réseaux sont bloqués sur la cible. Les routes d'une VRF, ou d'une zone SD-WAN sans équivalent, ne sont pas écrites, mais elles servent encore à protéger les tunnels coupés.
 - SD-WAN : liens, secours, poids, sondes ping et TCP, seuils de latence, de gigue et de perte, et règles par source, destination et service sont repris dans les deux sens. Restent à la main, et nommés dans le rapport : choix du meilleur lien ou selon le débit, Internet Service, champ DSCP, utilisateurs, et tout lien qui est un tunnel IPsec, car Stormshield choisit un tunnel d'après les adresses. Sans répartition, Stormshield n'utilise qu'un lien et un seul secours : à partir de trois liens, le rapport nomme ceux qui ne servent jamais. Deux liens de même passerelle sont refusés. Les sondes et les seuils demandent SNS 4.3.0 ou plus récent. L'ordre exact entre route statique et choix du lien reste à tester sur l'équipement.

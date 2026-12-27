@@ -127,15 +127,16 @@ pub fn cle_tres_secrete(k: &str) -> bool {
 
 const FGT: &[(Classe, &str)] = &[
     (Secret, "password passwd psksecret psksecret-remote ppk-secret passphrase sae-password private-key auth-pwd priv-pwd secret secondary-secret tertiary-secret key keyfile api-key authentication-key ddns-key ddns-password \
-      ldap-password bind-password group-authentication-secret authpasswd fortimanager-password md5-key community"),
+      ldap-password bind-password group-authentication-secret authpasswd fortimanager-password md5-key community logon-password sso-password"),
     (Commentaire, "comment comments description"),
     (Nom(VDOM), "vdom"),
-    (Nom(IFACE), "srcintf dstintf interface device extintf associated-interface src-interface dst-interface zone sdwan-zone monitor-interface vpntunnel phase1name"),
+    (Nom(IFACE), "srcintf dstintf interface device extintf associated-interface src-interface dst-interface zone sdwan-zone monitor-interface vpntunnel phase1name source-interface"),
     (Nom(OBJET), "member srcaddr dstaddr srcaddr6 dstaddr6 service poolname src-name dst-name schedule groups users fsso-groups internet-service-name internet-service-src-name ztna-ems-tag ztna-ems-tag-secondary ztna-geo-tag \
       av-profile webfilter-profile ips-sensor application-list dnsfilter-profile emailfilter-profile file-filter-profile waf-profile profile-group ssl-ssh-profile profile-protocol-options traffic-shaper traffic-shaper-reverse \
       per-ip-shaper name hostname alias peerid localid peer peergrp certificate fqdn wildcard-fqdn remotegw-ddns username category usrgrp monitor domain server ssid src dst service-name ac-name physical-switch trigger \
       ddns-domain ddns-username internet-service-custom internet-service-custom-group internet-service-group internet-service-src-group internet-service-src-custom internet-service-src-custom-group network-service-dynamic \
-      network-service-src-dynamic global-label label admin-server-cert user-name email-to canonical-name contact accprofile ldap-server radius-server"),
+      network-service-src-dynamic global-label label admin-server-cert user-name email-to canonical-name contact accprofile ldap-server radius-server \
+      tunnel-ip-pools ip-pools source-address source-address6 split-tunneling-routing-address default-portal portal realm user-peer"),
     (Adresse, "ip subnet start-ip end-ip startip endip extip mappedip gateway remote-gw local-gw src-subnet dst-subnet src-start-ip src-end-ip dst-start-ip dst-end-ip iprange wildcard default-gateway dns-server1 dns-server2 \
       dns-server3 dns-server4 macaddr mac vrip vrdst ip6-address remote-ip trusthost1 trusthost2 trusthost3 trusthost4 trusthost5 trusthost6 trusthost7 trusthost8 trusthost9 trusthost10 src-filter natip primary secondary source-ip \
       router-id prefix dhcp-relay-ip dnat ipv4-start-ip ipv4-end-ip gateway1 gateway2"),
@@ -147,11 +148,14 @@ const FGT: &[(Classe, &str)] = &[
       keepalive fragmentation mode-cfg pfs replay route-overlap use-natip single-source inbound-dscp-copy monitor-min acct-verify cert-id-validation peercert-id-validation exchange-interface-ip assign-ip default-gw-priority \
       arpforward ndiscforward icmp-send-redirect icmp-accept-redirect src-check dns-server-override dhcp-relay-agent-option dhcp-relay-service lacp-ha-secondary lacp-ha-slave pppoe-unnumbered-negotiate defaultgw \
       device-identification device-user-identification monitor-bandwidth lldp-transmission lldp-reception snat multicast-routing intra-vap-privacy broadcast-ssid sdwan auto-configuration timezone-option ddns-auth forward-error-correction \
-      mac-ttl ebgp-multihop"),
+      mac-ttl ebgp-multihop tunnel-mode web-mode split-tunneling split-tunneling-routing-negate source-address-negate source-address6-negate reqclientcert client-cert force-two-factor-auth dtls-tunnel \
+      limit-user-logins os-check mac-addr-check"),
     // Réglages connus, valeur jamais gardée.
     (Clos(""), "uuid timezone country city region state location latitude longitude phone contact-info snmp-index devindex estimated-upstream-bandwidth estimated-downstream-bandwidth internet-service-id internet-service-src-id src-vendor-mac \
       reputation-minimum sgt encapsulation-address remote-as local-as admintimeout admin-sport admin-port admin-ssh-port serial-number color sub-type cert ca public-certificate icon image-base64 buffer script banner \
-      peer-id gui-dashboard uri http-body http-headers headers link-cost fec-base fec-redundant fec-send-timeout fec-receive-timeout fec-codec wizard-type exclude-member area metric"),
+      peer-id gui-dashboard uri http-body http-headers headers link-cost fec-base fec-redundant fec-send-timeout fec-receive-timeout fec-codec wizard-type exclude-member area metric servercert dns-suffix url logon-user sso-username"),
+    (Clos("none av fw av-fw custom"), "host-check"),
+    (Clos("#0-259200"), "idle-timeout auth-timeout"),
     (Clos("ipmask iprange fqdn geography dynamic wildcard wildcard-fqdn interface-subnet mac default folder static ddns dialup static-nat load-balance server-load-balance dns-translation access-proxy physical vlan aggregate redundant \
       tunnel loopback hard-switch switch vap-switch wl-mesh fext-wan vdom-link geneve vxlan emac-vlan vlan-switch one-to-one overload fixed-port-range port-block-allocation password radius ldap tacacs+ email sms hub ipsec regular \
       broadcastmask multicastrange option82 primary secondary firewall fsso-service rsso guest"), "type"),
@@ -235,13 +239,14 @@ const SNS: &[(Classe, &str)] = &[
     (Liste(IFACE), "srcif dstif interface interfaces ifname physical bridge agg dialinterface"),
     (Liste(OBJET), "srctarget dsttarget natsrctarget natdsttarget srcuser groups qosid ackqosid"),
     (Nom(OBJET), "name node group gateway remote local peer conf src dst via route schedule fwservice etherproto identifier peeridentifier cert peercert folder smc_folder_prio srcuserdomain user urlfiltering mailfiltering \
-      sslfiltering output host gate dns1 dns2 domain mgroup dialservice ssid mail"),
+      sslfiltering output host gate dns1 dns2 domain mgroup dialservice ssid mail pool udppool primarydns secondarydns"),
     (Liste("ports"), "srcport dstport natsrcport natdstport"),
     (Adresse, "ip begin end address ipv6address ipv6 mac macaddr beginv6 endv6"),
     (Clos("@masque #0-128"), "mask prefixlen"),
     (ClosOuNom("#0-255"), "ipproto proto"),
     (Clos("filter nat ipv4 ipv6 ipsec gateway principalgateway backupgateway"), "type"),
-    (Clos("on off 1 enabled disabled true false yes no"), "state"),
+    (Clos("on off 0 1 enabled disabled true false yes no"), "state"),
+    (Clos("on off 0 1"), "authsslvpn optional totp osversionstate clientversionstate antivirusstate machinedomainstate localfirewallstate localsesstate userdomainstate blockadminuserstate"),
     (Clos("pass block reset decrypt nat log count"), "action"),
     (Clos("log minor major"), "loglevel"),
     (Clos("on off 1"), "noconnlog count synproxy antivirus sandboxing antispam ftpfiltering webportalexcept inbound beforevpn enforceipsecforward enforceipsecreverse nohasync global protected useclone ike_frag ppk_required force \
@@ -257,7 +262,9 @@ const SNS: &[(Classe, &str)] = &[
     (Clos("end #0-99999"), "position"),
     (Clos("@rang"), "index slot"),
     (Clos("static dynamic"), "resolve"),
-    (Clos("#0-65535"), "port toport mtu"),
+    (Clos("#0-65535"), "port toport mtu udpport inactive"),
+    // Service VPN SSL : son nom public et son domaine ne sont jamais gardés.
+    (Clos(""), "serverpublicaddr domainname"),
     (Clos("1 2"), "ikeversion"),
     (Clos("psk pki"), "method"),
     (Clos("main aggressive"), "mode"),
@@ -286,6 +293,7 @@ pub fn classe_fgt(section: &str, k: &str) -> Classe {
     match k {
         "name" if section == "system snmp community" => Secret,
         "name" if section == "firewall policy" => Nom(REGLE),
+        "port" if section == "vpn ssl settings" => Clos("#0-65535"),
         "member" if ["system interface", "system zone", "system switch-interface"].contains(&section) => Nom(IFACE),
         _ => L.get_or_init(|| index(FGT)).get(k).copied().unwrap_or(Inconnu),
     }
@@ -341,19 +349,19 @@ pub fn mot_de_section(m: &str) -> bool {
 /// Sections dont les `edit` sont des numéros choisis par l'équipement.
 pub fn numerotee(section: &str) -> bool {
     const L: &str = "|firewall policy|firewall policy6|firewall policy46|firewall policy64|firewall multicast-policy|firewall shaping-policy|firewall DoS-policy|firewall local-in-policy|firewall proxy-policy|firewall central-snat-map\
-|router static|router static6|router policy|secondaryip|vrrp|ip-range|exclude-range|reserved-address|members|service|actions|rule|rules|system dhcp server|system snmp community|hosts|ntpserver|entries|filters|dns-entry|network|redistribute|realservers|options|system session-helper|";
+|router static|router static6|router policy|secondaryip|vrrp|ip-range|exclude-range|reserved-address|members|service|actions|rule|rules|system dhcp server|system snmp community|hosts|ntpserver|entries|filters|dns-entry|network|redistribute|realservers|options|system session-helper|authentication-rule|";
     !section.is_empty() && L.contains(&format!("|{section}|"))
 }
 
 const COMMANDES: &str = " OBJECT HOST NETWORK FQDN SERVICE PROTOCOL GROUP SERVICEGROUP ROUTER TIME NEW ADDTO REMOVEFROM FILTER RULE INSERT NAT ROUTE ADD DEFAULTROUTE SET INTERFACE CREATE UPDATE ADDRESS RENAME ACTIVATE ADDSEP EXPLICIT \
  EXPORT IPSEC PEER PROFILE PHASE1 PHASE2 PROPOSALS ENCRYPTION AUTHENTICATION KEM POLICY GATEWAY MOBILE RBT PSK PPK CA REMOVE DELETE MOVE SETDEFAULT SETPEER GETPEER CRL OCSP PROPERTY SHOW LIST CHECK GETDEFAULT RELOAD \
- COLLAPSE SLOT DEFAULT GLOBAL CONFIG SYSTEM REBOOT AUTH LDAP RADIUS USER DNS NTP SNMP DHCP PKI LOG SYSLOG URL SSL STATE RANGE RELAY SERVER MULTICASTROUTING STATIC WEBADMIN ACCESS SSH WIFI ON OFF 0 1 PASSWD COMMUNITY INIT ";
+ COLLAPSE SLOT DEFAULT GLOBAL CONFIG SYSTEM REBOOT AUTH LDAP RADIUS USER DNS NTP SNMP DHCP PKI LOG SYSLOG URL SSL STATE RANGE RELAY SERVER MULTICASTROUTING STATIC WEBADMIN ACCESS SSH WIFI ON OFF 0 1 PASSWD COMMUNITY INIT OPENVPN HOSTCHECKING TOTP ";
 pub fn mot_de_commande(m: &str) -> bool {
     !m.is_empty() && !m.contains(' ') && COMMANDES.contains(&format!(" {} ", m.to_ascii_uppercase()))
 }
 /// Titres de section Stormshield gardés, hors interfaces.
 pub fn section_sns(s: &str) -> bool {
-    ["config", "global", "network", "filter", "object", "host", "users", "certificate"].iter().any(|x| s.eq_ignore_ascii_case(x))
+    ["config", "global", "network", "filter", "object", "host", "users", "certificate", "totp", "osversion", "clientversion", "antivirus", "machinedomain", "localfirewall", "localses", "userdomain", "blockadminuser"].iter().any(|x| s.eq_ignore_ascii_case(x))
 }
 
 /// Mot écrit dans une de ces listes, ou par l'outil lui-même : un secret qui lui est égal n'a pas fui.

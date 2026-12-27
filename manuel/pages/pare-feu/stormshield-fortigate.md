@@ -53,7 +53,7 @@ Le format de `interfaces.txt` est dans [Interfaces et ports](interfaces.md).
 
 ## Ce qui ne l'est pas
 
-VPN pour postes nomades, tunnels routés (SNS 5.1), plannings, profils de sécurité, IPv6, RIP, IS-IS. Le VPN SSL n'est pas encore converti. Les inspections (antivirus, filtrage d'URL…) sont nommées sur la règle : les recréer en profils FortiGate.
+VPN IPsec pour postes nomades, tunnels routés (SNS 5.1), plannings, profils de sécurité, IPv6, RIP, IS-IS. Pour le VPN SSL, voir [Accès distant](acces-distant.md). Les inspections (antivirus, filtrage d'URL…) sont nommées sur la règle : les recréer en profils FortiGate.
 
 ## Sur la cible
 

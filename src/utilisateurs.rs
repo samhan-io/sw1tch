@@ -116,12 +116,12 @@ impl Identites {
 /* ---------- valeurs citées dans le rapport ---------- */
 
 /// Nom lu dans la source. Une adresse avec identifiant (`compte:motdepasse@serveur`, `?cle=…`) n'est jamais recopiée.
-fn sur(s: &str) -> String {
+pub(crate) fn sur(s: &str) -> String {
     let c = clean(s);
     if c.contains("://") || c.split_once('?').is_some_and(|x| x.1.contains('=')) || c.split_once(':').is_some_and(|x| x.1.contains('@')) { "(valeur masquée)".into() } else { c }
 }
 /// Mot-clé d'un réglage : affiché seulement s'il a la forme d'un mot-clé.
-fn mot(s: &str) -> String {
+pub(crate) fn mot(s: &str) -> String {
     if !s.is_empty() && s.len() <= 40 && s.chars().all(|c| est_mot(c) || matches!(c, '-' | '+' | '.')) { s.into() } else { "(valeur illisible)".into() }
 }
 /// Serveur introuvable : son nom n'est affiché que s'il en est un.
@@ -376,6 +376,28 @@ pub(crate) fn regle_fgt(ir: &Ir, e: &Noeud, r: &mut Regle) {
 }
 fn utilisateur_fgt(ir: &Ir, n: &str) -> Termes {
     ir.ident.comptes.get(n).cloned().unwrap_or_else(|| Err(format!("utilisateur « {} » absent de la conf", sur(n))))
+}
+/// Comptes que désigne un groupe ou un utilisateur admis dans le VPN SSL.
+pub fn termes_acces(ir: &Ir, groupe: bool, nom: &str, domaine: &str) -> Termes {
+    match (ir.fgt, groupe) {
+        (true, true) => ir.ident.groupes.iter().find(|g| g.0 == nom).map_or_else(|| Err(format!("groupe « {} » absent de la conf", sur(nom))), |g| g.1.clone()),
+        (true, false) => utilisateur_fgt(ir, nom),
+        _ => ir.ident.termes_sns(nom, if groupe { "group" } else { "user" }, domaine, ""),
+    }
+}
+/// La même identité dans un droit d'accès Stormshield (`USER ACCESS RIGHT`).
+pub(crate) fn droit_sns(id: &Identites, t: &Terme) -> Result<String, String> {
+    if matches!(t, Terme::Tous { .. } | Terme::TousRadius { .. }) {
+        return Err("« tous les comptes » d'un serveur ne se désigne pas dans un droit d'accès".into());
+    }
+    let c = cles_valeurs(&condition_sns(id, t)?);
+    Ok(format!("{}={} DomainName={}", champ(&c, "srcusertype"), q(champ(&c, "srcuser")), champ(&c, "srcuserdomain")))
+}
+impl Identites {
+    /// Identité créée sur le FortiGate sous ce nom.
+    pub(crate) fn ecrit_sous(&self, nom: &str) -> Option<&Terme> {
+        self.ecrits.iter().find(|x| clean(&x.1) == nom).map(|x| &x.0)
+    }
 }
 /// Rattache la condition à la règle. Personne ne pouvait la remplir : la règle ne laissait rien passer.
 fn poser(r: &mut Regle, texte: String, termes: Termes) {
@@ -917,7 +939,7 @@ pub fn regle_sns(ir: &Ir, o: &Champs, r: &mut Regle) {
     let qui = v("srcuser");
     let termes = ir.ident.termes_sns(qui, v("srcusertype"), v("srcuserdomain"), &methode);
     let par_radius = methode == "radius" && termes.as_ref().is_ok_and(|l| l.iter().all(|t| matches!(t, Terme::TousRadius { .. })));
-    if termes.is_ok() && !par_radius && !["", "plain", "agent", "agent-ad"].contains(&methode.as_str()) {
+    if termes.is_ok() && !par_radius && !["", "plain", "agent", "agent-ad", "openvpn"].contains(&methode.as_str()) {
         r.flag("manual", format!("Critère non repris : méthode d'authentification « {} ». L'identité reste exigée, mais par une autre méthode.", mot(&methode)));
     }
     for t in termes.iter().flatten().filter(|t| ir.ident.dn_suppose(t)) {
@@ -1042,7 +1064,7 @@ const USINE: [&str; 3] = ["Guest-group", "SSO_Guest_Users", "guest"];
 /// Décide de ce qui est repris, avant que les conditions perdues ne deviennent « any ».
 pub fn juger(ir: &mut Ir, vers_fgt: bool) {
     let mut id = std::mem::take(&mut ir.ident);
-    let utiles: Vec<Terme> = ir.rules.iter().filter_map(|r| r.qui.as_ref()?.termes.as_ref().ok()).flatten().cloned().collect();
+    let utiles: Vec<Terme> = ir.rules.iter().filter_map(|r| r.qui.as_ref()?.termes.as_ref().ok()).flatten().chain(ir.acces.admis()).cloned().collect();
     let mut noms = Nommeur::new(35, false);
     if vers_fgt {
         id.annuaires.iter_mut().for_each(|a| a.cible = noms.get(&format!("s:{}", a.nom), &a.nom));
@@ -1232,7 +1254,7 @@ pub fn stormshield(ir: &Ir, points: &mut Vec<Point>) -> Option<Fichier> {
         l.push("CONFIG LDAP ACTIVATE".into());
     }
     // Compte et groupes d'usine du FortiGate : écrits seulement si une règle reprise les cite.
-    let cites: Vec<&Terme> = ir.rules.iter().filter_map(|r| r.qui.as_ref().filter(|q| !q.cible.is_empty())).flat_map(|q| q.termes.iter().flatten()).collect();
+    let cites: Vec<&Terme> = ir.rules.iter().filter_map(|r| r.qui.as_ref().filter(|q| !q.cible.is_empty())).flat_map(|q| q.termes.iter().flatten()).chain(ir.acces.admis()).collect();
     let garde = |n: &str| !USINE.contains(&n) || cites.iter().any(|t| match t {
         Terme::Groupe { annuaire, nom, membres, .. } => annuaire.is_empty() && (nom == n || membres.iter().any(|m| m == n)),
         Terme::Utilisateur { annuaire, nom } => annuaire.is_empty() && nom == n,
@@ -1274,8 +1296,8 @@ pub fn stormshield(ir: &Ir, points: &mut Vec<Point>) -> Option<Fichier> {
     // Politique d'authentification : une ligne par identité citée par une règle.
     let mut acces = vec![];
     let mut generaux = false;
-    for r in ir.rules.iter().filter(|r| r.qui.as_ref().is_some_and(|x| !x.cible.is_empty())) {
-        for t in r.qui.as_ref().unwrap().termes.iter().flatten() {
+    for l in ir.rules.iter().filter_map(|r| r.qui.as_ref().filter(|x| !x.cible.is_empty())).map(|q| q.termes.iter().flatten().collect::<Vec<_>>()).chain([ir.acces.admis().filter(|t| droit_sns(id, t).is_ok()).collect()]) {
+        for t in l {
             let (k, annuaire, nom) = match t {
                 Terme::Groupe { annuaire, nom, .. } => ("group", annuaire, nom),
                 Terme::Utilisateur { annuaire, nom } => ("user", annuaire, nom),

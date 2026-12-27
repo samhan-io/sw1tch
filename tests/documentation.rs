@@ -8,6 +8,7 @@ const FEUILLE: &str = include_str!("../FEUILLE-DE-ROUTE.md");
 
 /// Fonctions visibles de l'utilisateur : module, puis mots à trouver dans les quatre documents.
 const VISIBLES: &[(&str, &[&str])] = &[
+    ("acces", &["VPN SSL", "Accès distant"]),
     ("adc", &["HAProxy", "nginx", "Apache", "F5 LTM", "FortiADC", "load balancer"]),
     ("lit_fgt", &["FortiGate"]),
     ("lit_pf", &["pfSense", "OPNsense"]),

@@ -328,6 +328,8 @@ pub struct Ir {
     pub dynamique: crate::routage::Dynamique,
     /// Utilisateurs, groupes et serveurs d'authentification.
     pub ident: crate::utilisateurs::Identites,
+    /// Accès distant des postes nomades (VPN SSL).
+    pub acces: crate::acces::Acces,
 }
 
 /// Ligne du tableau des interfaces saisi par l'utilisateur.
@@ -784,6 +786,8 @@ impl Routage {
                 t.push((r.net, r.len, i));
             }
         }
+        // Adresses des postes du VPN SSL : elles sont derrière lui, quoi que dise la route par défaut.
+        t.extend(ir.routes_ssl());
         if !t.is_empty() && !t.iter().any(|x| x.1 == 0) {
             if let [w] = ir.wans().as_slice() {
                 t.push((0, 0, w.clone()));

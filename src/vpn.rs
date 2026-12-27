@@ -187,12 +187,22 @@ const TOUT: Iv = (0, MAX);
 /// Au-delà, un tunnel n'est plus site à site mais une erreur de groupe : ne pas écrire des milliers de lignes.
 const MAX_COUPLES: usize = 256;
 
+/// Nom d'un réglage inconnu, s'il a bien la forme d'un mot-clé. Sur une ligne abîmée, ce peut être un secret égaré.
+pub(crate) fn nom_de_reglage(k: &str) -> String {
+    let forme = |m: &str| {
+        let chiffres = m.split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty()).count();
+        m.len() <= 24 && m.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) && chiffres < 2 && !(chiffres > 0 && (m.len() > 12 || crate::masque_listes::cle_tres_secrete(m)))
+    };
+    let ok = k.len() <= 50 && k.starts_with(|c: char| c.is_ascii_lowercase()) && k.split(['-', '_']).all(forme);
+    if ok { k.into() } else { "réglage illisible".into() }
+}
 /// Réglages présents dans la conf lue que personne n'interprète.
 pub fn non_lus<'a>(l: impl Iterator<Item = (&'a String, String)>, connus: &[&str]) -> Vec<String> {
     let mut o: Vec<String> = l.filter(|(k, v)| {
         !connus.contains(&k.as_str()) && !["", "0", "disable", "none", "auto", "any", "never", "0.0.0.0", "::", "0.0.0.0 0.0.0.0", "::/0"].contains(&v.trim().to_lowercase().as_str())
-    }).map(|(k, _)| tronque(&clean(k), 40)).collect();
+    }).map(|(k, _)| nom_de_reglage(k)).collect();
     o.sort();
+    o.dedup();
     o
 }
 

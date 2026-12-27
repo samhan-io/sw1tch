@@ -27,6 +27,7 @@ Stormshield ⇄ FortiGate, dans les deux sens.
 | Zones, ponts, PPPoE, DHCP, liens redondants | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. VRF, VRRP, Wi-Fi, EMAC VLAN et QinQ sont seulement signalés dans le rapport |
 | Tunnels IPsec site à site | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
 | Utilisateurs, groupes, LDAP et RADIUS | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. TACACS+, SAML, Kerberos, second facteur et agents SSO sont seulement signalés |
+| Accès distant (VPN SSL) : Stormshield ⇄ FortiGate | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Vers FortiGate, il devient un IPsec IKEv2 : le client est à changer sur chaque PC. Un second facteur exigé de tous ou d'un groupe bloque l'accès ; exigé d'un seul utilisateur, il est signalé (code 2). Mode web, favoris, domaines et contrôles du poste sont seulement signalés |
 | BGP et OSPF en IPv4 | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés |
 | SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main |
 

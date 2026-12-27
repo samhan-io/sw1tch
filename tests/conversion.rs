@@ -538,6 +538,15 @@ fn next_ou_end_manquant() {
         assert_eq!(actions(&r), [false], "{avant}");
         assert!(r.risques().count() == 1 && r.rapport().contains("« end » manquant"), "{avant}\n{}", r.rapport());
     }
+    // Section ouverte par erreur au milieu d'une règle : la règle et les suivantes sont gardées, et c'est signalé.
+    let coupee = regle(1, "deny").replace(" set service", " config firewall address\n edit \"X\"\n set subnet 192.0.2.20 255.255.255.255\n next\n end\n set service");
+    let r = fgt(&format!("config firewall policy\n{coupee} next\n{} next\nend\n", regle(2, "accept")));
+    assert_eq!(actions(&r), [false, true], "{}", r.rapport());
+    assert!(r.risques().count() == 1 && !r.rapport().contains("non lue"), "{}", r.rapport());
+    // « end » oublié dans un VDOM : le VDOM suivant reste à part.
+    let r = fgt(&format!("config vdom\nedit A\nconfig firewall address\n edit \"X\"\n set subnet 192.0.2.20 255.255.255.255\nconfig firewall policy\n{} next\nend\nnext\nedit B\nconfig firewall policy\n{} next\nend\nnext\nend\n", regle(1, "deny"), regle(2, "accept")));
+    assert_eq!(actions(&r), [false], "{}", r.rapport());
+    assert!(r.risques().count() == 1 && r.rapport().contains("Relancer la conversion pour : B"), "{}", r.rapport());
     // Sans oubli : aucune alerte.
     assert_eq!(ex_fgt().ir.issues.iter().filter(|p| p.msg.contains("avec un doute")).count(), 0);
 }

@@ -46,7 +46,7 @@ sw1tch convertir exemples/fortigate.txt --politique 5 --sns 4.3 --sortie resulta
 
 ## Ce qui ne l'est pas
 
-Tunnels IPsec par politique, VPN pour postes nomades, plannings, profils de sécurité, IPv6, accès d'administration sur les interfaces, NAT central (`central-nat`), Internet Service. Le VPN SSL n'est pas encore converti. Une section non reprise est nommée dans « Points d'attention ».
+Tunnels IPsec par politique, VPN IPsec pour postes nomades, plannings, profils de sécurité, IPv6, accès d'administration sur les interfaces, NAT central (`central-nat`), Internet Service. Pour le VPN SSL, voir [Accès distant](acces-distant.md). Une section non reprise est nommée dans « Points d'attention ».
 
 ## Sur la cible
 

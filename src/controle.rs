@@ -108,11 +108,15 @@ fn regles_fgt(texte: &str, vdom: &str, ir: &Ir) -> Vec<Ecart> {
     let mut o = vec![];
     for e in corps("firewall policy").into_iter().flat_map(edits) {
         // Une politique vers plusieurs VIP donne plusieurs règles : 3a, 3b…
-        let issue = |r: &Regle| r.id.strip_prefix(e.nom.as_str()).is_some_and(|s| s.is_empty() || (s.len() == 1 && s.as_bytes()[0].is_ascii_lowercase()));
+        let issue = |r: &Regle| r.id.strip_prefix(e.nom.as_str()).is_some_and(|s| s.is_empty() || (s.len() <= 2 && s.bytes().all(|c| c.is_ascii_lowercase())));
         for (rang, (k, r)) in ir.rules.iter().enumerate().filter(|x| issue(x.1)).flat_map(|(n, r)| [(n, ("srcintf", r)), (n, ("dstintf", r))]) {
             let ecrites = if k == "srcintf" { &r.sif } else { &r.dif };
             // La règle d'une VIP vise l'adresse publiée : l'interface du serveur n'y a plus de sens.
             if k == "dstintf" && ecrites.is_empty() && (ir.nats.iter().any(|n| n.regle == Some(rang) && n.to_dst.is_some()) || (!r.pass && e.liste("dstaddr").iter().any(|n| vips.contains(n)))) {
+                continue;
+            }
+            // Vers les postes du VPN SSL, Stormshield n'a pas d'interface de sortie : leurs adresses en tiennent lieu.
+            if k == "dstintf" && ecrites.is_empty() && e.liste(k).iter().any(|n| n.starts_with("ssl.") || zones.get(n).is_some_and(|z| z.iter().any(|i| i.starts_with("ssl.")))) && crate::acces_cible::vers_les_postes(ir, r) {
                 continue;
             }
             let noms = e.liste(k);
@@ -133,7 +137,9 @@ fn regles_sns(texte: &str, ir: &Ir) -> Vec<Ecart> {
     let val = |c: &HashMap<String, String>, k: &str| c.get(k).cloned().unwrap_or_default();
     let filtres: Vec<_> = lignes.into_iter().filter(|c| !(val(c, "type").to_lowercase().contains("nat") || val(c, "action") == "nat")).collect();
     // Règles lues en partie dans un tableau CSV : l'ordre ne permet plus de les rapprocher.
-    if filtres.len() != ir.rules.len() {
+    // La part d'une règle qui concerne le VPN SSL (« 3v ») vient de la même ligne.
+    let rang = |r: &Regle| r.id.trim_end_matches('v').parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+    if filtres.len() != ir.rules.iter().filter(|r| !r.id.ends_with('v')).count() {
         return vec![];
     }
     // Modems PPPoE : noms, et port qui les porte.
@@ -157,7 +163,7 @@ fn regles_sns(texte: &str, ir: &Ir) -> Vec<Ecart> {
     let meme = |n: &str, brut: &str| n.eq_ignore_ascii_case(brut) || ir.ifaces.get(n).is_some_and(|i| i.alias.eq_ignore_ascii_case(brut));
     let direct = |n: &str, brut: &str| meme(n, brut) || modems.iter().any(|m| m.0.iter().any(|x| x.eq_ignore_ascii_case(brut)) && meme(n, &m.1));
     let mut o = vec![];
-    for (c, r) in filtres.iter().zip(&ir.rules) {
+    for (c, r) in ir.rules.iter().filter_map(|r| Some((filtres.get(rang(r)?)?, r))) {
         // « via » remplace l'interface d'entrée par les tunnels.
         for (k, ecrites) in [("srcif", &r.sif), ("dstif", &r.dif)].into_iter().filter(|x| x.0 == "dstif" || val(c, "via").is_empty()) {
             let l: Vec<String> = val(c, k).split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();

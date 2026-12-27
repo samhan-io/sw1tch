@@ -10,6 +10,7 @@ Un fichier n'est écrit que s'il a un contenu. Le rapport `rapport-migration.csv
 | 2 | `fortigate-reseau.conf` | DHCP, objets routeurs, multicast |
 | 2 | `fortigate-utilisateurs.conf` | Utilisateurs et annuaires |
 | 2 | `fortigate-vpn.conf` | IPsec |
+| 2 | `fortigate-acces-distant.conf` | Accès distant, après les utilisateurs |
 | 3 | `fortigate-routes.conf` | Routes |
 | 3 | `fortigate-regles.conf` | Objets et règles |
 | 4 | `fortigate-routage.conf` | BGP et OSPF |
@@ -22,6 +23,7 @@ Un fichier n'est écrit que s'il a un contenu. Le rapport `rapport-migration.csv
 | 2 | `stormshield-reseau.txt` | DHCP |
 | 2 | `stormshield-utilisateurs.txt` | Utilisateurs et annuaires |
 | 2 | `stormshield-vpn.txt` | IPsec |
+| 2 | `stormshield-acces-distant.txt` | Accès distant, après les utilisateurs |
 | 3 | `stormshield-routes.txt` | Routes |
 | 3 | `stormshield-regles.txt` | Objets et règles |
 | 4 | `stormshield-bird.conf` | BGP et OSPF |

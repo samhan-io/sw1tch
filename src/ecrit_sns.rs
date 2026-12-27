@@ -164,6 +164,10 @@ fn cotes(ir: &Ir, l: &[String]) -> Vec<(String, Vec<String>)> {
     }
     o
 }
+/// Interface d'entrée d'une règle. Le VPN SSL n'en est pas une : c'est une provenance.
+fn entree_par(n: &str) -> String {
+    if n == crate::acces::SNS { "any via=sslvpn".into() } else { q(n) }
+}
 type Limites = (Option<Vec<Iv>>, Option<Vec<Iv>>);
 /// Règle qui sort par des tunnels. Stormshield n'a pas d'interface de tunnel : elle est limitée, couple
 /// par couple, aux réseaux que chaque tunnel transporte. Le reste partirait en clair.
@@ -443,7 +447,7 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
                         let (src, dst) = (cible(&mut na, &c.src.0, c.src.1), cible(&mut na, &c.dst.0, c.dst.1));
                         regles.push(format!(
                             "CONFIG FILTER RULE INSERT index={slot} type=filter state={} action={} loglevel={} srctarget={src} srcif={}{} dsttarget={dst} dstif={}{} dstport={}{}{titre} comment={}",
-                            if x.on { "on" } else { "off" }, if bloque { "block" } else { "pass" }, if x.log || bloque { "log" } else { "none" }, q(&s), if ts.is_empty() { "" } else { " via=ipsec" }, q(d), f.proto(), f.port.as_deref().unwrap_or("any"),
+                            if x.on { "on" } else { "off" }, if bloque { "block" } else { "pass" }, if x.log || bloque { "log" } else { "none" }, entree_par(&s), if ts.is_empty() { "" } else { " via=ipsec" }, q(d), f.proto(), f.port.as_deref().unwrap_or("any"),
                             if bloque { String::new() } else { format!(" route={}", c.routeur) },
                             com(&format!("{}FGT politique {} ({})", if man || bloque { "[A VERIFIER] " } else { "" }, x.id, if bloque { c.motif } else { "choix du lien" })),
                         ));
@@ -472,7 +476,7 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
                     regles.push(format!(
                         "CONFIG FILTER RULE INSERT index={slot} type=filter state={} action={} loglevel={}{u} srctarget={src} srcif={}{} dsttarget={dst} dstif={}{} dstport={}{}{titre} comment={}",
                         if x.on { "on" } else { "off" }, if x.pass { "pass" } else { "block" }, if x.log { "log" } else { "none" },
-                        q(&s), if ts.is_empty() { "" } else { " via=ipsec" }, q(&d), f.proto(), f.port.as_deref().unwrap_or("any"), if td.is_empty() && !vide { par_routeur.as_str() } else { "" },
+                        entree_par(&s), if ts.is_empty() { "" } else { " via=ipsec" }, q(&d), f.proto(), f.port.as_deref().unwrap_or("any"), if td.is_empty() && !vide { par_routeur.as_str() } else { "" },
                         com(&format!("{}FGT politique {}{suite}", if man { "[A VERIFIER] " } else { "" }, x.id)),
                     ));
                 }

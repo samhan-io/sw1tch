@@ -49,4 +49,4 @@ Si un tunnel n'est pas créé ou sort désactivé, ses règles restent actives m
 3. Vérifier que le NAT de sortie ne s'applique pas au trafic des tunnels.
 4. Tester chaque tunnel, et vérifier que rien ne passe quand il est coupé.
 
-Non convertis : VPN pour postes nomades, tunnels par politique (FortiGate) ou routés (Stormshield 5.1). Le VPN SSL n'est pas encore converti.
+Non convertis : VPN pour postes nomades, tunnels par politique (FortiGate) ou routés (Stormshield 5.1). Pour le VPN SSL, voir [Accès distant](acces-distant.md).

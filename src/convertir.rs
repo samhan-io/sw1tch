@@ -6,7 +6,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_pf, lit_sns, modeles, reseau, routage, sdwan, utilisateurs, vpn};
+use crate::{acces_cible, controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_pf, lit_sns, modeles, reseau, routage, sdwan, utilisateurs, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -81,7 +81,7 @@ pub fn detecter(t: &str) -> Option<bool> {
     }
     let bas = t.to_lowercase();
     let sns = bas.contains("type_slot") || bas.contains("srctarget")
-        || t.lines().any(|l| l.trim_start().strip_prefix("CONFIG ").is_some_and(|r| ["OBJECT ", "FILTER ", "NETWORK ", "IPSEC "].iter().any(|s| r.starts_with(s))))
+        || t.lines().any(|l| l.trim_start().strip_prefix("CONFIG ").is_some_and(|r| ["OBJECT ", "FILTER ", "NETWORK ", "IPSEC ", "OPENVPN "].iter().any(|s| r.starts_with(s))))
         || bas.lines().any(|l| ["host,", "network,", "service,", "range,", "group,"].iter().any(|s| l.starts_with(s)))
         || t.lines().any(|l| l.trim().strip_prefix('[').and_then(|l| l.strip_suffix(']')).is_some_and(lit_sns::section_iface));
     sns.then_some(false)
@@ -133,7 +133,9 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     ir.ports_cible = cible.as_ref().map(Cible::physiques).unwrap_or_default();
     let lu = ir.clone();
     reseau::adapter(&mut ir);
+    acces_cible::juger(&mut ir, !de_fgt, &opt.sns);
     utilisateurs::juger(&mut ir, !de_fgt);
+    acces_cible::verrouiller(&mut ir, !de_fgt);
     ir.completer();
     ecrit_ifs::nommer(&mut ir, !de_fgt);
     reseau::absentes(&mut ir, !de_fgt);
@@ -153,6 +155,9 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     }
     s.fichiers.extend(routage::ecrire(&ir, &opt.sns, opt.slot.clamp(1, 10), &mut s.points));
     s.fichiers.extend(if de_fgt { utilisateurs::stormshield(&ir, &mut s.points) } else { utilisateurs::fortigate(&ir, &mut s.points) });
+    let (f, t) = if de_fgt { acces_cible::stormshield(&ir) } else { acces_cible::fortigate(&ir, &mut s.points) };
+    s.fichiers.extend(f);
+    s.trace.extend(t);
     let mut hors_branche = false;
     if !de_fgt {
         let (p, h) = fortios::garde(&opt.fortios, &opt.modele);
@@ -165,7 +170,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     ir.issues.extend(propositions.iter().map(|p| point("info", format!("Interface {}", p.iface), format!("Port proposé : « {} » ({}). Rien n'est appliqué : l'indiquer dans « Nom cible » s'il convient.", p.port, p.raison))));
     let ifaces: Vec<(LigneIface, String)> = ir.ifaces.values().map(|i| (
         LigneIface { src: i.name.clone(), dst: ir.map_if(&i.name), ip: i.ip.map_or(String::new(), |(a, l)| format!("{}/{l}", n2ip(a))), wan: i.wan },
-        i.libelle(),
+        if ir.est_ssl(&i.name) { "VPN SSL".into() } else { i.libelle() },
     )).collect();
     let tbl: Vec<LigneIface> = ifaces.iter().map(|x| x.0.clone()).collect();
     let mut verif = (!ir.rules.is_empty()).then(|| {
@@ -180,6 +185,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     });
     let mut croises = controle::controler(texte, &opt.vdom, &lu, &ir, &s.fichiers);
     croises.extend(utilisateurs::controler(&ir, &s.fichiers));
+    croises.extend(acces_cible::controler(&ir, &s.fichiers));
     if !croises.is_empty() {
         verif.get_or_insert_default().diffs.extend(croises);
     }
@@ -244,7 +250,7 @@ impl Resultat {
     }
     pub fn vide(&self) -> bool {
         let s = &self.stats;
-        s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0 && !self.ir.dynamique.present() && self.ir.ident.vide()
+        s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0 && !self.ir.dynamique.present() && self.ir.ident.vide() && self.ir.acces.vide()
     }
     /// Rapport CSV, lisible dans un tableur.
     pub fn rapport(&self) -> String {

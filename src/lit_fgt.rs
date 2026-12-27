@@ -33,20 +33,24 @@ impl Noeud {
 pub(crate) struct Arbre {
     pub(crate) n: Vec<Noeud>,
     mal_fermes: usize,
-    /// Endroits où un « next » ou un « end » manque.
+    /// Commandes qui changent ce qui précède, et dont l'effet n'est pas sûr.
     doutes: Vec<String>,
 }
-/// Débuts de nom d'une section complète : jamais ouverte dans une autre section.
+/// Premier mot des sections complètes. Une sous-section n'en commence jamais par un, suivi d'un autre mot.
 const RACINES: &[&str] = &["system", "firewall", "vpn", "user", "router", "log", "webfilter", "antivirus", "ips", "application", "wireless-controller", "switch-controller", "web-proxy", "dnsfilter", "emailfilter", "endpoint-control", "authentication"];
 /// Bloc ouvert pendant la lecture.
 struct Ouvert {
     k: usize,
     edit: bool,
+    /// Déjà lu plus haut : l'équipement y revient et le complète.
+    repris: bool,
+    /// Routage dynamique : une seconde définition reste à part, et le service est refusé.
+    a_part: bool,
     /// Fichier, « global » ou VDOM : seuls endroits où s'ouvre une section complète.
     racine: bool,
     lieu: String,
 }
-/// Nom montrable dans le rapport : une ligne abîmée peut y mettre un secret.
+/// Nom d'une entrée, tel qu'il peut être montré.
 fn montrable(s: &str) -> String {
     let ok = !s.is_empty() && s.chars().count() <= 40 && s.chars().all(|c| est_mot(c) || matches!(c, '-' | '.' | ' ')) && !crate::masque_listes::cle_tres_secrete(s);
     if ok { s.into() } else { "…".into() }
@@ -110,15 +114,21 @@ fn mots(l: &str) -> Vec<String> {
 impl Arbre {
     pub(crate) fn lire(texte: &str) -> Arbre {
         let mut n = vec![Noeud::default()];
-        let mut pile = vec![Ouvert { k: 0, edit: false, racine: true, lieu: String::new() }];
-        let mut doutes: Vec<String> = vec![];
+        let mut pile = vec![Ouvert { k: 0, edit: false, repris: false, a_part: false, racine: true, lieu: String::new() }];
+        // Une section ou une entrée citée deux fois est la même : (parent, est un « edit », nom).
+        let mut connus: HashMap<(usize, bool, String), usize> = HashMap::new();
+        let (mut doutes, mut effaces): (Vec<String>, Vec<(usize, String, String)>) = (vec![], vec![]);
+        let mut entetes = 0;
         let mut bad = 0;
         let lignes: Vec<&str> = texte.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
         let mut i = 0;
+        // Entrée interrompue par une section complète, et profondeur où cette section s'est ouverte.
+        let mut coupe: Option<(usize, Vec<Ouvert>)> = None;
         while i < lignes.len() {
             let mut ln = lignes[i].trim().to_string();
             i += 1;
             if ln.is_empty() || ln.starts_with('#') {
+                entetes += usize::from(ln.starts_with("#config-version="));
                 continue;
             }
             if guillemet_ouvert(&ln) {
@@ -132,6 +142,18 @@ impl Arbre {
                 }
             }
             let tk = mots(&ln);
+            // Section ouverte par erreur dans une entrée : une fois fermée, l'entrée reprend si la suite est la sienne.
+            // Dans un VDOM, « next » et « end » ferment plutôt le VDOM.
+            if let Some((bas, dessus)) = coupe.take_if(|c| c.0 >= pile.len()) {
+                let sienne = match tk.first().map(String::as_str) {
+                    Some("set" | "unset" | "append" | "edit") => true,
+                    Some("next" | "end") => bas == 1,
+                    _ => false,
+                };
+                if bas == pile.len() && sienne {
+                    pile.extend(dessus);
+                }
+            }
             // Un « next » ou un « end » manque : la suite est lue à sa place, mais rien ne dit où finissait ce qui précède.
             match tk.first().map(String::as_str) {
                 Some("edit") if pile.last().is_some_and(|p| p.edit) => {
@@ -141,41 +163,51 @@ impl Arbre {
                 Some("edit") if pile.len() == 1 => doutes.push("entrée « edit » hors de toute section, non lue".into()),
                 Some("config") if !pile.last().unwrap().racine && tk.len() > 2 && RACINES.contains(&tk[1].as_str()) => {
                     doutes.push(format!("{} : « end » manquant", pile.last().unwrap().lieu));
-                    while !pile.last().unwrap().racine {
-                        pile.pop();
-                    }
+                    let bas = pile.iter().rposition(|p| p.racine).unwrap() + 1;
+                    coupe = Some((bas, pile.split_off(bas)));
                 }
                 _ => {}
             }
-            let cur = pile.last().unwrap().k;
+            let (cur, dans_edit, repris, a_part) = pile.last().map(|p| (p.k, p.edit, p.repris, p.a_part)).unwrap();
             let reste = |d: usize| tk.iter().skip(d).cloned().collect::<Vec<_>>();
             let cle = || tk.get(1).cloned().unwrap_or_default();
             match tk.first().map(String::as_str) {
                 Some("config") => {
-                    n.push(Noeud::default());
-                    let k = n.len() - 1;
                     let nom = reste(1).join(" ");
+                    let a_part = a_part || nom.strip_prefix("router ").is_some_and(|x| !["static", "static6", "policy", "policy6"].contains(&x));
+                    let vu = connus.get(&(cur, false, nom.clone())).copied().filter(|_| !a_part);
+                    let k = vu.unwrap_or(n.len());
+                    if vu.is_none() {
+                        n.push(Noeud::default());
+                        n[cur].cfg.push((nom.clone(), k));
+                        connus.insert((cur, false, nom.clone()), k);
+                    }
                     let haut = pile.last().map_or("", |p| p.lieu.as_str());
                     let lieu = if haut.is_empty() { montrable(&nom) } else { format!("{haut}, {}", montrable(&nom)) };
-                    pile.push(Ouvert { k, edit: false, racine: cur == 0 && nom == "global", lieu });
-                    n[cur].cfg.push((nom, k));
+                    pile.push(Ouvert { k, edit: false, repris: vu.is_some(), a_part, racine: cur == 0 && nom == "global", lieu });
                 }
                 Some("edit") => {
-                    n.push(Noeud { nom: reste(1).join(" "), ..Default::default() });
-                    let k = n.len() - 1;
-                    n[cur].edits.push(k);
-                    let lieu = format!("{} {}", pile.last().map_or("", |p| p.lieu.as_str()), montrable(&n[k].nom));
-                    pile.push(Ouvert { k, edit: true, racine: pile.len() == 2 && pile[1].lieu == "vdom", lieu });
+                    let nom = reste(1).join(" ");
+                    // « edit 0 » crée toujours une entrée. Un VDOM annoncé vide en tête garde sa place de lecture.
+                    let vu = connus.get(&(cur, true, nom.clone())).copied().filter(|&k| !a_part && nom != "0" && !nom.is_empty() && (cur == 0 || !n[k].cfg.is_empty() || !n[k].sets.is_empty()));
+                    let k = vu.unwrap_or(n.len());
+                    if vu.is_none() {
+                        n.push(Noeud { nom: nom.clone(), ..Default::default() });
+                        n[cur].edits.push(k);
+                        connus.insert((cur, true, nom.clone()), k);
+                    }
+                    let lieu = format!("{} {}", pile.last().map_or("", |p| p.lieu.as_str()), montrable(&nom));
+                    pile.push(Ouvert { k, edit: true, repris: vu.is_some(), a_part, racine: pile.len() == 2 && pile[1].lieu == "vdom", lieu });
                 }
                 Some("next") => {
-                    if pile.last().unwrap().edit {
+                    if dans_edit {
                         pile.pop();
                     } else {
                         bad += 1;
                     }
                 }
                 Some("end") => {
-                    if pile.last().unwrap().edit {
+                    if dans_edit {
                         pile.pop();
                     }
                     if pile.len() > 1 && !pile.last().unwrap().edit {
@@ -185,11 +217,70 @@ impl Arbre {
                     }
                 }
                 Some("set") => {
-                    n[cur].sets.insert(cle(), reste(2));
+                    let ancien = n[cur].sets.insert(cle(), reste(2));
+                    // Désactiver ou commenter plus bas est un ajout ordinaire ; remettre une autre valeur en est rarement un.
+                    if repris && ancien.is_some_and(|a| a != reste(2)) && !["status", "name", "comment", "comments", "uuid"].contains(&cle().as_str()) {
+                        doutes.push(format!("{} défini deux fois, avec des valeurs différentes : la dernière est gardée", pile.last().unwrap().lieu));
+                    }
                 }
                 Some("append" | "select") => n[cur].sets.entry(cle()).or_default().extend(reste(2)),
+                Some("unselect") => {
+                    let l = reste(2);
+                    if let Some(v) = n[cur].sets.get_mut(&cle()) {
+                        v.retain(|x| !l.contains(x));
+                        if v.is_empty() {
+                            effaces.push((cur, cle(), pile.last().unwrap().lieu.clone()));
+                        }
+                    }
+                }
+                Some("unset") => {
+                    if n[cur].sets.remove(&cle()).is_some_and(|v| !v.is_empty()) {
+                        effaces.push((cur, cle(), pile.last().unwrap().lieu.clone()));
+                    }
+                }
+                // Commandes de table. Elles n'ont pas de sens ailleurs.
+                Some(x @ ("delete" | "move" | "rename" | "purge" | "clone")) if !dans_edit && cur != 0 => {
+                    let lieu = pile.last().unwrap().lieu.clone();
+                    let rang = |n: &[Noeud], nom: &str| n[cur].edits.iter().position(|&e| n[e].nom == nom);
+                    let arg = |k: usize| tk.get(k).map_or("", String::as_str);
+                    match (x, rang(&n, arg(1)), arg(2), rang(&n, arg(3))) {
+                        ("purge", ..) => {
+                            n[cur].edits.clear();
+                            connus.retain(|c, _| c.0 != cur || !c.1);
+                        }
+                        ("delete", Some(r), "", _) => {
+                            n[cur].edits.remove(r);
+                            connus.remove(&(cur, true, cle()));
+                        }
+                        ("move", Some(r), sens @ ("before" | "after"), Some(_)) if arg(1) != arg(3) => {
+                            let e = n[cur].edits.remove(r);
+                            let c = rang(&n, arg(3)).unwrap_or(0) + usize::from(sens == "after");
+                            n[cur].edits.insert(c, e);
+                        }
+                        ("rename", Some(r), "to", None) if !arg(3).is_empty() => {
+                            let e = n[cur].edits[r];
+                            n[e].nom = arg(3).into();
+                            connus.remove(&(cur, true, cle()));
+                            connus.insert((cur, true, arg(3).into()), e);
+                            if lieu != "firewall policy" {
+                                doutes.push(format!("{lieu} : entrée renommée ; les endroits qui la citent gardent l'ancien nom"));
+                            }
+                        }
+                        _ => doutes.push(format!("{lieu} : commande « {x} » non appliquée")),
+                    }
+                }
                 _ => {}
             }
+        }
+        // Une politique privée d'un champ obligatoire ne s'écrit pas sur l'équipement.
+        for (k, cle, lieu) in effaces {
+            let vide = |c: &str| n[k].sets.get(c).is_none_or(Vec::is_empty);
+            if ["srcintf", "dstintf", "srcaddr", "dstaddr", "service", "groups", "users", "source-address", "source-interface"].contains(&cle.as_str()) && vide(&cle) && (!["groups", "users"].contains(&cle.as_str()) || (vide("groups") && vide("users"))) {
+                doutes.push(format!("{lieu} : « {cle} » effacé"));
+            }
+        }
+        if entetes > 1 {
+            doutes.push("plusieurs sauvegardes complètes (« #config-version »)".into());
         }
         Arbre { mal_fermes: bad + pile.len() - 1, n, doutes: uniq(doutes) }
     }
@@ -267,7 +358,7 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
         ir.point("verify", "Fichier", "Blocs config/edit mal fermés : la conf est peut-être tronquée.");
     }
     if !t.doutes.is_empty() {
-        ir.point("manual", "Fichier", format!("{RISQUE}conf lue avec un doute : {}. Repartir d'une sauvegarde de l'équipement.", premiers(&t.doutes, 12)));
+        ir.point("manual", "Fichier", format!("{RISQUE}conf lue avec un doute : {}. Si le fichier réunit deux confs, les convertir séparément. Sinon, repartir d'une sauvegarde de l'équipement.", premiers(&t.doutes, 12)));
     }
     let vd = t.vdoms();
     let mut secs: Vec<&(String, usize)> = vec![];
@@ -474,9 +565,11 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
         ir.point("manual", "NAT central", "Le mode central-nat est actif : la table central-snat-map et les VIP ne sont pas reprises automatiquement.");
     }
     crate::utilisateurs::lire_fgt(&mut ir, &t, &secs);
+    crate::acces::lire_fgt(&mut ir, &t, &secs);
     for e in sec("firewall policy") {
         politique(&mut ir, e, &zones, &mut vips, &vgrp, &pools);
     }
+    crate::acces::finir_fgt(&mut ir);
     reseau::finir_fgt(&mut ir, &fgt);
     ir.verifier_refs();
     exceptions_utiles(&mut ir);
@@ -967,7 +1060,8 @@ fn exceptions_utiles(ir: &mut Ir) {
 }
 
 fn non_repris(ir: &mut Ir, t: &Arbre, secs: &[&(String, usize)]) {
-    const CONNUS: [&str; 31] = [
+    const CONNUS: [&str; 34] = [
+        "vpn ssl settings", "vpn ssl web portal", "vpn ssl web realm",
         "user local", "user group", "user ldap", "user radius",
         "router bgp", "router ospf", "router prefix-list", "router access-list", "router route-map", "router aspath-list", "router community-list",
         "vpn ipsec phase1-interface", "vpn ipsec phase2-interface",
@@ -975,8 +1069,9 @@ fn non_repris(ir: &mut Ir, t: &Arbre, secs: &[&(String, usize)]) {
         "system interface", "system zone", "firewall address", "firewall addrgrp", "firewall vip", "firewall vipgrp", "firewall ippool",
         "firewall service custom", "firewall service group", "firewall service category", "router static", "firewall policy",
     ];
-    const LIBELLES: [(&str, &str); 12] = [
-        ("vpn ipsec phase1", "Tunnels IPsec par politique"), ("vpn ssl settings", "VPN SSL"),
+    const LIBELLES: [(&str, &str); 15] = [
+        ("vpn ipsec phase1", "Tunnels IPsec par politique"), ("vpn ssl web user-bookmark", "Favoris personnels du VPN SSL"),
+        ("vpn ssl web user-group-bookmark", "Favoris de groupe du VPN SSL"), ("vpn ssl web host-check-software", "Logiciels contrôlés par le VPN SSL"), ("vpn ssl client", "Clients VPN SSL"),
         ("router policy", "Routage par politique"),
         ("firewall local-in-policy", "Règles local-in"),
         ("firewall schedule recurring", "Plannings récurrents"), ("firewall schedule onetime", "Plannings ponctuels"), ("firewall address6", "Objets IPv6"),

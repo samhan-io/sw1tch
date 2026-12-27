@@ -28,6 +28,6 @@ Jamais recopiés. Leur place est vide, à saisir avant l'import.
 
 Une [démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo) convertit une conf d'exemple.
 
-## Quand le VPN SSL sera-t-il converti ?
+## Le VPN SSL est-il converti ?
 
-Pas encore converti. Aucune date n'est promise.
+Oui, entre Stormshield et FortiGate. Vers FortiGate, il devient un IPsec IKEv2. Voir [Accès distant](../pare-feu/acces-distant.md).

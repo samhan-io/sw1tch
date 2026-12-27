@@ -8,7 +8,7 @@
 
 | Domaine | Éléments |
 |---|---|
-| VPN | VPN SSL (pas encore converti), postes nomades, tunnels par politique ou routés |
+| VPN | Mode web du VPN SSL, IPsec pour postes nomades, tunnels par politique ou routés |
 | Sécurité | Plannings, profils de sécurité |
 | Réseau | IPv6, RIP, IS-IS, routage dynamique IPv6 |
 | Interfaces | Tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, QinQ, administration vers Stormshield |
