@@ -1,11 +1,12 @@
 //! Enchaînement complet : lecture, audit, écriture, contre-vérification et rapport.
 
 use crate::audit::{auditer, Constat};
+use crate::cible::{self, Avis, Cible, Proposition};
 use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, reseau, vpn};
+use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, modeles, reseau, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -15,13 +16,16 @@ pub struct Options {
     /// Politique de filtrage Stormshield à remplir (1 à 10).
     pub slot: i64,
     pub garder: bool,
-    /// Version de FortiOS et modèle du FortiGate visés ; vides : version recommandée.
+    /// Version de FortiOS visée ; vide : version recommandée.
     pub fortios: String,
+    /// Modèle de l'équipement cible, FortiGate ou Stormshield.
     pub modele: String,
+    /// Conf de l'équipement cible, pour contrôler le choix des ports. Elle passe avant le modèle.
+    pub cible: Option<Cible>,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { ifaces: vec![], vdom: String::new(), slot: 9, garder: false, fortios: String::new(), modele: String::new() }
+        Options { ifaces: vec![], vdom: String::new(), slot: 9, garder: false, fortios: String::new(), modele: String::new(), cible: None }
     }
 }
 #[derive(Clone, Debug, Default)]
@@ -49,6 +53,11 @@ pub struct Resultat {
     pub stats: Stats,
     /// Le FortiGate visé n'est pas dans la branche recommandée.
     pub hors_branche: bool,
+    /// Ports de la cible, lus dans sa conf ou tirés de son modèle.
+    pub cible: Option<Cible>,
+    /// Remarques sur les noms cibles, ligne par ligne.
+    pub avis: Vec<Avis>,
+    pub propositions: Vec<Proposition>,
 }
 
 /// `Some(true)` pour FortiGate, `Some(false)` pour Stormshield.
@@ -88,6 +97,20 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         ir.appliquer_ifaces(&opt.ifaces);
     }
     let audit = auditer(&ir);
+    let mut cible = opt.cible.clone();
+    if cible.is_none() && !opt.modele.trim().is_empty() {
+        let l = modeles::tous(!de_fgt);
+        let m = modeles::trouver(&l, &opt.modele);
+        cible = m.and_then(|m| m.cible());
+        if let Some(m) = m.filter(|_| cible.is_none()) {
+            ir.point("info", "Modèle de la cible", format!("Noms des ports du modèle {} non confirmés par la documentation : aucune liste proposée, à saisir à la main.", m.nom));
+        }
+        if let Some(c) = cible.as_ref().filter(|c| c.incertain || !c.note.is_empty()) {
+            let doute = if c.incertain { "Noms système des ports non publiés pour ce modèle. " } else { "" };
+            ir.point("verify", format!("Modèle {}", c.modele.as_deref().unwrap_or("")), format!("{doute}{}{}Plus sûr : charger la conf de l'équipement cible.", c.note, if c.note.is_empty() { "" } else { " " }));
+        }
+    }
+    ir.ports_cible = cible.as_ref().map(Cible::physiques).unwrap_or_default();
     let lu = ir.clone();
     reseau::adapter(&mut ir);
     ir.completer();
@@ -109,6 +132,9 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         hors_branche = h;
     }
     ir.issues.extend(s.points);
+    let (avis, propositions) = cible::verifier(&ir, cible.as_ref());
+    ir.issues.extend(avis.iter().filter(|a| a.point).map(|a| point(a.sev, format!("Interface {}", a.iface), a.msg.clone())));
+    ir.issues.extend(propositions.iter().map(|p| point("info", format!("Interface {}", p.iface), format!("Port proposé : « {} » ({}). Rien n'est appliqué : l'indiquer dans « Nom cible » s'il convient.", p.port, p.raison))));
     let ifaces: Vec<(LigneIface, String)> = ir.ifaces.values().map(|i| (
         LigneIface { src: i.name.clone(), dst: ir.map_if(&i.name), ip: i.ip.map_or(String::new(), |(a, l)| format!("{}/{l}", n2ip(a))), wan: i.wan },
         i.libelle(),
@@ -140,7 +166,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         addr: ir.addr.len() + ir.agrp.len(), svc: ir.svc.values().filter(|s| !s.auto).count() + ir.sgrp.len(),
         nats: ir.nats.iter().filter(|x| !x.keep).count(), routes: ir.routes.len(), ifaces: ir.ifaces.values().filter(|i| !matches!(i.genre, TypeIf::Inconnu | TypeIf::Tunnel)).count(), tunnels: ir.tunnels.len(),
     };
-    Resultat { ir, ifaces, fichiers: s.fichiers, trace: s.trace, renommes: s.renommes, audit, verif, stats, hors_branche }
+    Resultat { ir, ifaces, fichiers: s.fichiers, trace: s.trace, renommes: s.renommes, audit, verif, stats, hors_branche, cible, avis, propositions }
 }
 
 fn etat(t: &Trace) -> &'static str {
@@ -179,6 +205,10 @@ impl Resultat {
     pub fn ecarts(&self) -> usize {
         self.verif.as_ref().map_or(0, |v| v.diffs.iter().filter(|d| !d.elargi && !d.attendu).count() + v.nat_diffs.iter().filter(|d| !d.attendu).count())
     }
+    /// Ports physiques absents de la cible, ou donnés à plusieurs interfaces.
+    pub fn ports_fautifs(&self) -> usize {
+        self.avis.iter().filter(|a| a.bloquant).map(|a| &a.iface).collect::<HashSet<_>>().len()
+    }
     pub fn vide(&self) -> bool {
         let s = &self.stats;
         s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0
@@ -208,8 +238,11 @@ impl Resultat {
         ])).collect());
         let marques = |l: &[Marque]| J::L(l.iter().map(|f| J::O(vec![("sev", t(f.sev)), ("msg", t(&f.msg))])).collect());
         let s = &self.stats;
+        let avis = |n: &str| J::L(self.avis.iter().filter(|a| a.iface == n).map(|a| J::O(vec![("sev", t(a.sev)), ("msg", t(&a.msg))])).collect());
+        let offre = |n: &str| self.propositions.iter().find(|p| p.iface == n).map_or(J::Nul, |p| J::O(vec![("port", t(&p.port)), ("why", t(&p.raison))]));
         J::O(vec![
-            ("ifaces", J::L(self.ifaces.iter().map(|(i, a)| J::O(vec![("src", t(&i.src)), ("kind", t(a)), ("dst", t(&i.dst)), ("ip", t(&i.ip)), ("wan", J::B(i.wan))])).collect())),
+            ("target", self.cible.as_ref().map_or(J::Nul, Cible::json)),
+            ("ifaces", J::L(self.ifaces.iter().map(|(i, a)| J::O(vec![("flags", avis(&i.src)), ("offer", offre(&i.src)), ("src", t(&i.src)), ("kind", t(a)), ("dst", t(&i.dst)), ("ip", t(&i.ip)), ("wan", J::B(i.wan))])).collect())),
             ("files", J::L(self.fichiers.iter().map(|f| J::O(vec![("id", t(f.id)), ("name", t(f.nom)), ("label", t(f.label)), ("text", t(&f.texte))])).collect())),
             ("trace", J::L(self.trace.iter().map(|x| J::O(vec![("from", t(&x.de)), ("name", t(&x.nom)), ("on", J::B(x.on)), ("to", t(&x.vers)), ("flags", marques(&x.flags)), ("off", J::B(x.off)), ("todo", J::B(x.a_regler())), ("effect", t(x.effet)), ("flow", t(&x.flux))])).collect())),
             ("renamed", J::L(self.renommes.iter().map(|(a, b)| J::L(vec![t(a), t(b)])).collect())),

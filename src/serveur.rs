@@ -4,7 +4,7 @@
 
 use crate::json::J;
 use crate::modele::LigneIface;
-use crate::{convertir, detecter, exemples, lit_fgt, Options};
+use crate::{cible, convertir, detecter, exemples, lit_fgt, modeles, Options};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -94,7 +94,8 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
         ("GET", "/") => Ok(Reponse(200, "text/html", PAGE.into())),
         ("GET", "/api/exemple/sns") => Ok(json(exemple(false))),
         ("GET", "/api/exemple/fgt") => Ok(json(exemple(true))),
-        ("POST", "/api/convertir") => {
+        ("GET", "/api/modeles") => Ok(json(J::O(vec![("fgt", liste_modeles(true)), ("sns", liste_modeles(false))]))),
+        ("POST", "/api/convertir" | "/api/cible") => {
             if !genre.starts_with("application/json") {
                 return Ok(erreur(400, "Format inattendu."));
             }
@@ -104,7 +105,11 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
             let mut b = vec![];
             r.take(taille).read_to_end(&mut b)?;
             let Some(q) = String::from_utf8(b).ok().and_then(|s| J::lire(&s)) else { return Ok(erreur(400, "Demande illisible.")) };
-            Ok(catch_unwind(AssertUnwindSafe(|| json(conversion(&q)))).unwrap_or_else(|_| erreur(500, "erreur interne sur cette conf.")))
+            let faire = || {
+                let r = if chemin == "/api/cible" { lire_cible(&q) } else { conversion(&q) };
+                r.map_or_else(|m| erreur(400, &m), json)
+            };
+            Ok(catch_unwind(AssertUnwindSafe(faire)).unwrap_or_else(|_| erreur(500, "erreur interne sur cette conf.")))
         }
         _ => Ok(erreur(404, "Page inconnue.")),
     }
@@ -117,7 +122,14 @@ fn exemple(fgt: bool) -> J {
     let l = exemples::ifaces(fgt).into_iter().map(|i| J::O(vec![("src", J::T(i.src)), ("dst", J::T(i.dst)), ("ip", J::T(i.ip)), ("wan", J::B(i.wan))])).collect();
     J::O(vec![("text", J::T(if fgt { exemples::FORTIGATE } else { exemples::STORMSHIELD }.into())), ("ifaces", J::L(l))])
 }
-fn conversion(q: &J) -> J {
+fn liste_modeles(fgt: bool) -> J {
+    J::L(modeles::tous(fgt).into_iter().map(|m| J::O(vec![("ports", J::B(m.confirme)), ("name", J::T(m.nom)), ("range", J::T(m.gamme))])).collect())
+}
+/// Ports de la conf cible. `dir` est le produit de la source, comme pour une conversion.
+fn lire_cible(q: &J) -> Result<J, String> {
+    cible::lire(q.get("text").texte(), q.get("dir").texte() == "fgt").map(|c| c.json())
+}
+fn conversion(q: &J) -> Result<J, String> {
     let texte = q.get("text").texte();
     let fgt = detecter(texte).unwrap_or(q.get("dir").texte() == "fgt");
     let opt = Options {
@@ -129,7 +141,8 @@ fn conversion(q: &J) -> J {
         garder: q.get("keep").vrai(),
         fortios: q.get("fortios").texte().into(),
         modele: q.get("model").texte().into(),
+        cible: Some(q.get("target").texte()).filter(|t| !t.is_empty()).map(|t| cible::lire(t, fgt)).transpose()?,
     };
     let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
-    J::O(vec![("dir", nom(fgt)), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())])
+    Ok(J::O(vec![("dir", nom(fgt)), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))
 }

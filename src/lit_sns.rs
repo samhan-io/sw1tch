@@ -199,13 +199,15 @@ fn nom_usage(ini: &[(String, Champs)], k: usize) -> String {
 }
 /// Nom d'usine d'un port sans nom : ethernet0 = out, ethernet1 = in, ethernet2 = dmz1…
 fn usine(ini: &[(String, Champs)], s: &str) -> String {
-    let n = match s.to_lowercase().strip_prefix("ethernet").and_then(num) {
-        Some(0) => "out".into(),
-        Some(1) => "in".into(),
-        Some(k) => format!("dmz{}", k - 1),
-        None => return s.into(),
-    };
+    let Some(n) = nom_usine(s) else { return s.into() };
     if ini.iter().any(|(_, c)| champ(c, "name").eq_ignore_ascii_case(&n)) { s.into() } else { n }
+}
+pub(crate) fn nom_usine(s: &str) -> Option<String> {
+    Some(match s.to_lowercase().strip_prefix("ethernet").and_then(num)? {
+        0 => "out".into(),
+        1 => "in".into(),
+        k => format!("dmz{}", k - 1),
+    })
 }
 fn interface(ini: &[(String, Champs)], k: usize) -> Iface {
     let (s, c) = &ini[k];

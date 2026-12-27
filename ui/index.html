@@ -114,6 +114,9 @@ td>div+div{margin-top:3px}
 .saisir input[type=text]:hover{border-color:var(--ctl)}
 .saisir input[aria-invalid]{border-color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad)}
 .saisir input[type=checkbox]{display:block;margin:auto}
+.choix{display:flex}.choix input{flex:1;min-width:0}.choix select{flex:0 0 32px;width:32px;height:33px;padding:0 4px;border:0;border-left:1px solid var(--line);text-indent:40px}.choix option,.choix optgroup{text-indent:0}
+.avis{display:flex;gap:6px;padding:4px 9px}.avis svg.i{width:14px;height:14px;margin-top:2px}.avis button{white-space:normal;text-align:left;height:auto;min-height:26px;padding:2px 8px}
+.cible select{height:32px;max-width:100%}.cible>span{overflow-wrap:anywhere;min-width:0}
 
 #detail{flex:0 0 380px;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--bg);overflow:auto}
 #detail .bar{position:sticky;top:0;flex-wrap:nowrap}#detail h2{overflow-wrap:anywhere}
@@ -187,7 +190,7 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
             <label><input id="keep" type="checkbox"> Garder les objets inutilisés</label>
             <label id="vwrap" hidden>VDOM <select id="vdom"></select></label>
             <label class="fos" hidden>FortiOS visé <input id="fos" type="text" placeholder="7.6"></label>
-            <label class="fos" hidden>Modèle FortiGate <input id="mod" type="text" placeholder="100F"></label>
+            <label class="fos">Modèle cible <input id="mod" type="text"></label>
             <label id="swrap" hidden>Politique n° <input id="slot" type="number" min="1" max="10" value="9"></label>
           </div>
           <p class="note" id="hint"></p>
@@ -218,6 +221,7 @@ const APPLY = {
 };
 const consigne = id => Object.hasOwn(APPLY, id) && APPLY[id][dir] || APPLY[dir];
 
+let cible = null, modeles = { fgt: [], sns: [] };
 let dir = 'sns', res = null, stale = false, turn = 0, ifs = [], vue = 'source', grille = null, retour = null;
 const G = {}, fermes = new Set();
 
@@ -228,6 +232,7 @@ function msg(t, c, lien) {
 }
 const estVpn = t => t.from.startsWith('VPN ');
 const attenteVerif = () => { const v = res.verify; return v ? { w: v.diffs.filter(d => d.wider && !d.expected).length, o: v.diffs.filter(d => !d.wider && !d.expected).length + v.nat.diffs.filter(d => !d.known).length } : { w: 0, o: 0 }; };
+const aCorriger = () => res ? res.ifaces.filter(i => i.flags.some(f => f.sev === 'manual')).length : 0;
 function sections() {
   const r = res, todo = r ? r.trace.filter(t => t.todo).length : 0, vpn = r ? r.trace.filter(estVpn).length : 0, a = r && attenteVerif();
   return [
@@ -378,12 +383,33 @@ function vueTrace(D, id, rows, vide) {
 }
 const VUES = {
   interfaces(D) {
+    barreCible(D);
     const champ = (r, k, l, ph) => { const i = el('input'); i.type = 'text'; i.value = r[k]; i.placeholder = ph || ''; i.setAttribute('aria-label', `${l}${r.src ? ', ' + r.src : ''}`); i.dataset.k = k; if (k === 'ip' && r.err) i.setAttribute('aria-invalid', 'true'); i.oninput = () => { r[k] = i.value; if (k === 'ip') { r.err = false; i.removeAttribute('aria-invalid'); } touched(); }; return i; };
+    const liste = ports(), noms = new Set(liste ? liste.ports.concat(liste.zones).map(p => p.name) : []);
+    const nomCible = r => {
+      const i = champ(r, 'dst', 'Nom cible'), o = [], garder = i.oninput; let s = null;
+      const retirer = () => { o.splice(1).forEach(x => x.remove()); i.removeAttribute('aria-describedby'); r.avis = []; r.offre = null; };
+      i.oninput = () => { garder(); if (s) s.value = noms.has(i.value) ? i.value : ''; retirer(); };
+      if (liste) {
+        s = el('select'); s.setAttribute('aria-label', `Choisir un port de la cible${r.src ? ', ' + r.src : ''}`); s.title = 'Choisir un port de la cible';
+        const opt = (p, t) => { const x = new Option(`${p.name} : ${p.text}`, p.name); t.append(x); }, bloc = (t, l) => { if (l.length) { const g = el('optgroup'); g.label = t; l.forEach(p => opt(p, g)); s.append(g); } };
+        s.append(new Option('Autre nom, saisi à la main', ''));
+        bloc('Ports libres', liste.ports.filter(p => p.port && !p.used)); bloc(liste.model ? 'Ports peut-être déjà pris' : 'Ports déjà utilisés', liste.ports.filter(p => p.port && p.used && !p.admin)); bloc('Autres interfaces', liste.ports.filter(p => !p.port)); bloc('Zones', liste.zones); bloc('Administration ou HA, à vérifier', liste.ports.filter(p => p.admin));
+        s.value = noms.has(r.dst) ? r.dst : '';
+        s.onchange = () => { if (!s.value) return; r.dst = i.value = s.value; touched(); retirer(); };
+      }
+      o.push(el('div', 'choix', i, s));
+      (r.avis || []).forEach((a, k) => { const c = niv(NIV, a.sev)[1], d = el('div', 'avis ' + c, icone(c), el('span', '', a.msg)); d.id = `avis-${ifs.indexOf(r)}-${k}`; o.push(d); });
+      if (r.offre) { const d = el('div', 'avis', bouton(`Prendre ${r.offre.port} (${r.offre.why})`, () => { r.dst = i.value = r.offre.port; if (s) s.value = r.offre.port; touched(); retirer(); i.focus(); })); o.push(d); }
+      const ids = o.slice(1).map(x => x.id).filter(Boolean); if (ids.length) i.setAttribute('aria-describedby', ids.join(' '));
+      return o;
+    };
     const genre = r => r.neuf ? 'Ajoutées' : /^VLAN/.test(r.kind) ? 'VLAN' : /^Agrégat/.test(r.kind) ? 'Agrégats' : /^Tunnel IPsec/.test(r.kind) ? 'Tunnels IPsec' : /^(Pont :|PPPoE sur)/.test(r.kind) ? 'Ponts et PPPoE' : r.kind === 'Port' ? 'Ports' : r.kind === 'Loopback' ? 'Loopback' : r.kind ? 'Autres' : 'Type inconnu';
     grille = tableau(D, { id: 'interfaces', titre: 'Interfaces', rows: ifs, classe: 'saisir', vide: 'Aucune interface. Convertir une conf pour les lire, ou en ajouter une.', groupe: genre, ordre: ['Ajoutées', 'Ports', 'Agrégats', 'VLAN', 'Ponts et PPPoE', 'Tunnels IPsec', 'Loopback', 'Autres', 'Type inconnu'],
-      filtres: [['Toutes'], ['Sans adresse', r => !r.ip.trim() && !/^Tunnel IPsec/.test(r.kind)], ['WAN', r => r.wan]],
+      filtres: [['Toutes'], ['Sans adresse', r => !r.ip.trim() && !/^Tunnel IPsec/.test(r.kind)], ['WAN', r => r.wan], ['Port à corriger', r => !!(r.avis && r.avis.some(a => a.sev === 'manual'))]],
+      plus: r => (r.avis || []).map(a => a.msg),
       outils: [bouton('Ajouter une interface', () => { const r = { src: '', dst: '', ip: '', wan: false, kind: '', neuf: true }; ifs.push(r); menu(); const tr = grille.voir(r); if (tr) tr.querySelector('input').focus(); })],
-      cols: [{ t: 'Nom source', v: r => r.src, c: r => champ(r, 'src', 'Nom source') }, { t: 'Nom cible', v: r => r.dst, c: r => champ(r, 'dst', 'Nom cible') }, { t: 'Adresse IP / préfixe', w: 190, v: r => r.ip, c: r => /^Tunnel IPsec/.test(r.kind) ? el('span', 'mute', '—') : champ(r, 'ip', 'Adresse', '10.0.0.1/24') }, { t: 'Type', k: 'k', v: r => r.kind },
+      cols: [{ t: 'Nom source', v: r => r.src, c: r => champ(r, 'src', 'Nom source') }, { t: 'Nom cible', v: r => r.dst, c: nomCible }, { t: 'Adresse IP / préfixe', w: 190, v: r => r.ip, c: r => /^Tunnel IPsec/.test(r.kind) ? el('span', 'mute', '—') : champ(r, 'ip', 'Adresse', '10.0.0.1/24') }, { t: 'Type', k: 'k', v: r => r.kind },
         { t: 'WAN', w: 76, v: r => r.wan ? 'WAN' : '', c: r => { if (/^Tunnel IPsec/.test(r.kind)) return el('span', 'mute', '—'); const w = el('input'); w.type = 'checkbox'; w.checked = r.wan; w.setAttribute('aria-label', `Interface WAN${r.src ? ', ' + r.src : ''}`); w.onchange = () => { r.wan = w.checked; touched(); }; return w; } }] });
   },
   synthese(D) {
@@ -396,6 +422,7 @@ const VUES = {
     const fos = res.issues.find(i => i.where === 'Version de FortiOS' && i.sev === 'manual'); if (fos) L.push(['bad', fos.msg, 'Points d\'attention', 'points']);
     if (kr) L.push(['bad', `${pl(kr, 'règle')} à régler avant la mise en production : ${kr > 1 ? 'actives' : 'active'}, mais sans traduction fidèle.${ko ? ` Accès élargi sur ${pl(ko, 'règle')}.` : ''}`, 'À régler', 'a-regler']);
     if (kv) L.push(['bad', `${pl(kv, 'tunnel')} VPN à régler avant la mise en production : actif${kv > 1 ? 's' : ''} à l'origine, désactivé${kv > 1 ? 's' : ''} ou non créé${kv > 1 ? 's' : ''} en sortie.`, 'À régler', 'a-regler']);
+    if (aCorriger()) L.push(['bad', `${pl(aCorriger(), 'interface')} avec un port cible à corriger : absent, déjà pris ou donné deux fois.`, 'Interfaces', 'interfaces']);
     if (o) L.push(['warn', `${pl(o, 'écart')} à vérifier dans la contre-vérification.`, 'Contre-vérification', 'verification']);
     if (v && v.blind) L.push(['warn', 'Aucune adresse d\'interface connue : compléter le tableau pour un contrôle plus sûr.', 'Interfaces', 'interfaces']);
     if (pts) L.push(['warn', `${pl(pts, 'point')} d'attention en dehors des règles.`, 'Points d\'attention', 'points']);
@@ -444,17 +471,44 @@ const VUES = {
     D.append(el('section', 'box fich', el('div', 'bar', el('h2', '', f.name), plein ? el('span', 'mute', pl(f.text.trimEnd().split('\n').length, 'ligne')) : null, el('span', 'sp'), c, d), out, el('div', 'appl', el('h2', '', 'Avant d\'appliquer'), el('p', '', ap))));
   },
 };
+// Conf ou modèle de l'équipement cible : liste des vrais ports, et contrôle des noms choisis.
+const ports = () => cible ? cible.info : res && res.target;
+function barreCible(D) {
+  const c = autre(dir), b = el('div', 'outils cible'), l = ports(), f = el('input'); f.type = 'file'; f.multiple = true; f.hidden = true;
+  f.onchange = () => chargerCible([...f.files]);
+  const t = cible ? `Conf cible : ${cible.nom}, ${pl(l.ports.length, 'interface')}.` : l && l.model ? `${l.sure ? 'Ports du modèle ' + l.model : 'Noms publiés pour le modèle ' + l.model + ', à vérifier sur l\'équipement'}. Charger la conf cible reste plus sûr.` : `Pour choisir les ports dans une liste : charger la conf du ${V[c]} cible, même presque vide (recommandé), ou choisir son modèle.`;
+  const s = el('select'); s.setAttribute('aria-label', 'Modèle de l\'équipement cible'); s.append(new Option('Modèle non précisé', ''));
+  const val = $('mod').value.trim();
+  for (const [g, ok] of [['Ports connus', true], [c === 'sns' ? 'Quelques noms, à vérifier sur l\'équipement' : 'Ports non confirmés : saisie libre', false]]) { const x = modeles[c].filter(m => m.ports === ok); if (x.length) { const o = el('optgroup'); o.label = g; x.forEach(m => o.append(new Option(m.name, m.name))); s.append(o); } }
+  if (val && ![...s.options].some(o => o.value === val)) s.append(new Option(val, val)); s.value = val;
+  s.onchange = async () => { $('mod').value = s.value; touched(); await apresCible(); const n = document.querySelector('.cible select'); if (n) n.focus(); };
+  b.append(el('span', '', t), f, bouton(cible ? 'Remplacer' : 'Charger la conf cible', () => f.click(), 'charger'), cible ? bouton('Retirer', async () => { cible = null; touched(); await apresCible(); const n = document.querySelector('.cible .charger'); if (n) n.focus(); }) : modeles[c].length ? s : null);
+  D.append(b);
+  if (c === 'sns') D.append(el('p', 'mute', 'Nom cible attendu : le nom d\'usage du port (in, dmz1…), que citent les règles. Son nom système (ethernet1…), utilisé par les commandes d\'interfaces, est retrouvé tout seul.'));
+  if (l && l.note) D.append(el('p', 'warn', l.note));
+}
+async function chargerCible(files) {
+  const me = ++turn;
+  try {
+    const text = await textes(files); if (text === undefined) return;
+    const info = await api('/api/cible', { text, dir }); if (me !== turn) return;
+    cible = { text, info, nom: files.map(f => f.name).join(', ') }; touched(); await apresCible();
+    const n = document.querySelector('.cible .charger'); if (n) n.focus();
+  } catch (e) { msg('Conf cible refusée : ' + e.message, 'bad'); }
+}
+async function apresCible() { if ($('in').value.trim()) { if (await run() !== true) return; } dessiner(); }
 const cur = () => res.files.find(f => 'fichier-' + f.id === vue);
 
 // ---- Conversion
-const setRows = l => { ifs = l.map(r => ({ src: r.src || '', dst: r.dst || '', ip: r.ip || '', wan: !!r.wan, kind: r.kind || '' })); };
+const setRows = l => { ifs = l.map(r => ({ src: r.src || '', dst: r.dst || '', ip: r.ip || '', wan: !!r.wan, kind: r.kind || '', avis: r.flags || [], offre: r.offer || null })); };
 const PERIME = 'Modifications non prises en compte : cliquer sur Convertir.';
 function touched() { turn++; if (res && !stale) { stale = true; msg(PERIME, 'warn'); } }
 function setDir(d, keep) {
   dir = d; for (const k of ['sns', 'fgt']) $('d-' + k).setAttribute('aria-pressed', k === d);
   $('t-in').textContent = 'Conf ' + V[d]; $('hint').textContent = HINT[d]; $('sens').textContent = `${V[d]} → ${V[autre(d)]}`;
-  $('swrap').hidden = d === 'sns'; document.querySelectorAll('.fos').forEach(x => { x.hidden = d !== 'sns'; }); $('vwrap').hidden = true;
-  if (!keep) { $('in').value = ''; $('noms').textContent = ''; setRows([]); } clear();
+  $('swrap').hidden = d === 'sns'; $('fos').parentNode.hidden = d !== 'sns'; $('vwrap').hidden = true;
+  $('mod').placeholder = d === 'sns' ? '100F' : '';
+  if (!keep) { cible = null; $('mod').value = ''; $('in').value = ''; $('noms').textContent = ''; setRows([]); } clear();
 }
 function clear() { turn++; res = null; stale = false; for (const k in G) delete G[k]; msg(''); if (vue.startsWith('fichier-') || vue === 'tunnels') aller('source'); else dessiner(); }
 
@@ -472,7 +526,7 @@ async function run() {
   }
   const me = ++turn; let j; msg('Conversion en cours…');
   const envoi = ifs.map(r => ({ src: r.src.trim(), dst: r.dst.trim(), ip: r.ip.trim(), wan: r.wan })).filter(r => r.src);
-  try { j = await api('/api/convertir', { text, dir, ifaces: envoi, vdom: $('vdom').value, slot: +$('slot').value || 9, keep: $('keep').checked, fortios: $('fos').value.trim(), model: $('mod').value.trim() }); }
+  try { j = await api('/api/convertir', { text, dir, ifaces: envoi, vdom: $('vdom').value, slot: +$('slot').value || 9, keep: $('keep').checked, fortios: $('fos').value.trim(), model: $('mod').value.trim(), target: cible ? cible.text : '' }); }
   catch (e) { if (me === turn) { clear(); msg('La conversion a échoué : ' + e.message, 'bad'); } return; }
   // Une saisie ou une autre conversion est passée entre-temps : ce résultat est périmé.
   if (me !== turn) { if ($('msg').textContent === 'Conversion en cours…') msg(PERIME, 'warn'); return; }
@@ -486,6 +540,7 @@ async function run() {
   if (w) msg(`${pre}Accès élargi possible sur ${pl(w, 'règle')} : ne pas importer avant d'avoir lu la contre-vérification.`, 'bad', ['Contre-vérification', 'verification']);
   else if (o) msg(`${pre}Conversion terminée, avec ${pl(o, 'écart')} à vérifier.${res.verify.blind ? ' Compléter d\'abord le tableau des interfaces.' : ''}`, 'warn', res.verify.blind ? ['Interfaces', 'interfaces'] : ['Contre-vérification', 'verification']);
   else if (k) msg(`${pre}Conversion terminée. ${quoi} à régler avant la mise en production${k > kv && todo.some(ouvre) ? ', avec accès élargi' : ''}.`, 'warn', ['À régler', 'a-regler']);
+  else if (aCorriger()) msg(`${pre}Conversion terminée. ${pl(aCorriger(), 'interface')} avec un port cible à corriger.`, 'warn', vue === 'interfaces' ? null : ['Interfaces', 'interfaces']);
   else msg(pre + 'Conversion terminée.', 'ok');
   return true;
 }
@@ -503,8 +558,12 @@ async function read(files) {
   try { await load(files); } catch (e) { console.error(e); clear(); msg('Lecture impossible (dossier, fichier déplacé ou accès refusé) : ' + e.message, 'bad'); }
 }
 async function load(files) {
+  const t = await textes(files);
+  if (t === undefined) return; setRows([]); clear(); $('in').value = t; $('noms').textContent = $('noms').title = files.map(f => f.name).join(', '); await convertir();
+}
+async function textes(files) {
   const t = []; for (const f of files) { if (f.size > 60e6) { msg(f.name + ' dépasse 60 Mo.', 'bad'); return; } const b = new Uint8Array(await f.arrayBuffer()); let s = new TextDecoder('utf-8').decode(b); if (s.includes('\uFFFD')) s = new TextDecoder('windows-1252').decode(b); t.push(s); }
-  if (!t.length) return; setRows([]); clear(); $('in').value = t.join('\n'); $('noms').textContent = $('noms').title = files.map(f => f.name).join(', '); await convertir();
+  return t.length ? t.join('\n') : undefined;
 }
 $('d-sns').onclick = () => dir !== 'sns' && setDir('sns'); $('d-fgt').onclick = () => dir !== 'fgt' && setDir('fgt');
 $('sample').onclick = async () => { try { const s = await api('/api/exemple/' + dir); setRows(s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; await convertir(); } catch (e) { msg(e.message, 'bad'); } };
@@ -523,6 +582,7 @@ etroit.onchange = () => replier(etroit.matches);
 onkeydown = e => { if (e.key !== 'Escape') return; if (!$('detail').hidden) fermer(true); else if (etroit.matches && !document.body.classList.contains('replie')) { replier(true); $('replier').focus(); } };
 onhashchange = () => ouvrir(true);
 replier(etroit.matches); setDir('sns'); ouvrir(false);
+api('/api/modeles').then(m => { modeles = m; if (vue === 'interfaces') dessiner(); }).catch(() => {});
 </script>
 </body>
 </html>

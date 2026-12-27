@@ -150,6 +150,7 @@ pub(crate) fn ponts_fgt(ir: &mut Ir, f: &Fgt) {
     let materiels = f.edits("system virtual-switch").into_iter().map(|e| (e, sous(f.t, e, "port").iter().map(|p| p.nom.clone()).collect()));
     let l: Vec<(&Noeud, Vec<String>)> = logiciels.chain(materiels).collect();
     for (e, membres) in l {
+        ir.groupes.push(("commutateur", e.nom.clone(), membres.clone()));
         // Sans son interface, le commutateur est défini ailleurs (autre VDOM) ou inutilisé.
         let Some(i) = ir.ifaces.get_mut(&e.nom) else {
             ir.point("verify", format!("Commutateur {}", e.nom), format!("Interface absente de la conf lue : non repris (ports : {}).", ou_rien(&membres)));
@@ -184,6 +185,7 @@ pub(crate) fn zones_fgt(ir: &mut Ir, f: &Fgt) -> HashMap<String, Vec<String>> {
         ir.point("info", format!("Zone {}", e.nom), format!("Pas de zone sur Stormshield : remplacée dans les règles par ses interfaces ({}).", ou_rien(&l)));
         z.insert(e.nom.clone(), l);
     }
+    ir.groupes.extend(f.edits("system zone").iter().map(|e| ("zone", e.nom.clone(), e.liste("interface"))));
     let sd = f.corps("system sdwan");
     let actif = sd.iter().any(|n| n.est("status", "enable"));
     for n in sd {
@@ -647,7 +649,8 @@ pub fn adapter(ir: &mut Ir) {
         ir.point("verify", format!("Interface {n}"), format!("Adresse secondaire {a} dans le même réseau que l'adresse principale : vérifier son masque sur la cible."));
     }
     if ir.fgt {
-        for i in ir.ifaces.values_mut().filter(|i| i.genre == TypeIf::Pont && crate::ecrit_ifs::port_sns(&i.to).is_some()) {
+        let unique: Vec<String> = ir.ifaces.values().filter(|i| i.genre == TypeIf::Pont && crate::ecrit_ifs::systeme(ir, &i.to).is_some()).map(|i| i.name.clone()).collect();
+        for i in ir.ifaces.values_mut().filter(|i| unique.contains(&i.name)) {
             // L'utilisateur a choisi un port unique à la place du commutateur.
             i.genre = TypeIf::Port;
             i.notes.push(format!("commutateur réduit à un seul port : {} ne sont pas repris", i.membres.join(", ")));

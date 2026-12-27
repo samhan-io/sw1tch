@@ -307,6 +307,10 @@ pub struct Ir {
     pub macs: Carte<String>,
     /// Machines autorisées à administrer le Stormshield.
     pub admins: Vec<String>,
+    /// FortiGate : (« zone » ou « commutateur », nom, interfaces).
+    pub groupes: Vec<(&'static str, String, Vec<String>)>,
+    /// Ports de l'équipement cible, s'il est connu : nom en minuscules, puis nom système.
+    pub ports_cible: std::collections::HashMap<String, String>,
 }
 
 /// Ligne du tableau des interfaces saisi par l'utilisateur.

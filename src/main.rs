@@ -1,5 +1,5 @@
 use sw1tch::outils::{chiffres, cidr};
-use sw1tch::{completer, convertir, detecter, serveur, LigneIface, Options};
+use sw1tch::{cible, completer, convertir, detecter, serveur, LigneIface, Options};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -14,10 +14,13 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, en local.
       --sortie DOSSIER                 où écrire le résultat (dossier courant par défaut)
       --interfaces FICHIER             une interface par ligne : source;cible;adresse/préfixe;wan ou lan
                                        (adresse et côté vides : ceux de la conf)
+      --cible FICHIER                  conf de l'équipement cible, même presque vide : contrôle les noms
+                                       de ports. À répéter s'il y a plusieurs fichiers. Rien n'en est converti.
       --vdom NOM                       VDOM à convertir (le premier par défaut)
       --politique N                    politique Stormshield à remplir, 1 à 10 (9 par défaut)
       --fortios VERSION                version du FortiGate visé, 7.6 par exemple (celle recommandée par défaut)
-      --modele NOM                     modèle du FortiGate visé, 100F par exemple
+      --modele NOM                     modèle de l'équipement visé, 100F par exemple : contrôle les noms
+                                       de ports s'il est connu et que --cible est absent
       --garder                         garde les objets inutilisés
       --ecraser                        remplace les fichiers déjà présents
 
@@ -26,8 +29,8 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, en local.
       --prives                         masque aussi les adresses privées
       --table                          écrit aussi la table de correspondance, à NE PAS partager
 
-  Code de retour : 0 terminé, 1 erreur, 2 accès élargi ou version de FortiOS non recommandée
-                   (à lire avant tout import).";
+  Code de retour : 0 terminé, 1 erreur, 2 accès élargi, blocage perdu, port cible absent
+                   ou donné deux fois, version de FortiOS non recommandée (à lire avant tout import).";
 
 fn main() -> ExitCode {
     // Une pile large : les groupes imbriqués sont parcourus récursivement.
@@ -125,12 +128,13 @@ fn interfaces(f: &Path) -> Result<Vec<(LigneIface, Option<bool>)>, String> {
 }
 
 fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
-    let (mut opt, mut sortie, mut ecraser, mut fichiers, mut lignes, mut it) = (Options::default(), PathBuf::from("."), false, vec![], vec![], args.iter());
+    let (mut opt, mut sortie, mut ecraser, mut fichiers, mut lignes, mut cibles, mut it) = (Options::default(), PathBuf::from("."), false, vec![], vec![], vec![], args.iter());
     while let Some(a) = it.next() {
         let mut v = || it.next().cloned().ok_or(format!("{a} attend une valeur"));
         match a.as_str() {
             "--sortie" => sortie = v()?.into(),
             "--interfaces" => lignes = interfaces(Path::new(&v()?))?,
+            "--cible" => cibles.push(lire(Path::new(&v()?))?),
             "--vdom" => opt.vdom = v()?,
             "--politique" => opt.slot = Some(v()?).filter(|x| chiffres(x)).and_then(|x| x.parse().ok()).filter(|n| (1..=10).contains(n)).ok_or("--politique attend un nombre de 1 à 10")?,
             "--fortios" => opt.fortios = v()?,
@@ -151,6 +155,9 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     }
     let fgt = detecter(&texte).ok_or("ni conf FortiGate ni conf Stormshield reconnue")?;
     opt.ifaces = completer(&texte, fgt, &opt.vdom, &lignes);
+    if !cibles.is_empty() {
+        opt.cible = Some(cible::lire(&cibles.join("\n"), fgt)?);
+    }
     let r = convertir(&texte, fgt, &opt);
     if r.vide() {
         return Err(r.ir.issues.first().map_or("aucun objet ni règle reconnu".into(), |i| i.msg.clone()));
@@ -179,6 +186,12 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     if r.ecarts() > 0 {
         println!("{} écart(s) à vérifier. L'interface en donne le détail.", r.ecarts());
     }
+    if r.ports_fautifs() > 0 {
+        eprintln!("ATTENTION : {} interface(s) sans port valable sur la cible (absent, ou donné deux fois) :", r.ports_fautifs());
+        for a in r.avis.iter().filter(|a| a.bloquant) {
+            eprintln!("  {} : {}", a.iface, a.msg);
+        }
+    }
     if r.elargis() > 0 {
         eprintln!("ATTENTION : accès peut-être élargi sur {} règle(s). Ne pas importer sans vérifier :", r.elargis());
         for d in r.verif.iter().flat_map(|v| &v.diffs).filter(|d| d.elargi && !d.attendu) {
@@ -195,7 +208,7 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     if r.ouvertes() > 0 {
         eprintln!("ATTENTION : {} règle(s) laissée(s) active(s) avec un accès élargi (« any » ou condition perdue). À restreindre avant la mise en production.", r.ouvertes());
     }
-    if r.hors_branche || r.blocages_perdus() + r.ouvertes() > 0 {
+    if r.hors_branche || r.blocages_perdus() + r.ouvertes() + r.ports_fautifs() > 0 {
         return Ok(2);
     }
     println!("À relire, puis à essayer sur un équipement de test.");

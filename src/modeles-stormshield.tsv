@@ -1,0 +1,33 @@
+# Relevé le 27/12/2026 dans la documentation de Stormshield (documentation.stormshield.eu). portN : repère en façade, pas ethernetN.
+modele	gamme	confiance	ports	noms_par_defaut	etiquettes	pont_usine	modules_option
+SN160	SN (fin de vente)	partiel		WAN=out; LAN=in	1x1G WAN (out) ; LAN 4x1G en switch interne (une seule interface in)	existe (mode transparent) ; membres non publiés	aucun
+SN160W	SN (fin de vie 2027-03)	partiel		WAN=out; LAN=in	1x1G WAN ; LAN 4x1G en switch interne ; Wi-Fi	existe (mode transparent) ; membres non publiés	aucun
+SN210	SN (fin de vente)	partiel		WAN=out; LAN=in; DMZ=dmz (suffixe numérique non précisé)	1x1G WAN ; LAN 6x1G en switch interne (une seule interface in) ; 1x1G DMZ	existe (mode transparent) ; membres non publiés	aucun
+SN210W	SN (fin de vie 2027-03)	partiel		WAN=out; LAN=in; DMZ=dmz (suffixe numérique non précisé)	1x1G WAN ; LAN 6x1G en switch interne ; 1x1G DMZ ; Wi-Fi	existe (mode transparent) ; membres non publiés	aucun
+SN310	SN (fin de vente)	partiel		port1=out; port2=in	1-8 RJ45 1G	existe (mode transparent) ; membres non publiés	aucun
+SN-XS-Series-170	SN-XS	partiel		port1=out; port2=in	1-4 RJ45 2,5G	existe (mode transparent) ; membres non publiés	aucun
+SNi10	industriel (même boîtier que SN-XS)	partiel		port1=out; port2=in	1-4 RJ45 2,5G	existe (mode transparent) ; membres non publiés	aucun
+SN-S-Series-220	SN-S	partiel		port1=out; port2=in	1-8 RJ45 2,5G ; 9 SFP 1G	existe (mode transparent) ; membres non publiés	aucun
+SN-S-Series-320	SN-S	partiel		port1=out; port2=in	1-8 RJ45 2,5G ; 9 SFP 1G	existe (mode transparent) ; membres non publiés	aucun
+SN510	SN (fin de vente)	partiel		port1=out; port2=in	1-12 RJ45 1G	existe (mode transparent) ; membres non publiés	aucun
+SN-M-Series-520	SN-M	partiel		port1=out; port2=in	1-8 RJ45 2,5G ; 9-10 SFP 1G	existe (mode transparent) ; membres non publiés	1 emplacement ; ordre : RJ45 1-8, SFP 9-10, puis module
+SN710	SN (fin de vente)	partiel		port1=out; port2=in	1-8 RJ45 1G	existe (mode transparent) ; membres non publiés	1 emplacement ; ports du module après les ports de base
+SN910	SN (fin de vente)	partiel		port1=out; port2=in	1-8 RJ45 1G ; 9-10 SFP 1G	existe (mode transparent) ; membres non publiés	1 emplacement ; ordre : RJ45 1-8, SFP 9-10, puis module
+SN-M-Series-720	SN-M	partiel		port1=out; port2=in	1-8 RJ45 2,5G ; 9-10 SFP+ 1/10G	existe (mode transparent) ; membres non publiés	1 emplacement ; ordre : RJ45 1-8, SFP+ 9-10, puis module
+SN-M-Series-920	SN-M	partiel		port1=out; port2=in	1-8 RJ45 2,5G ; 9-10 SFP+ 1/10G	existe (mode transparent) ; membres non publiés	1 emplacement ; ordre : RJ45 1-8, SFP+ 9-10, puis module
+SN1100	SN	partiel		port1=out; port2=in	1-8 RJ45 1G ; 9-10 SFP+ 1/10G	existe (mode transparent) ; membres non publiés	2 emplacements ; base puis modules de gauche à droite
+SN2000	SN (fin de vie 2024-12)	confirmé	ethernet0-ethernet9	ethernet0=mgmt1; ethernet1=mgmt2; ethernet2=out; ethernet3=in; ethernet4=dmz1; ethernet5=dmz2; ethernet6=dmz3; ethernet7=dmz4; ethernet8=dmz5; ethernet9=dmz6	MGMT1, MGMT2 (arrière) ; 1-8 RJ45 1G (avant)	tous les ports (contexte d'atelier de la note LACP)	2 emplacements ; réordonnancement des ports à l'ajout ou au retrait
+SN2100	SN (fin de vente)	partiel		port1=out; port2=in	MGMT1, MGMT2 (arrière, 1G) ; autres ports uniquement sur modules (1=out, 2=in sur le premier module)	existe (mode transparent) ; membres non publiés	3 emplacements, modules vendus séparément ; ordre 1-3
+SN3000	SN (fin de vie 2024-12)	partiel		port1=out; port2=in	MGMT1, MGMT2 (arrière) ; 1-8 RJ45 1G (avant)	existe (mode transparent) ; membres non publiés	2 emplacements
+SN3100	SN (fin de vente)	partiel		port1=out; port2=in	MGMT1, MGMT2 (arrière, 1G) ; autres ports uniquement sur modules (1=out, 2=in sur le premier module)	existe (mode transparent) ; membres non publiés	3 emplacements, modules vendus séparément ; ordre 1-3
+SN6000	SN (fin de vie 2024-12)	partiel		port1=out; port2=in	MGMT1, MGMT2 ; 8 ports 1G sur module de série ; IPMI hors pare-feu	existe (mode transparent) ; membres non publiés	7 emplacements ; rangée du haut puis du bas, gauche à droite
+SN6100	SN (fin de vente)	partiel		port1=out; port2=in	MGMT1, MGMT2 (SFP+) ; IPMI hors pare-feu ; autres ports sur modules (1=out, 2=in)	existe (mode transparent) ; membres non publiés	8 emplacements ; numérotés 1-4 (haut) puis 5-8 (bas)
+SN-L-Series-2200	SN-L	partiel		port1=out; port2=in	MGMT1, MGMT2 (RJ45 2,5G) ; autres ports uniquement sur modules (1=out, 2=in sur le premier)	existe (mode transparent) ; membres non publiés	3 emplacements ; ordre 1-3 ; 2 à 26 RJ45 2,5G au maximum
+SN-L-Series-3200	SN-L	partiel		port1=out; port2=in	MGMT1, MGMT2 (RJ45 2,5G) ; autres ports uniquement sur modules (1=out, 2=in sur le premier)	existe (mode transparent) ; membres non publiés	3 emplacements ; ordre 1-3 ; 2 à 26 RJ45 2,5G au maximum
+SN-XL-Series-5200	SN-XL	partiel		port1=out; port2=in	MGMT1, MGMT2 (2,5G) ; IPMI hors pare-feu ; autres ports uniquement sur modules (1=out, 2=in sur le premier)	existe (mode transparent) ; membres non publiés	8 emplacements ; ordre 1-4 (haut) puis 5-8 (bas)
+SN-XL-Series-6200	SN-XL	partiel		port1=out; port2=in	MGMT1, MGMT2 (2,5G) ; IPMI hors pare-feu ; autres ports uniquement sur modules (1=out, 2=in sur le premier)	existe (mode transparent) ; membres non publiés	8 emplacements ; ordre 1-4 (haut) puis 5-8 (bas)
+SNi20	industriel	partiel		port1=out; port2=in	1-4 RJ45 1G (1-2 en paire bypass) ; 5-6 SFP 1G (selon licence)	existe (mode transparent) ; membres non publiés	aucun
+SNi40	industriel (fin de vente 2026-07)	partiel		port1=out; port2=in	1-5 RJ45 1G (1-2 en paire bypass) ; 6-7 SFP 1G	existe (mode transparent) ; membres non publiés	aucun
+SNi50	industriel	partiel		port1=out; port2=in	1-8 RJ45 2,5G (2 paires bypass) ; 9-10 SFP+ 1/10G	existe (mode transparent) ; membres non publiés	aucun
+SNxr1200	durci	partiel		OUT1=out; IN2=in; DMZ1=dmz1; DMZ2=dmz2; DMZ3=dmz3	5x1G sur connecteurs militaires : OUT 1, IN 2, DMZ1, DMZ2, DMZ3	existe (mode transparent) ; membres non publiés	aucun
+EVA (EVA1 à EVA4, EVAU)	virtuel	partiel		carte 1=out; carte 2=in	cartes virtuelles ; 10 interfaces au maximum (moins selon l'hyperviseur)	aucun pont : deux interfaces routées en DHCP	aucun

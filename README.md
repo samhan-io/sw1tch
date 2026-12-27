@@ -34,7 +34,7 @@ Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai s
 
 1. Compiler sw1tch (voir plus bas), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
 2. Ouvrir ses fichiers, coller une conf, ou cliquer sur « Exemple ».
-3. Compléter le tableau des interfaces (nom cible des ports physiques, adresse et côté WAN), puis convertir à nouveau.
+3. Compléter le tableau des interfaces (nom cible des ports physiques, adresse et côté WAN), puis convertir à nouveau. Pour choisir les ports dans une liste, charger la conf de l'équipement cible, ou choisir son modèle.
 4. Relire les règles « À vérifier » et « À la main », puis télécharger le résultat.
 
 En ligne de commande :
@@ -43,7 +43,7 @@ En ligne de commande :
 sw1tch convertir objets.csv regles.csv --interfaces interfaces.txt --sortie resultat
 ```
 
-Le sens est reconnu tout seul. `interfaces.txt` contient une interface par ligne, par exemple `out;wan1;203.0.113.2/29;wan`. Voir `sw1tch --aide` pour les autres options.
+Le sens est reconnu tout seul. Ajouter `--cible cible.conf` pour contrôler les ports choisis. `interfaces.txt` contient une interface par ligne, par exemple `out;wan1;203.0.113.2/29;wan`. Voir `sw1tch --aide` pour les autres options.
 
 | Sens | En entrée | En sortie |
 |---|---|---|
@@ -72,6 +72,17 @@ Le port physique n'est jamais deviné : indiquer son équivalent dans « Nom cib
 
 Sans rôle dans la conf FortiGate, une interface en DHCP, en PPPoE ou avec une adresse publique est tenue pour externe. Ce choix est signalé et se corrige avec la case WAN.
 
+### Ports de l'équipement cible
+
+Charger la conf de l'équipement cible, même presque vide (écran « Interfaces », ou `--cible FICHIER`, à répéter s'il y a plusieurs fichiers). Côté Stormshield, le résultat de `CONFIG NETWORK INTERFACE SHOW` suffit. Ses vrais ports se choisissent alors dans une liste, avec leur adresse et leur usage, et la saisie libre reste possible.
+
+- Signalés sur la ligne et dans le rapport : port absent, donné deux fois, déjà membre d'un agrégat ou d'un pont, avec une autre adresse, port source sans équivalent, nom à créer déjà pris. Un port absent ou donné deux fois donne le code de retour 2.
+- Si un seul port de la cible a la même adresse et le même côté, il est proposé. Rien n'est appliqué sans accord.
+- Règles et objets de la cible ne sont ni convertis ni recopiés. Le fichier reste sur le PC et n'est pas enregistré. Une conf du même produit que la source est refusée.
+- Côté Stormshield, « Nom cible » attend le nom d'usage (`in`, `dmz1`), que citent les règles. Les commandes d'interfaces utilisent le nom système (`ethernet1`), retrouvé dans la conf cible.
+
+Sans conf cible, choisir le modèle (`--modele`) donne une liste tirée de la documentation des constructeurs, relevée le 27/12/2026 : 66 modèles FortiGate F et G sur 113, et le SN2000. Les autres FortiGate restent en saisie libre. Pour les autres Stormshield, seuls quelques noms d'usage sont publiés, à vérifier sur l'équipement : le numéro `ethernetN` suit alors une règle générale, signalée dans le rapport. Les regroupements d'usine sont mal documentés : vérifier que les ports choisis sont libres. La conf cible, plus sûre, passe toujours avant le modèle.
+
 ## Tunnels IPsec site à site
 
 Correspondant, version IKE, propositions, groupes DH, PFS, durées de vie, identités et réseaux échangés sont repris, avec toutes les valeurs écrites. Côté FortiGate, les routes vers les réseaux distants sont ajoutées, avec une route « blackhole » pour que rien ne parte en clair si le tunnel tombe.
@@ -96,7 +107,7 @@ Aucune règle n'est désactivée par la conversion. Une règle qui autorise un f
 - une règle liée à une redirection (VIP) ou à un tunnel qui n'a pas pu être repris ;
 - un flux qui partirait en clair au lieu de passer par son tunnel.
 
-Ces règles sont réunies dans l'onglet « À régler avant la mise en production » et en tête du rapport CSV, avec leur effet : accès élargi, flux coupé, blocage absent ou incomplet. Ne pas basculer tant qu'il en reste. En ligne de commande, le code de retour est 2 si un accès est élargi ou si un blocage est perdu.
+Ces règles sont réunies dans l'onglet « À régler avant la mise en production » et en tête du rapport CSV, avec leur effet : accès élargi, flux coupé, blocage absent ou incomplet. Ne pas basculer tant qu'il en reste. En ligne de commande, le code de retour est 2 si un accès est élargi, si un blocage est perdu, ou si un port cible est absent ou donné deux fois.
 
 ### Version du FortiGate
 

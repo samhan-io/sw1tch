@@ -15,6 +15,10 @@ pub fn port_sns(n: &str) -> Option<String> {
         x => x.strip_prefix("dmz").and_then(num).filter(|&k| k > 0).map(|k| format!("ethernet{}", k + 1)),
     }
 }
+/// Nom système d'un port de la cible : d'abord ceux de sa conf, sinon les noms d'usine.
+pub fn systeme(ir: &Ir, n: &str) -> Option<String> {
+    ir.ports_cible.get(&n.to_lowercase()).filter(|_| nom_valide(n, false)).cloned().or_else(|| port_sns(n))
+}
 fn port_fgt(n: &str) -> bool {
     let suite = |p: &str, vide: bool| n.strip_prefix(p).is_some_and(|r| chiffres(r) || (vide && r.is_empty()));
     suite("port", false) || suite("wan", false) || suite("x", false) || suite("internal", true) || suite("mgmt", true) || n == "dmz"
@@ -66,7 +70,7 @@ pub fn nommer(ir: &mut Ir, fgt: bool) {
 /// Vrai si ce port a un équivalent sûr sur la cible.
 pub fn connu(ir: &Ir, nom: &str, fgt: bool) -> bool {
     let n = ir.map_if(nom);
-    if fgt { port_fgt(&n) || (n != nom && nom_valide(&n, true)) } else { port_sns(&n).is_some() }
+    if fgt { port_fgt(&n) || ((n != nom || ir.ports_cible.contains_key(&n.to_lowercase())) && nom_valide(&n, true)) } else { systeme(ir, &n).is_some() }
 }
 /// Interfaces écrites sur la cible : un service ne peut s'appuyer que sur elles.
 pub fn reprises(ir: &Ir, fgt: bool) -> HashSet<String> {
@@ -347,7 +351,13 @@ pub fn stormshield(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
     let p = planifier(ir, false, points);
     let mut o: Vec<String> = vec![];
     // Nom système de chaque interface : ethernet1, agg0, vlan3…
-    let mut sys: HashMap<&str, String> = ir.ifaces.values().filter(|i| matches!(i.genre, TypeIf::Port | TypeIf::Inconnu)).filter_map(|i| Some((i.name.as_str(), port_sns(&ir.map_if(&i.name))?))).collect();
+    let mut sys: HashMap<&str, String> = ir.ifaces.values().filter(|i| matches!(i.genre, TypeIf::Port | TypeIf::Inconnu)).filter_map(|i| Some((i.name.as_str(), systeme(ir, &ir.map_if(&i.name))?))).collect();
+    // Sans la conf ni le modèle de la cible, le numéro de port n'est qu'une supposition : la dire.
+    let supposes: Vec<String> = ir.ifaces.values().filter(|i| p.ports.iter().any(|x| x.name == i.name) || p.creees.iter().any(|x| x.parent == i.name || x.membres.contains(&i.name)))
+        .filter(|i| !ir.ports_cible.contains_key(&ir.map_if(&i.name).to_lowercase())).filter_map(|i| Some(format!("{} = {}", ir.map_if(&i.name), sys.get(i.name.as_str())?))).collect();
+    if !supposes.is_empty() {
+        points.push(point("verify", "Ports physiques", format!("Noms système déduits de la règle générale, qui ne vaut pas pour tous les modèles : {}. Comparer avec CONFIG NETWORK INTERFACE SHOW sur l'équipement, ou charger sa conf comme cible.", supposes.join(", "))));
+    }
     let (mut na, mut nb, mut nv, mut np, mut nm) = (0, 0, 0, 0, 0);
     for i in &p.creees {
         let (pre, k) = match i.genre {
