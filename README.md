@@ -122,6 +122,29 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : l'accès de
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
 - La contre-vérification couvre le filtrage et le NAT, par échantillonnage : elle repère des erreurs, elle ne prouve pas leur absence. Sans adresses d'interfaces, elle est moins sûre.
 
+## Partager une conf sans la dévoiler
+
+`sw1tch masquer sauvegarde.conf --sortie copie` écrit une copie de la conf sans ses secrets, pour faire un essai ou la joindre à un ticket. Pour des objets et des règles dans deux fichiers, les donner ensemble : les remplaçants seront les mêmes dans les deux. La copie se convertit comme l'original, avec autant de règles et, sauf exceptions ci-dessous, les mêmes résultats.
+
+- **Retirés** : mots de passe, clés, jetons, communautés SNMP, certificats, valeurs de réglages inconnus et lignes non reconnues.
+- **Remplacés, toujours de la même façon** : adresses publiques, IPv6 et MAC, noms d'objets, de groupes, de règles, d'interfaces, de machines et d'utilisateurs, domaines, e-mails et commentaires. Deux adresses d'un même réseau y restent.
+- **Gardés** : adresses privées (`--prives` les remplace aussi), ports, numéros de VLAN et de règles, noms courants comme `wan1`, `VLAN10` ou `tcp_8443`, modèle et version du pare-feu.
+
+Un mot n'est gardé que s'il figure dans une liste fermée de réglages et de valeurs connus. La copie est relue avant d'être écrite : s'il y reste un mot hors de ces listes, un secret ou une adresse publique, rien n'est écrit et la ligne en cause est indiquée.
+
+`--table` écrit en plus la correspondance entre l'original et la copie. **Ce fichier ne doit jamais être partagé** : il redonne les vrais noms et adresses.
+
+### Limites du masquage
+
+- **Relire la copie avant de la partager.** L'outil réduit le risque, il ne garantit pas l'anonymat.
+- La forme du réseau reste visible : nombre de règles, ports ouverts, services, taille des réseaux. Quelqu'un qui connaît déjà le réseau peut le reconnaître.
+- Le dernier nombre d'une adresse est gardé, et une partie du troisième dans un grand réseau.
+- Les plages publiques immenses (comme `11.0.0.0-172.15.255.255`) sont gardées si leurs bornes sont rondes, arrondies sinon. Le résultat de la conversion peut alors changer un peu, et c'est signalé.
+- Un problème dû à un nom précis (trop long, caractère spécial) disparaît avec ce nom : le décrire à part.
+- Un réglage ou une section que l'outil ne connaît pas perd son nom (`reglage_1`, `section_1`) et sa valeur. Pays, fuseau horaire et couleurs sont masqués aussi.
+- Avec `--prives`, une adresse privée peut rester telle quelle quand la forme du réseau l'impose. Leur nombre est affiché.
+- Testé sur des confs fictives seulement. Les sauvegardes chiffrées ou `.na` ne sont pas lues.
+
 ## Compiler et tester
 
 Avec [Rust](https://rustup.rs) :

@@ -1,5 +1,6 @@
 use sw1tch::outils::{chiffres, cidr};
 use sw1tch::{completer, convertir, detecter, serveur, LigneIface, Options};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -20,6 +21,11 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, en local.
       --garder                         garde les objets inutilisés
       --ecraser                        remplace les fichiers déjà présents
 
+  sw1tch masquer FICHIER...            retire secrets, noms et adresses publiques, pour partager une conf
+      --sortie DOSSIER                 où écrire les copies masquées (dossier courant par défaut)
+      --prives                         masque aussi les adresses privées
+      --table                          écrit aussi la table de correspondance, à NE PAS partager
+
   Code de retour : 0 terminé, 1 erreur, 2 accès élargi ou version de FortiOS non recommandée
                    (à lire avant tout import).";
 
@@ -38,6 +44,7 @@ fn main() -> ExitCode {
 fn lancer(args: &[String]) -> Result<u8, String> {
     match args.first().map(String::as_str) {
         Some("convertir") => ligne_de_commande(&args[1..]),
+        Some("masquer") => masquer(&args[1..]),
         Some("--aide" | "-h" | "--help" | "/?") => {
             println!("{AIDE}");
             Ok(0)
@@ -192,5 +199,84 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
         return Ok(2);
     }
     println!("À relire, puis à essayer sur un équipement de test.");
+    Ok(0)
+}
+
+/// Tout ou rien : à la première erreur, les fichiers déjà écrits sont retirés. Aucun fichier existant n'est touché.
+fn ecrire_tout(l: &[(PathBuf, String)]) -> Result<(), String> {
+    for (k, (f, t)) in l.iter().enumerate() {
+        let mut cree = false;
+        let r = std::fs::File::create_new(f).and_then(|mut h| {
+            cree = true;
+            h.write_all(t.as_bytes())
+        });
+        if let Err(e) = r {
+            l[..k + usize::from(cree)].iter().for_each(|x| { let _ = std::fs::remove_file(&x.0); });
+            return Err(format!("{} : {e}. Rien n'a été gardé", f.display()));
+        }
+    }
+    Ok(())
+}
+
+/// Copies masquées. Leur nom est neutre : celui de l'original contient souvent le nom du client.
+fn masquer(args: &[String]) -> Result<u8, String> {
+    let (mut sortie, mut prives, mut table, mut fichiers, mut it) = (PathBuf::from("."), false, false, vec![], args.iter());
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--sortie" => sortie = it.next().ok_or("--sortie attend une valeur")?.into(),
+            "--prives" => prives = true,
+            "--table" => table = true,
+            x if x.starts_with("--") => return Err(format!("option inconnue « {x} ». Voir sw1tch --aide")),
+            x => fichiers.push(PathBuf::from(x)),
+        }
+    }
+    if fichiers.is_empty() {
+        return Err("aucun fichier à masquer. Voir sw1tch --aide".into());
+    }
+    let textes = fichiers.iter().map(|f| lire(f)).collect::<Result<Vec<_>, _>>()?;
+    let (masques, m) = sw1tch::masque::masquer_lot(&textes, prives);
+    if !m.refus.is_empty() {
+        for r in &m.refus {
+            let (k, l) = sw1tch::masque::situer(&textes, r.ligne);
+            eprintln!("  {}{} : {}", fichiers[k].display(), if r.ligne > 0 { format!(", ligne {l}") } else { String::new() }, r.motif);
+        }
+        return Err("masquage refusé, rien n'a été écrit".into());
+    }
+    let mut ecrits: Vec<(PathBuf, String)> = masques.into_iter().enumerate().map(|(k, t)| {
+        let ext = fichiers[k].extension().and_then(|e| e.to_str()).filter(|e| ["conf", "txt", "csv", "ini", "log"].contains(e)).unwrap_or("txt");
+        (sortie.join(format!("masque-{}.{ext}", k + 1)), t)
+    }).collect();
+    if table {
+        // Une cellule qui commence par = + - @ serait prise pour une formule.
+        let c = |s: &str| format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@', '\t']) { "'" } else { "" }, s.replace('"', "\"\""));
+        let l: String = m.table.iter().map(|(a, b)| format!("{};{}\r\n", c(a), c(b))).collect();
+        ecrits.push((sortie.join("table-A-NE-PAS-PARTAGER.csv"), format!("\u{feff}NE PAS PARTAGER : ce fichier permet de retrouver les vrais noms et adresses.\r\nOriginal;Masqué\r\n{l}")));
+    }
+    if let Some((f, _)) = ecrits.iter().find(|(f, _)| f.exists()) {
+        return Err(format!("{} existe déjà. Choisir un autre dossier avec --sortie", f.display()));
+    }
+    std::fs::create_dir_all(&sortie).map_err(|e| format!("{} : {e}", sortie.display()))?;
+    ecrire_tout(&ecrits)?;
+    ecrits.iter().for_each(|(f, _)| println!("Écrit : {}", f.display()));
+    let r = &m.rapport;
+    for &l in &r.guillemets {
+        let (k, l) = sw1tch::masque::situer(&textes, l);
+        eprintln!("ATTENTION : {}, ligne {l} : guillemet jamais refermé, la suite est effacée jusqu'au guillemet suivant. Corriger le fichier puis recommencer.", fichiers[k].display());
+    }
+    println!("Retirés : {} secret(s), {} certificat(s) ou clé(s), {} valeur(s) de réglages inconnus, {} ligne(s) non reconnue(s).", r.secrets, r.certificats, r.inconnus, r.lignes);
+    println!("Remplacés : {} adresse(s) IP, {} adresse(s) MAC, {} nom(s), {} domaine(s) ou e-mail(s), {} commentaire(s).", r.adresses, r.macs, r.noms, r.domaines, r.commentaires);
+    if r.bornes_gardees > 0 {
+        println!("{} borne(s) de très grandes plages gardée(s) telles quelles.", r.bornes_gardees);
+    }
+    if r.bornes_arrondies > 0 {
+        println!("{} borne(s) de très grandes plages arrondie(s) : la conversion peut différer un peu de l'original.", r.bornes_arrondies);
+    }
+    if prives {
+        println!("{} adresse(s) privée(s) inchangée(s).", r.privees_gardees);
+    }
+    if table {
+        eprintln!("ATTENTION : la table permet de retrouver les vrais noms et adresses. Ne jamais la partager ni la joindre à un ticket.");
+    }
+    println!("Relire les copies avant de les partager.");
     Ok(0)
 }

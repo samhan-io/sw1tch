@@ -35,7 +35,7 @@ fn csv_ligne(l: &str, d: char) -> Vec<String> {
     o.push(c);
     o
 }
-fn separateur(l: &str) -> char {
+pub(crate) fn separateur(l: &str) -> char {
     if l.matches(';').count() > l.matches(',').count() { ';' } else { ',' }
 }
 /// Paires `cle=valeur` ou `cle="valeur"`.
@@ -82,7 +82,7 @@ fn commande(s: &str) -> String {
     }
     c[..fin].iter().collect::<String>().to_uppercase().trim().to_string()
 }
-fn colonne(h: &str) -> String {
+pub(crate) fn colonne(h: &str) -> String {
     let h = h.trim();
     let h = remplace_suites(&h.strip_prefix('#').unwrap_or(h).to_lowercase(), |c| c.is_whitespace() || c == '-', '_');
     match h.as_str() {
@@ -106,7 +106,7 @@ fn colonne(h: &str) -> String {
     }
     .to_string()
 }
-const COLONNES: &str = " type state action loglevel noconnlog count rate synproxy settos qosid ackqosid qosfairness route inspection antivirus sandboxing antispam ftpfiltering urlfiltering mailfiltering sslfiltering fwservice webportalexcept inbound schedule securityinspection tos ipstate ipproto icmptype icmpcode proto etherproto srcuser srcusertype srcuserdomain srcusermethod srctarget srcportop srcport srcif srcgeo srciprep srchostrep srchostrepop via dsttarget dstportop dstport dstif dstgeo dstiprep dsthostrep dsthostrepop natsrctarget natsrclb natsrcarp natsrcportop natsrcport natsrcportlb natdsttarget natdstlb natdstarp natdstportop natdstport natdstportlb beforevpn enforceipsecforward enforceipsecreverse comment rulename nohasync index position global output ruleid rankid folder smc_folder_prio ";
+pub(crate) const COLONNES: &str = " type state action loglevel noconnlog count rate synproxy settos qosid ackqosid qosfairness route inspection antivirus sandboxing antispam ftpfiltering urlfiltering mailfiltering sslfiltering fwservice webportalexcept inbound schedule securityinspection tos ipstate ipproto icmptype icmpcode proto etherproto srcuser srcusertype srcuserdomain srcusermethod srctarget srcportop srcport srcif srcgeo srciprep srchostrep srchostrepop via dsttarget dstportop dstport dstif dstgeo dstiprep dsthostrep dsthostrepop natsrctarget natsrclb natsrcarp natsrcportop natsrcport natsrcportlb natdsttarget natdstlb natdstarp natdstportop natdstport natdstportlb beforevpn enforceipsecforward enforceipsecreverse comment rulename nohasync index position global output ruleid rankid folder smc_folder_prio ";
 
 fn usuels() -> Vec<(&'static str, Vec<Atom>)> {
     let t = |x| Atom::new(6, x, x);
@@ -303,7 +303,7 @@ fn porteur_pppoe(ir: &mut Ir, ini: &[(String, Champs)], k: usize) -> Option<Stri
     Some(p)
 }
 /// `action=` précédé d'un début de mot.
-fn a_cle(l: &str, k: &str) -> bool {
+pub(crate) fn a_cle(l: &str, k: &str) -> bool {
     l.match_indices(k).any(|(i, _)| l[i + k.len()..].starts_with('=') && !l[..i].chars().next_back().is_some_and(est_mot))
 }
 

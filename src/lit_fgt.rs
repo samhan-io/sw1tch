@@ -35,7 +35,7 @@ pub(crate) struct Arbre {
     mal_fermes: usize,
 }
 
-fn guillemet_ouvert(s: &str) -> bool {
+pub(crate) fn guillemet_ouvert(s: &str) -> bool {
     let (mut c, mut echap) = (false, false);
     for x in s.chars() {
         if echap {

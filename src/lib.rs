@@ -19,6 +19,8 @@ pub mod fortios;
 pub mod json;
 pub mod lit_fgt;
 pub mod lit_sns;
+pub mod masque;
+pub(crate) mod masque_listes;
 pub mod modele;
 pub mod outils;
 pub mod reseau;
