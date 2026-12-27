@@ -7,9 +7,12 @@
 
 pub mod ecrit_f5;
 pub mod ecrit_fortiadc;
+pub mod lit_apache;
 pub mod lit_haproxy;
+pub mod lit_nginx;
 pub mod modele;
 pub mod regles;
+mod web;
 
 use crate::outils::{remplace_suites, sans_accent};
 use modele::*;
@@ -17,6 +20,8 @@ use std::collections::{HashMap, HashSet};
 
 /// Conf fictive pour la démonstration et les tests.
 pub const EXEMPLE_HAPROXY: &str = include_str!("../../exemples/haproxy.cfg");
+pub const EXEMPLE_NGINX: &str = include_str!("../../exemples/nginx.conf");
+pub const EXEMPLE_APACHE: &str = include_str!("../../exemples/apache.conf");
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cible {
@@ -43,9 +48,35 @@ fn visible(s: &str) -> String {
     s.chars().filter(|c| !c.is_control() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect()
 }
 
-/// Nom de la source reconnue dans ce texte.
+/// Un vrai bloc HAProxy : « listen 443 ssl; » de nginx et « Listen 80 » d'Apache commencent comme une section.
+fn haproxy_sur(t: &str) -> bool {
+    let l: Vec<&str> = t.lines().map(str::trim).filter(|l| !l.ends_with([';', '{'])).collect();
+    lit_haproxy::reconnait(&l.join("\n")) && l.iter().any(|l| matches!(l.split_whitespace().next(), Some("bind" | "server" | "default_backend" | "use_backend" | "mode")))
+}
+/// Sources dont ce texte a la forme. `seul` : aucun autre fichier ne l'accompagne.
+fn sources(t: &str, seul: bool) -> Vec<&'static str> {
+    let mut o = vec![];
+    if lit_nginx::reconnait(t) {
+        o.push("nginx");
+    }
+    if lit_apache::reconnait(t) {
+        o.push("Apache");
+    }
+    if if seul && o.is_empty() { lit_haproxy::reconnait(t) } else { haproxy_sur(t) } {
+        o.insert(0, "HAProxy");
+    }
+    o
+}
+/// Sources reconnues dans ces fichiers `(nom, texte)` : aucune, une seule, ou plusieurs si la conf est ambiguë.
+pub fn reconnues(l: &[(String, String)]) -> Vec<&'static str> {
+    web::uniques(l.iter().flat_map(|f| sources(&f.1, l.len() == 1)))
+}
+/// Nom de la source reconnue dans ce texte ; rien si elle est inconnue ou ambiguë.
 pub fn source(texte: &str) -> Option<&'static str> {
-    lit_haproxy::reconnait(texte).then_some("HAProxy")
+    match sources(texte, true)[..] {
+        [s] => Some(s),
+        _ => None,
+    }
 }
 
 /// Ce que fait un point à régler : trafic coupé, accès trop ouvert, ou autre.
@@ -61,11 +92,25 @@ pub fn effet(msg: &str) -> &'static str {
 
 /// Convertit une conf vers la cible demandée.
 pub fn convertir(texte: &str, cible: Cible) -> Result<Resultat, String> {
-    if source(texte).is_none() {
-        return Err("conf de load balancer non reconnue (source acceptée : HAProxy)".into());
-    }
-    let mut adc = lit_haproxy::lire(texte);
-    if adc.services.is_empty() && adc.pools.is_empty() {
+    convertir_fichiers(&[(String::new(), texte.to_string())], cible)
+}
+/// Convertit une conf en plusieurs fichiers `(nom, texte)` : ceux qu'elle inclut sont lus à leur place.
+pub fn convertir_fichiers(l: &[(String, String)], cible: Cible) -> Result<Resultat, String> {
+    let vues = reconnues(l);
+    let source = match vues[..] {
+        [] => return Err("conf de load balancer non reconnue (sources acceptées : HAProxy, nginx, Apache)".into()),
+        [s] => s,
+        _ => return Err(format!("source ambiguë : cette conf ressemble à la fois à {}. Convertir chaque conf à part", vues.join(" et à "))),
+    };
+    let mut adc = match source {
+        "nginx" => lit_nginx::lire(l),
+        "Apache" => lit_apache::lire(l),
+        _ if l.len() > 1 => return Err("une conf HAProxy se convertit un seul fichier à la fois".into()),
+        _ => lit_haproxy::lire(&l[0].1).map_err(|m| visible(&m))?,
+    };
+    // Un serveur web qui ne transmet rien n'a pas sa place sur un load balancer.
+    let vide = source != "HAProxy" && adc.pools.is_empty() && !adc.services.iter().flat_map(|s| &s.regles).any(|r| matches!(r.action, Action::Rediriger(_)));
+    if vide || adc.services.is_empty() && adc.pools.is_empty() {
         return Err(adc.points.iter().find(|p| p.sev == "manual").map_or("aucun service ni pool reconnu".into(), |p| visible(&format!("aucun service ni pool reconnu. {} : {}", p.lieu, p.msg))));
     }
     let fichier = match cible {
@@ -97,7 +142,7 @@ impl Resultat {
         }
         for p in &self.adc.pools {
             // Une règle déjà portée par le service du même nom n'est montrée qu'une fois.
-            let deja: HashSet<usize> = self.adc.services.iter().filter(|s| s.nom == p.nom).flat_map(|s| s.regles.iter().map(|r| r.ligne)).collect();
+            let deja: HashSet<usize> = self.adc.services.iter().filter(|s| s.nom == p.nom && !p.propre).flat_map(|s| s.regles.iter().map(|r| r.ligne)).collect();
             for r in p.regles.iter().filter(|r| !deja.contains(&r.ligne) || !r.marques.is_empty()) {
                 o.push(("Règle", format!("ligne {}, pool {}", r.ligne, p.nom), r.nom.clone(), String::new(), &r.marques));
             }

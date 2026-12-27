@@ -82,7 +82,7 @@ fn versions(v: Versions) -> String {
 
 fn refus(t: &Test, http: bool, tls: bool) -> Option<String> {
     let bon = match &t.critere {
-        Critere::Hote | Critere::Chemin | Critere::Url => http,
+        Critere::Hote | Critere::Nom | Critere::Chemin | Critere::CheminNormal | Critere::Url => http,
         Critere::Entete(n) => http && n.eq_ignore_ascii_case("referer"),
         Critere::Sni => http && tls,
         Critere::Source => true,
@@ -96,11 +96,12 @@ fn refus(t: &Test, http: bool, tls: bool) -> Option<String> {
 /// Expression au sens identique sur l'URL de la cible. `None` au moindre doute : `|` et ancres partielles
 /// changent de portée, `?` ouvre l'aide de la ligne de commande.
 fn regex_sure(v: &str, critere: &Critere) -> Option<String> {
-    let chemin = *critere == Critere::Chemin;
+    let chemin = matches!(critere, Critere::Chemin | Critere::CheminNormal);
+    let nom = *critere == Critere::Nom;
     if v.contains(['|', '?']) {
         return None;
     }
-    let corps = if chemin { v.strip_prefix('^')?.strip_suffix('$')? } else { v };
+    let corps = if chemin || nom { v.strip_prefix('^')?.strip_suffix('$')? } else { v };
     let (mut o, mut classe, mut avant) = (String::new(), false, None::<char>);
     let mut it = corps.chars().peekable();
     while let Some(c) = it.next() {
@@ -134,7 +135,7 @@ fn regex_sure(v: &str, critere: &Critere) -> Option<String> {
                 o.push('-');
             }
             '.' if chemin && !classe => o.push_str("[^\\x3f]"),
-            '^' | '$' if chemin && !classe => return None,
+            '^' | '$' if (chemin || nom) && !classe => return None,
             c => o.push(c),
         }
         avant = Some(c);
@@ -142,10 +143,12 @@ fn regex_sure(v: &str, critere: &Critere) -> Option<String> {
     if classe {
         return None;
     }
-    Some(if chemin { format!("^{o}{FIN}") } else { o })
+    Some(if chemin { format!("^{o}{FIN}") } else if nom { format!("^{o}{FIN_NOM}") } else { o })
 }
 /// Fin d'un chemin : la chaîne de requête fait peut-être partie de l'URL comparée, un refus ne doit pas se contourner avec « ?x ».
 const FIN: &str = "(\\x3f.*|)$";
+/// Fin d'un nom d'hôte : ni un point final ni un port ne doivent contourner un refus.
+const FIN_NOM: &str = "(\\.|)(:[0-9]*|)$";
 /// `?` ouvre l'aide de la ligne de commande : il est écrit par son code.
 fn litteral(s: &str) -> String {
     s.chars().map(|c| match c {
@@ -156,8 +159,8 @@ fn litteral(s: &str) -> String {
 }
 /// Expression ancrée qui garde le sens exact de la comparaison d'origine.
 fn motif(t: &Test) -> String {
-    let chemin = t.critere == Critere::Chemin;
-    let (tout, fin) = if chemin { ("[^\\x3f]*", FIN) } else { (".*", "$") };
+    let chemin = matches!(t.critere, Critere::Chemin | Critere::CheminNormal);
+    let (tout, fin) = if chemin { ("[^\\x3f]*", FIN) } else if t.critere == Critere::Nom { ("[^:]*", FIN_NOM) } else { (".*", "$") };
     let l: Vec<String> = t.valeurs.iter().map(|v| {
         let x = litteral(v);
         match t.mode {
@@ -189,7 +192,7 @@ fn conditions(e: &mut Ecrit, l: &[Lit]) -> Vec<Vec<Bloc>> {
     let mut o: Vec<Vec<Bloc>> = vec![vec![]];
     for (neg, t) in l {
         let objet = match &t.critere {
-            Critere::Hote => "http-host-header",
+            Critere::Hote | Critere::Nom => "http-host-header",
             Critere::Entete(_) => "http-referer-header",
             Critere::Sni => "sni",
             Critere::Source => {
@@ -211,7 +214,7 @@ fn conditions(e: &mut Ecrit, l: &[Lit]) -> Vec<Vec<Bloc>> {
 }
 
 /// Adresse de redirection et motif d'URL qui l'alimente ; `$0` est l'hôte, `$1` la suite du chemin.
-fn redirection(r: &Redirection) -> Option<(String, &'static str)> {
+fn redirection(r: &Redirection) -> Option<(String, String)> {
     const TOUT: &str = "^/(.*)$";
     const SANS: &str = "^/([^\\x3f]*)";
     let texte = |v: &Valeur| {
@@ -225,11 +228,19 @@ fn redirection(r: &Redirection) -> Option<(String, &'static str)> {
     };
     let url = if r.sans_requete { SANS } else { TOUT };
     let (t, u) = match &r.but {
+        But::Suite { de, vers: v } => {
+            if matches!(v, Valeur::Connue(l) if l.iter().any(|m| matches!(m, Morceau::Url | Morceau::Chemin))) {
+                return None;
+            }
+            let u = format!("^{}{}", litteral(de), if r.sans_requete { "([^\\x3f]*)" } else { "(.*)$" });
+            let t = format!("{}$1", texte(v)?);
+            return (t.starts_with("http://") || t.starts_with("https://")).then_some((t, u));
+        }
         But::Schema(s) => (format!("{s}://$0/$1"), url),
         But::Prefixe(v) => (format!("{}/$1", texte(v)?.trim_end_matches('/')), url),
         But::Lieu(v) => (texte(v)?, if matches!(v, Valeur::Connue(l) if l.contains(&Morceau::Chemin)) { SANS } else { TOUT }),
     };
-    (t.starts_with("http://") || t.starts_with("https://")).then_some((t, u))
+    (t.starts_with("http://") || t.starts_with("https://")).then_some((t, u.to_string()))
 }
 
 fn profil_serveur(e: &mut Ecrit, nom: &str, t: &TlsServeur, m: &mut Vec<Marque>) -> String {
@@ -488,7 +499,7 @@ fn reecriture(e: &mut Ecrit, nom: &str, x: &Etape, notes: &mut Vec<(Qui, &'stati
             b.set("action", "redirect");
             b.set("redirect", cite(&t));
             debut.push(ligne("http-host-header", "regular-expression", "(.*)", true, false));
-            debut.push(ligne("http-request-url", "regular-expression", url, true, false));
+            debut.push(ligne("http-request-url", "regular-expression", &url, true, false));
             notes.push((x.qui.clone(), "verify", format!("Redirection : le code {code} de la source ne peut pas être choisi, vérifier celui de la cible.")));
             e.a_tester("Redirections : numérotation des morceaux repris ($0 pour l'hôte, $1 pour le chemin).");
         }
@@ -545,6 +556,9 @@ fn service(e: &mut Ecrit, adc: &mut Adc, si: usize) {
             } else {
                 notes.push((y.qui.clone(), "manual", "ACCÈS ÉLARGI : refus de connexions TCP sans équivalent sur ce type de service. À refaire avec le pare-feu de la cible.".into()));
             }
+        }
+        if plan.etapes.iter().any(|y| matches!(y.acte, Acte::Refus(_)) && y.cond.iter().any(|l| l.1.critere == Critere::CheminNormal)) {
+            marque(&mut m, "manual", "ACCÈS ÉLARGI possible : la source décode et réduit le chemin (« %xx », « // », « .. ») avant de le comparer. La cible compare peut-être le chemin reçu tel quel, et un détour échapperait alors aux refus. À essayer avant la mise en production.");
         }
         // Choix du pool.
         let routes: Vec<&Etape> = plan.etapes.iter().filter(|y| matches!(y.acte, Acte::Pool(_))).collect();
@@ -723,6 +737,17 @@ pub fn ecrire(adc: &mut Adc) -> Fichier {
     let mut pools = std::mem::take(&mut adc.pools);
     pools.iter_mut().for_each(|p| pool(&mut e, p));
     adc.pools = pools;
+    // Changer le chemin sans perdre la suite n'est pas documenté : plutôt couper que d'ouvrir un autre chemin.
+    let reecrits: Vec<String> = adc.pools.iter().filter(|p| p.chemin.is_some()).map(|p| p.nom.clone()).collect();
+    for s in &mut adc.services {
+        for r in &mut s.regles {
+            if matches!(&r.action, Action::Pool(p) if reecrits.contains(p)) {
+                r.action = Action::Refus(Some(503));
+                marque(&mut r.marques, "manual", "Chemin remplacé avant l'envoi aux serveurs : aucun équivalent trouvé sur la cible. Ces demandes sont refusées. À refaire à la main, ou faire accepter le chemin d'origine par les serveurs.");
+            }
+        }
+        s.defaut = s.defaut.take().filter(|p| !reecrits.contains(p));
+    }
     for i in 0..adc.services.len() {
         service(&mut e, adc, i);
     }

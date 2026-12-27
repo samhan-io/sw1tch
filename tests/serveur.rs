@@ -202,3 +202,54 @@ fn load_balancer() {
     c.read_to_string(&mut s).unwrap();
     assert!(s.starts_with("HTTP/1.1 413 "), "{s}");
 }
+
+#[test]
+fn load_balancer_fichiers() {
+    let l = serveur::ecouter(0).unwrap();
+    let p = l.local_addr().unwrap().port();
+    std::thread::spawn(|| serveur::servir(l));
+    let t = |s: &str| J::T(s.into());
+    let poster = |chemin: &str, champs: Vec<(&'static str, J)>| {
+        let r = demande(p, &format!("POST {chemin} HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nContent-Type: application/json"), &J::O(champs).ecrire());
+        (r.starts_with("HTTP/1.1 200 "), J::lire(r.split("\r\n\r\n").nth(1).unwrap()).unwrap())
+    };
+    let lb = |f: &[(&str, &str)]| poster("/api/adc", vec![("files", J::L(f.iter().map(|(n, x)| J::O(vec![("name", t(n)), ("text", t(x))])).collect())), ("target", t("f5"))]);
+    use sw1tch::adc::{convertir_fichiers, Cible, EXEMPLE_APACHE, EXEMPLE_HAPROXY, EXEMPLE_NGINX};
+
+    // Les trois exemples : servis, reconnus et nommés ; l'écran du pare-feu renvoie vers le bon écran.
+    for (id, source, texte) in [("adc", "HAProxy", EXEMPLE_HAPROXY), ("adc-nginx", "nginx", EXEMPLE_NGINX), ("adc-apache", "Apache", EXEMPLE_APACHE)] {
+        let r = demande(p, &format!("GET /api/exemple/{id} HTTP/1.1\r\nHost: 127.0.0.1:{p}"), "");
+        assert_eq!(J::lire(r.split("\r\n\r\n").nth(1).unwrap()).unwrap().get("text").texte(), texte);
+        let (ok, j) = lb(&[("", texte)]);
+        assert!(ok && j.get("source").texte() == source, "{}", j.ecrire());
+        // Un texte collé passe aussi sans nom de fichier.
+        assert!(poster("/api/adc", vec![("text", t(texte)), ("target", t("f5"))]).0);
+        for dir in ["sns", "fgt"] {
+            let (ok, j) = poster("/api/convertir", vec![("text", t(texte)), ("dir", t(dir))]);
+            assert!(!ok && j.get("erreur").texte().contains(source) && j.get("erreur").texte().contains("« Load balancer »"), "{}", j.ecrire());
+        }
+    }
+
+    // Une conf nginx et le fichier qu'elle inclut : même résultat que la bibliothèque, chaque fichier sous son nom.
+    let (principal, site) = ("events {}\nhttp {\n  include conf.d/site.conf;\n}\n", "server {\n  listen 192.0.2.1:80;\n  server_name www.example.com;\n  location / {\n    proxy_pass http://198.51.100.1:8080;\n  }\n}\n");
+    let (ok, j) = lb(&[("nginx.conf", principal), ("site.conf", site)]);
+    let attendu = convertir_fichiers(&[("nginx.conf".into(), principal.into()), ("site.conf".into(), site.into())], Cible::F5).unwrap();
+    assert!(ok, "{}", j.ecrire());
+    assert_eq!(j.get("file").get("text").texte(), attendu.fichier.texte);
+    assert!(matches!(j.get("files"), J::N(n) if *n == 2.0) && j.get("source").texte() == "nginx");
+    assert!(attendu.fichier.texte.contains("198.51.100.1") && j.get("rows").liste().iter().any(|r| r.get("from").texte().contains("site.conf")), "{}", j.ecrire());
+
+    // Refus clairs.
+    for (f, mot) in [
+        (&[("a.cfg", EXEMPLE_HAPROXY), ("b.cfg", EXEMPLE_HAPROXY)][..], "un seul fichier à la fois"),
+        (&[("a.cfg", EXEMPLE_HAPROXY), ("nginx.conf", EXEMPLE_NGINX)][..], "ambiguë"),
+        (&[("a", "bonjour"), ("b", "bonsoir")][..], "HAProxy, nginx, Apache"),
+        (&[("a", "bonjour"), ("b", sw1tch::exemples::FORTIGATE)][..], "« Conf source »"),
+        (&[("a", "")][..], "non reconnue"),
+    ] {
+        let (ok, j) = lb(f);
+        assert!(!ok && j.get("erreur").texte().contains(mot), "{mot} : {}", j.ecrire());
+    }
+    let (ok, j) = poster("/api/convertir", vec![("text", t(&format!("{EXEMPLE_HAPROXY}\n{EXEMPLE_NGINX}"))), ("dir", t("sns"))]);
+    assert!(!ok && j.get("erreur").texte().contains("« Load balancer »"), "{}", j.ecrire());
+}

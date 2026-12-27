@@ -2,7 +2,8 @@
 const AVIS = 'Démo : seule la conf d\'exemple est convertie ici. Pour essayer la vôtre, installer sw1tch sur votre PC.';
 window.reponseDemo = async (chemin, o) => {
   const q = o && o.body ? JSON.parse(o.body) : {};
-  const cle = chemin === '/api/convertir' ? chemin + '/' + origine : chemin === '/api/masquer' ? `${chemin}/${dir}/${!!q.prives}` : chemin === '/api/adc' ? `${chemin}/${q.target}` : chemin;
+  const lb = chemin === '/api/adc' && ['adc', 'adc-nginx', 'adc-apache'].find(x => q.files.length === 1 && DEMO['/api/exemple/' + x].text === q.files[0].text);
+  const cle = chemin === '/api/convertir' ? chemin + '/' + origine : chemin === '/api/masquer' ? `${chemin}/${dir}/${!!q.prives}` : chemin === '/api/adc' ? `/api/${lb}/${q.target}` : chemin;
   const j = Object.hasOwn(DEMO, cle) ? structuredClone(DEMO[cle]) : { erreur: AVIS };
   return { ok: !j.erreur, json: async () => j };
 };

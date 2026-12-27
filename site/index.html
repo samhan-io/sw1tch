@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>sw1tch : traduire pare-feu et load balancers</title>
-<meta name="description" content="Convertir une conf de pare-feu (Stormshield, FortiGate) ou de load balancer (HAProxy vers F5 LTM et FortiADC) sur son propre PC. Ce qui ne se traduit pas est signalé.">
+<meta name="description" content="Convertir une conf de pare-feu (Stormshield, FortiGate, pfSense, OPNsense) ou de load balancer (HAProxy, nginx et Apache vers F5 LTM et FortiADC) sur son propre PC. Ce qui ne se traduit pas est signalé.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231a2131'/%3E%3Cpath d='M3 5.5h9M9.5 3l2.5 2.5L9.5 8M13 10.5H4M6.5 8L4 10.500 6.5 13' fill='none' stroke='%2386a9ff' stroke-width='1.5'/%3E%3C/svg%3E">
 <style>
 /* Deux confs face à face, un rapport en dessous. Palette reprise de l'application. */
@@ -217,7 +217,7 @@ tbody td{border-left:4px solid var(--line)}
 <div class="w">
 <h1>Traduire un pare‑feu ou un load balancer, et dire tout ce qui ne passe pas.</h1>
 <div class="intro">
-<p>Pare-feu : Stormshield SNS et FortiGate, dans les deux sens ; pfSense et OPNsense vers FortiGate. Load balancer : HAProxy vers F5 LTM et FortiADC. Tout se passe sur votre PC.</p>
+<p>Pare-feu : Stormshield SNS et FortiGate, dans les deux sens ; pfSense et OPNsense vers FortiGate. Load balancer : HAProxy, nginx et Apache vers F5 LTM et FortiADC. Tout se passe sur votre PC.</p>
 <div class="actions">
 <a class="btn pri" href="https://github.com/samhan-io/sw1tch">Voir sur GitHub</a>
 <a class="btn" href="#demo">Essayer la démo</a>
@@ -293,7 +293,7 @@ tbody td{border-left:4px solid var(--line)}
 <span>À importer avant la conf, avec sa clé : sw1tch ne recopie aucun secret.</span>
 </div>
 </div>
-<p class="note"><strong>Disponible en ligne de commande, en bêta.</strong> Lignes tirées d'une sortie réelle de sw1tch, sur une conf fictive.</p>
+<p class="note"><strong>Disponible dans l'interface et en ligne de commande, en bêta.</strong> Lignes tirées d'une sortie réelle de sw1tch, sur une conf fictive.</p>
 </div>
 </div>
 </div>
@@ -372,6 +372,7 @@ tbody td{border-left:4px solid var(--line)}
 <tr style="--bad:var(--acc)"><th scope="row">Stormshield vers FortiGate</th><td>Objets et règles en CSV, commandes CLI <code>CONFIG …</code></td><td>Script FortiOS</td></tr>
 <tr style="--bad:var(--acc)"><th scope="row">FortiGate vers Stormshield</th><td>Sauvegarde <code>.conf</code> ou <code>show full-configuration</code></td><td>Commandes CLI, objets en CSV</td></tr>
 <tr style="--bad:var(--acc)"><th scope="row">HAProxy vers F5 LTM ou FortiADC</th><td>Fichier <code>haproxy.cfg</code>, dans l'interface ou en ligne de commande</td><td>Conf <code>tmsh</code> pour F5, script CLI pour FortiADC</td></tr>
+<tr style="--bad:var(--acc)"><th scope="row">nginx ou Apache vers F5 LTM ou FortiADC</th><td>Fichier <code>nginx.conf</code> ou <code>httpd.conf</code> et ceux qu'il inclut, dans l'interface ou en ligne de commande</td><td>Conf <code>tmsh</code> pour F5, script CLI pour FortiADC</td></tr>
 </tbody>
 </table>
 <h3 style="margin-top:36px">Converti</h3>
@@ -413,6 +414,7 @@ tbody td{border-left:4px solid var(--line)}
 <li><strong>SD-WAN</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main.</span></li>
 <li><strong>pfSense et OPNsense → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Lecture et conversion codées d'après le code source public, à confirmer avec un vrai export. <b>Fichier utile :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. Tunnels IPsec, OpenVPN, WireGuard, DHCP et IPv6 sont seulement signalés.</span></li>
 <li><strong>HAProxy → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. Il manque : un essai sur un vrai équipement. Les pages protégées par mot de passe sont bloquées, à refaire à la main.</span></li>
+<li><strong>nginx et Apache → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></span><span>3 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. Il manque : un essai sur un vrai équipement. Les fichiers servis sur place et les réécritures internes de chemin sont refusés, à refaire à la main.</span></li>
 </ul>
 </div>
 <div class="groupe">
@@ -436,8 +438,6 @@ tbody td{border-left:4px solid var(--line)}
 <div class="groupe">
 <h3>Prévu ensuite</h3>
 <ul class="rm">
-<li><strong>nginx → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
-<li><strong>Apache → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
 <li><strong>Accès distant : VPN SSL FortiGate → F5 APM</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
 <li><strong>Conf FortiGate à plusieurs VDOM, converties ensemble</strong><span class="av"><span class="j" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>0 sur 5</span></span><span class="quoi"></span></li>
 <li><strong>Modifier dans l'outil</strong><span class="av mute">sans jauge</span><span class="quoi">Renommer en lot, fusionner les doublons, corriger une règle.</span></li>

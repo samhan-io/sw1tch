@@ -20,6 +20,9 @@ struct Reponse(u16, &'static str, String);
 fn json(j: J) -> Reponse {
     Reponse(200, "application/json", j.ecrire())
 }
+fn texte_seul(t: &str) -> Reponse {
+    json(J::O(vec![("text", J::T(t.into()))]))
+}
 fn erreur(code: u16, m: &str) -> Reponse {
     Reponse(code, "application/json", J::O(vec![("erreur", J::T(m.into()))]).ecrire())
 }
@@ -107,7 +110,9 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
         ("GET", "/api/exemple/fgt") => Ok(json(exemple(exemples::FORTIGATE, exemples::ifaces(true)))),
         ("GET", "/api/exemple/pfsense") => Ok(json(exemple(exemples::PFSENSE, exemples::ifaces_pf(false)))),
         ("GET", "/api/exemple/opnsense") => Ok(json(exemple(exemples::OPNSENSE, exemples::ifaces_pf(true)))),
-        ("GET", "/api/exemple/adc") => Ok(json(J::O(vec![("text", J::T(adc::EXEMPLE_HAPROXY.into()))]))),
+        ("GET", "/api/exemple/adc") => Ok(texte_seul(adc::EXEMPLE_HAPROXY)),
+        ("GET", "/api/exemple/adc-nginx") => Ok(texte_seul(adc::EXEMPLE_NGINX)),
+        ("GET", "/api/exemple/adc-apache") => Ok(texte_seul(adc::EXEMPLE_APACHE)),
         ("GET", "/api/modeles") => Ok(json(J::O(vec![("fgt", liste_modeles(true)), ("sns", liste_modeles(false))]))),
         ("POST", "/api/convertir" | "/api/cible" | "/api/masquer" | "/api/adc") => {
             if !genre.starts_with("application/json") {
@@ -151,8 +156,11 @@ fn lire_cible(q: &J) -> Result<J, String> {
 fn conversion(q: &J) -> Result<J, String> {
     let texte = q.get("text").texte();
     let reconnu = detecter(texte);
-    if let (None, Some(s)) = (reconnu, adc::source(texte)) {
-        return Err(format!("Ceci est une conf de load balancer ({s}), pas de pare-feu : utiliser l'écran « Load balancer »."));
+    if reconnu.is_none() {
+        let vues = adc::reconnues(&[(String::new(), texte.to_string())]);
+        if !vues.is_empty() {
+            return Err(format!("Ceci est une conf de load balancer ({}), pas de pare-feu : utiliser l'écran « Load balancer ».", vues.join(" et ")));
+        }
     }
     let fgt = reconnu.unwrap_or(q.get("dir").texte() == "fgt");
     let opt = Options {
@@ -170,15 +178,19 @@ fn conversion(q: &J) -> Result<J, String> {
     let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
     Ok(J::O(vec![("dir", nom(fgt)), ("source", J::T(crate::lit_pf::produit(texte).unwrap_or("").into())), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))
 }
-/// Conversion d'un load balancer. La source est reconnue par la bibliothèque.
+/// Conversion d'un load balancer : un texte collé (`text`), ou des fichiers nommés (`files`).
+/// La source est reconnue par la bibliothèque.
 fn load_balancer(q: &J) -> Result<J, String> {
-    let texte = q.get("text").texte();
+    let mut fichiers: Vec<(String, String)> = q.get("files").liste().iter().map(|f| (f.get("name").texte().into(), f.get("text").texte().into())).collect();
+    if fichiers.is_empty() {
+        fichiers.push((String::new(), q.get("text").texte().into()));
+    }
     let vers = adc::Cible::lire(q.get("target").texte()).ok_or("Cible inconnue : f5 ou fortiadc.")?;
-    let source = adc::source(texte);
-    if let (None, Some(fgt)) = (source, detecter(texte)) {
+    let vues = adc::reconnues(&fichiers);
+    if let (true, Some(fgt)) = (vues.is_empty(), fichiers.iter().find_map(|f| detecter(&f.1))) {
         return Err(format!("Ceci est une conf de pare-feu ({}), pas de load balancer : utiliser l'écran « Conf source ».", if fgt { "FortiGate" } else { "Stormshield" }));
     }
-    let r = adc::convertir(texte, vers)?;
+    let r = adc::convertir_fichiers(&fichiers, vers)?;
     let t = |s: &str| J::T(s.into());
     let [bloques, elargis, autres] = r.bilan();
     let todo = r.a_regler().into_iter().map(|(lieu, nom, m)| J::O(vec![("where", J::T(lieu)), ("name", J::T(nom)), ("effect", t(adc::effet(&m))), ("msg", J::T(m))]));
@@ -190,7 +202,8 @@ fn load_balancer(q: &J) -> Result<J, String> {
     });
     let n = |x: usize| J::N(x as f64);
     Ok(J::O(vec![
-        ("source", t(source.unwrap_or_default())),
+        ("source", J::T(vues.join(", "))),
+        ("files", n(fichiers.len())),
         ("summary", J::T(r.bilan_texte())),
         ("alert", J::T(r.alerte())),
         ("stats", J::O(vec![("services", n(r.adc.services.len())), ("pools", n(r.adc.pools.len())), ("verify", n(r.a_verifier())), ("blocked", n(bloques)), ("widened", n(elargis)), ("other", n(autres))])),

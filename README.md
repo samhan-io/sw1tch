@@ -5,13 +5,13 @@ Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
 - **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN (sans tunnels ni routage dynamique depuis pfSense et OPNsense).
-- **Load balancers** : **HAProxy → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
+- **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 
 **[Essayer la démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo)** : la vraie interface, sur une conf d'exemple.
 
 > **Version bêta.** Testée sur des confs fictives, jamais sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
 
-*English: local, translates firewall configurations between Stormshield SNS and FortiGate, both ways, from pfSense and OPNsense to FortiGate, and load balancer configurations from HAProxy to F5 LTM and FortiADC. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
+*English: local, translates firewall configurations between Stormshield SNS and FortiGate, both ways, from pfSense and OPNsense to FortiGate, and load balancer configurations from HAProxy, nginx and Apache to F5 LTM and FortiADC. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
 
 ![Synthèse d'une conversion FortiGate vers Stormshield](docs/conversion.jpg)
 
@@ -24,7 +24,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 | pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 | SonicWall, Sophos, Palo Alto | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
-| nginx, Apache → F5 LTM, FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Prévu |
+| nginx, Apache → F5 LTM, FortiADC | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 
 Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai sur un vrai équipement. Le détail, et comment débloquer un produit : [feuille de route](FEUILLE-DE-ROUTE.md).
 
@@ -185,18 +185,26 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : l'accès de
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
 - La contre-vérification couvre le filtrage et le NAT, par échantillonnage : elle repère des erreurs, elle ne prouve pas leur absence. Sans adresses d'interfaces, elle est moins sûre.
 
-## Load balancers : HAProxy vers F5 LTM et FortiADC
+## Load balancers : HAProxy, nginx et Apache vers F5 LTM et FortiADC
 
 ```
 sw1tch adc haproxy.cfg --vers f5 --sortie resultat
 sw1tch adc haproxy.cfg --vers fortiadc --sortie resultat
+sw1tch adc nginx.conf conf.d/site.conf --vers f5 --sortie resultat
+sw1tch adc httpd.conf sites/site.conf --vers fortiadc --sortie resultat
 ```
 
-Services, pools, serveurs, contrôles de santé, persistance, redirections, en-têtes et règles d'accès sont traduits. Dans l'interface, menu « Load balancer » : ouvrir, coller ou déposer la conf (ou « Charger l'exemple »), choisir F5 LTM ou FortiADC, puis « Convertir ». Les trafics bloqués et les accès élargis s'affichent en tête ; la conf produite et le rapport se lisent et se téléchargent. En ligne de commande, commencer par `rapport-migration.csv` : sa première ligne compte les trafics bloqués, les accès élargis et les autres points à régler.
+Services, pools, serveurs, contrôles de santé, persistance, redirections, en-têtes et règles d'accès sont traduits. Dans l'interface, menu « Load balancer » : ouvrir, coller ou déposer la conf (ou charger un exemple HAProxy, nginx ou Apache), choisir F5 LTM ou FortiADC, puis « Convertir ». Les trafics bloqués et les accès élargis s'affichent en tête ; la conf produite et le rapport se lisent et se téléchargent. En ligne de commande, commencer par `rapport-migration.csv` : sa première ligne compte les trafics bloqués, les accès élargis et les autres points à régler.
 
-- **Authentification : bloquée.** Une page protégée par mot de passe ou par certificat client obligatoire ne peut pas être reprise. La cible refuse ce trafic, au même endroit que dans HAProxy, jusqu'à ce que la protection y soit refaite.
+La source est reconnue d'après le contenu. Une conf HAProxy se convertit un fichier à la fois ; si deux de ses sections de même rôle portent le même nom, elle est refusée : rien ne dit laquelle est la bonne. Pour nginx et Apache, donner ensemble tous les fichiers inclus : un fichier qui manque est signalé. Deux fichiers de même nom dans des dossiers différents (`pub/acl.inc`, `adm/acl.inc`) se donnent en ligne de commande, avec leur dossier ; sans lui, le doute est signalé « accès élargi possible ».
+
+- **Authentification : bloquée.** Une page protégée par mot de passe ou par certificat client obligatoire ne peut pas être reprise. La cible refuse ce trafic, au même endroit que dans la source, jusqu'à ce que la protection y soit refaite.
 - **Autres protections perdues : ouvertes et signalées.** Une liste d'adresses rangée dans un fichier à part, par exemple, n'est pas lue : le service sort ouvert à tous, avec « accès élargi » dans le rapport. **À régler avant la mise en production.**
-- **Mots de passe et clés** des réglages prévus pour ne sont jamais recopiés. Les certificats sont à importer à la main. Un jeton écrit dans une adresse de page (`/sonde/<jeton>`) ressemble à une page ordinaire : il est recopié. Le chercher avant de partager le résultat.
+- **Mots de passe et clés** des réglages prévus pour ne sont jamais recopiés. Les certificats sont à importer à la main. Un jeton écrit dans une adresse de page (`/sonde/<jeton>`) ressemble à une page ordinaire : il est recopié, comme un secret placé dans un en-tête au nom ordinaire. Les chercher avant de partager le résultat.
+- **nginx et Apache : seul ce qui est transmis à un serveur est repris.** Les fichiers, PHP et FastCGI servis sur place sont refusés sur la cible, et signalés. Un changement interne du chemin (`rewrite`, `RewriteRule`) qui ne se traduit pas est refusé aussi, pour ne pas ouvrir un autre chemin.
+- **nginx et Apache : certains refus sont à refaire à la main**, avec « accès élargi » dans le rapport : ceux qui dépendent de l'adresse du client quand elle est lue dans un en-tête (`set_real_ip_from`, `RemoteIPHeader`), d'un en-tête vide ou absent, d'un jeton ou d'un cookie, de `server_name $hostname`, ou d'un bloc `<If>` d'Apache.
+- **nginx et Apache : méthodes HTTP.** Une expression comme `^P` devient la liste des méthodes connues qui y répondent. Une méthode inventée n'y est pas.
+- Vers FortiADC, une adresse dont le chemin change avant l'envoi est refusée, à refaire à la main. La cible compare peut-être le chemin sans le décoder : c'est signalé quand des refus en dépendent.
 - Vers FortiADC, le nom du certificat des serveurs n'est pas contrôlé, et c'est signalé.
 - Rien n'a encore été chargé sur un vrai BIG-IP ou FortiADC.
 

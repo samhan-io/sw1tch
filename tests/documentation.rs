@@ -8,7 +8,7 @@ const FEUILLE: &str = include_str!("../FEUILLE-DE-ROUTE.md");
 
 /// Fonctions visibles de l'utilisateur : module, puis mots à trouver dans les trois documents.
 const VISIBLES: &[(&str, &[&str])] = &[
-    ("adc", &["HAProxy", "F5 LTM", "FortiADC", "load balancer"]),
+    ("adc", &["HAProxy", "nginx", "Apache", "F5 LTM", "FortiADC", "load balancer"]),
     ("lit_fgt", &["FortiGate"]),
     ("lit_pf", &["pfSense", "OPNsense"]),
     ("lit_sns", &["Stormshield"]),
@@ -47,7 +47,7 @@ fn rien_de_disponible_dans_en_cours() {
     let site = SITE.split("<h3>En cours</h3>").nth(1).unwrap().split("<h3>").next().unwrap();
     let feuille = FEUILLE.split("## En cours").nth(1).unwrap().split("\n## ").next().unwrap();
     for (nom, texte) in [("site/index.html", site), ("FEUILLE-DE-ROUTE.md", feuille)] {
-        for mot in ["HAProxy", "BGP", "OSPF", "IPsec", "LDAP"] {
+        for mot in ["HAProxy", "nginx", "Apache", "BGP", "OSPF", "IPsec", "LDAP"] {
             assert!(!texte.contains(mot), "{nom} annonce encore « {mot} » en cours.");
         }
     }

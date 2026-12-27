@@ -32,7 +32,7 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, et pfSense
       --prives                         masque aussi les adresses privées
       --table                          écrit aussi la table de correspondance, à NE PAS partager
 
-  sw1tch adc FICHIER --vers CIBLE      convertit une conf HAProxy vers f5 (BIG-IP LTM) ou fortiadc
+  sw1tch adc FICHIER... --vers CIBLE   convertit une conf HAProxy, nginx ou Apache vers f5 (BIG-IP LTM) ou fortiadc
       --sortie DOSSIER                 où écrire le résultat (dossier courant par défaut)
       --ecraser                        remplace les fichiers déjà présents
 
@@ -297,7 +297,7 @@ fn masquer(args: &[String]) -> Result<u8, String> {
 
 /// `sw1tch adc` : répartiteurs de charge.
 fn repartiteur(args: &[String]) -> Result<u8, String> {
-    let (mut cible, mut sortie, mut ecraser, mut fichier, mut it) = (None, PathBuf::from("."), false, None, args.iter());
+    let (mut cible, mut sortie, mut ecraser, mut fichiers, mut it) = (None, PathBuf::from("."), false, vec![], args.iter());
     while let Some(a) = it.next() {
         let mut v = || it.next().cloned().ok_or(format!("{a} attend une valeur"));
         match a.as_str() {
@@ -305,12 +305,13 @@ fn repartiteur(args: &[String]) -> Result<u8, String> {
             "--sortie" => sortie = v()?.into(),
             "--ecraser" => ecraser = true,
             x if x.starts_with("--") => return Err(format!("option inconnue « {x} ». Voir sw1tch --aide")),
-            x if fichier.is_none() => fichier = Some(PathBuf::from(x)),
-            _ => return Err("un seul fichier à la fois. Voir sw1tch --aide".into()),
+            x => fichiers.push((x.to_string(), lire(Path::new(x))?)),
         }
     }
-    let fichier = fichier.ok_or("aucun fichier à convertir. Voir sw1tch --aide")?;
-    let r = adc::convertir(&lire(&fichier)?, cible.ok_or("--vers est obligatoire : f5 ou fortiadc")?)?;
+    if fichiers.is_empty() {
+        return Err("aucun fichier à convertir. Voir sw1tch --aide".into());
+    }
+    let r = adc::convertir_fichiers(&fichiers, cible.ok_or("--vers est obligatoire : f5 ou fortiadc")?)?;
     let ecrits = [(sortie.join(r.fichier.nom), r.fichier.texte.clone()), (sortie.join("rapport-migration.csv"), r.rapport())];
     if let Some((f, _)) = ecrits.iter().find(|(f, _)| !ecraser && f.exists()) {
         return Err(format!("{} existe déjà. Choisir un autre dossier avec --sortie, ou ajouter --ecraser", f.display()));

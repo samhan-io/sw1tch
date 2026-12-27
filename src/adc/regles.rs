@@ -68,7 +68,7 @@ impl Plan {
         for q in self.etapes.iter().map(|e| &e.qui).chain(&self.ecrites) {
             match q {
                 Qui::Service(i) => adc.services[service].regles[*i].ecrite = true,
-                Qui::Pool(p, i) => adc.pools.iter_mut().filter(|x| x.nom == *p).for_each(|p| p.regles[*i].ecrite = true),
+                Qui::Pool(p, i) => adc.pools.iter_mut().find(|x| x.nom == *p).into_iter().for_each(|p| p.regles[*i].ecrite = true),
                 Qui::Defaut => {}
             }
         }
@@ -340,8 +340,8 @@ fn larges(c: &Cond, refuse: &dyn Fn(&Test) -> Option<String>, toutes: bool) -> O
 fn decrire(l: &[Vec<Lit>]) -> String {
     let un = |(neg, t): &Lit| {
         let quoi = match &t.critere {
-            Critere::Hote => "hôte",
-            Critere::Chemin => "chemin",
+            Critere::Hote | Critere::Nom => "hôte",
+            Critere::Chemin | Critere::CheminNormal => "chemin",
             Critere::Url => "URL",
             Critere::Methode => "méthode",
             Critere::Source => "adresse cliente",
@@ -386,7 +386,7 @@ pub struct Capacites<'a> {
 /// Vrai si aucune demande ne peut répondre aux deux critères.
 fn disjoints(a: &Lit, b: &Lit) -> bool {
     let (x, y) = (&a.1, &b.1);
-    if a.0 || b.0 || x.critere != y.critere || !matches!(x.critere, Critere::Hote | Critere::Chemin | Critere::Sni | Critere::Methode) {
+    if a.0 || b.0 || x.critere != y.critere || !matches!(x.critere, Critere::Hote | Critere::Nom | Critere::Chemin | Critere::CheminNormal | Critere::Sni | Critere::Methode) {
         return false;
     }
     x.valeurs.iter().all(|v| y.valeurs.iter().all(|w| {
@@ -396,6 +396,8 @@ fn disjoints(a: &Lit, b: &Lit) -> bool {
             (Mode::Egal, Mode::Debut) => !v.starts_with(&w),
             (Mode::Debut, Mode::Egal) => !w.starts_with(&v),
             (Mode::Debut, Mode::Debut) => !v.starts_with(&w) && !w.starts_with(&v),
+            (Mode::Egal, Mode::Fin) if x.critere == Critere::Nom => !v.ends_with(&w),
+            (Mode::Fin, Mode::Egal) if x.critere == Critere::Nom => !w.ends_with(&v),
             _ => false,
         }
     }))
@@ -415,19 +417,19 @@ fn aucune(routes: &[&Cond]) -> Cond {
     let mut par_hote: Vec<(Test, Vec<Lit>)> = vec![];
     let mut reste: Vec<Vec<Lit>> = vec![];
     for (t, _) in l {
-        let (h, autres): (Vec<Lit>, Vec<Lit>) = t.iter().cloned().partition(|x| !x.0 && x.1.critere == Critere::Hote && x.1.mode == Mode::Egal);
+        let (h, autres): (Vec<Lit>, Vec<Lit>) = t.iter().cloned().partition(|x| !x.0 && matches!(x.1.critere, Critere::Hote | Critere::Nom) && x.1.mode == Mode::Egal);
         match h.len() {
             1 => par_hote.push((h[0].1.clone(), autres)),
             _ => reste.push(t),
         }
     }
-    if par_hote.len() < 3 || par_hote.iter().any(|x| x.0.sans_casse != par_hote[0].0.sans_casse) {
+    if par_hote.len() < 3 || par_hote.iter().any(|x| (x.0.sans_casse, &x.0.critere) != (par_hote[0].0.sans_casse, &par_hote[0].0.critere)) {
         return simple();
     }
-    let sans_casse = par_hote[0].0.sans_casse;
+    let (sans_casse, critere) = (par_hote[0].0.sans_casse, par_hote[0].0.critere.clone());
     let propre = |v: &String| if sans_casse { v.to_lowercase() } else { v.clone() };
     let hotes = crate::outils::uniq(par_hote.iter().flat_map(|x| x.0.valeurs.iter().map(propre)));
-    let test = |valeurs| Cond::Test(Test { critere: Critere::Hote, mode: Mode::Egal, valeurs, sans_casse });
+    let test = |valeurs| Cond::Test(Test { critere: critere.clone(), mode: Mode::Egal, valeurs, sans_casse });
     let mut cas = vec![non(test(hotes.clone()))];
     for h in hotes {
         let siens = par_hote.iter().filter(|x| x.0.valeurs.iter().any(|v| propre(v) == h)).map(|x| non(vers_cond(std::slice::from_ref(&x.1))));
@@ -472,7 +474,7 @@ fn oublier(c: &Cond, change: &[Critere]) -> Cond {
 
 /// Une dispense, et sa forme quand la suivre à moitié couperait tout le service.
 struct Dispense {
-    bloc: u8,
+    bloc: u32,
     cond: Cond,
     /// Avec ce qui n'est pas compris : sert aux refus sans condition.
     entiere: Cond,
@@ -697,7 +699,7 @@ impl Suite<'_> {
             let (garde, avant) = (std::mem::take(&mut self.dispenses), self.change.len());
             for i in 0..p.regles.len() {
                 // Déjà portée par le service ; une dispense vaut encore pour les règles propres au pool.
-                if deja.contains(&p.regles[i].ligne) {
+                if !p.propre && deja.contains(&p.regles[i].ligne) {
                     self.plan.ecrites.push(Qui::Pool(nom.into(), i));
                     if p.regles[i].action != Action::Autoriser {
                         continue;

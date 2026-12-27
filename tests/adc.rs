@@ -1386,3 +1386,28 @@ fn reseaux_normalises_et_noms_sans_controle() {
         contient(&r.rapport(), &["\"'=f[31mg\""]);
     }
 }
+
+/// HAProxy refuse deux sections de même rôle et de même nom : pas de panique, et pas de choix à sa place.
+#[test]
+fn sections_de_meme_nom() {
+    let front = "frontend f\n mode http\n bind 192.0.2.10:80\n default_backend b\n";
+    let b = "backend b\n mode http\n http-request deny if { path_beg /h }\n server s 10.0.0.1:80\n";
+    let court = "backend b\n mode http\n server s 10.0.0.1:8080\n";
+    for (texte, lignes) in [
+        (format!("{front}{b}{court}"), ["ligne 5", "ligne 9"]),
+        (format!("{front}{court}{b}"), ["ligne 5", "ligne 8"]),
+        (format!("{front}{b}listen b\n bind 192.0.2.11:80\n server s 10.0.0.2:80\n"), ["ligne 5", "ligne 9"]),
+        (format!("{front}{front}{b}"), ["ligne 1", "ligne 5"]),
+    ] {
+        for c in [Cible::F5, Cible::FortiAdc] {
+            let e = convertir(&texte, c).err().expect("conf refusée");
+            assert!(e.contains("déclaré deux fois") && lignes.iter().all(|l| e.contains(l)), "{e}");
+        }
+    }
+    // Un frontend et un backend peuvent partager un nom, et un bloc non retenu ne compte pas.
+    for texte in [format!("{front}{b}").replace("frontend f", "frontend b"), format!("{front}{b}.if 0\n{court}.endif\n")] {
+        for c in [Cible::F5, Cible::FortiAdc] {
+            assert!(convertir(&texte, c).is_ok(), "{texte}");
+        }
+    }
+}

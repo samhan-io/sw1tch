@@ -16,6 +16,7 @@ struct Ecrit {
     noms: Noms,
     points: Vec<Point>,
     pools: HashMap<String, String>,
+    chemins: HashMap<String, Reecriture>,
 }
 impl Ecrit {
     fn a_tester(&mut self, m: &str) {
@@ -49,7 +50,7 @@ fn versions(v: Versions) -> String {
 /// Pourquoi une condition ne peut pas être écrite dans une policy.
 fn refus(t: &Test, http: bool, tls: bool) -> Option<String> {
     let bon = match &t.critere {
-        Critere::Hote | Critere::Chemin | Critere::Url => http,
+        Critere::Hote | Critere::Nom | Critere::Chemin | Critere::CheminNormal | Critere::Url => http,
         Critere::Entete(n) => http && nom_entete(n),
         Critere::Methode => http && t.mode == Mode::Egal,
         Critere::Sni => !http && !tls,
@@ -60,20 +61,22 @@ fn refus(t: &Test, http: bool, tls: bool) -> Option<String> {
         return Some("critère sans équivalent pour ce type de service".into());
     }
     // La policy compare le nom sans le port : une valeur qui en porte un ne correspondrait jamais.
-    if t.critere == Critere::Hote && t.valeurs.iter().any(|v| v.contains(':')) {
+    if matches!(t.critere, Critere::Hote | Critere::Nom) && t.valeurs.iter().any(|v| v.contains(':')) {
         return Some("nom d'hôte donné avec son port".into());
     }
     matches!(t.mode, Mode::Regex | Mode::Dossier | Mode::Domaine).then(|| "expression régulière ou découpage sans équivalent dans une policy".into())
 }
 fn condition(neg: bool, t: &Test) -> String {
     let non = if neg { "not " } else { "" };
-    let v = t.valeurs.iter().map(|v| if t.critere == Critere::Source { v.clone() } else { cite(v) }).collect::<Vec<_>>().join(" ");
+    // « nom. » désigne le même hôte que « nom » : sans lui, un point final contournerait un refus.
+    let point = t.critere == Critere::Nom && matches!(t.mode, Mode::Egal | Mode::Fin);
+    let v = t.valeurs.iter().flat_map(|v| if point { vec![cite(v), cite(&format!("{v}."))] } else if t.critere == Critere::Source { vec![v.clone()] } else { vec![cite(v)] }).collect::<Vec<_>>().join(" ");
     if t.critere == Critere::Source {
         return format!("tcp address {non}matches values {{ {v} }}");
     }
     let objet = match &t.critere {
-        Critere::Hote => "http-host host".to_string(),
-        Critere::Chemin => "http-uri path".into(),
+        Critere::Hote | Critere::Nom => "http-host host".to_string(),
+        Critere::Chemin | Critere::CheminNormal => "http-uri path".into(),
         Critere::Url => "http-uri all".into(),
         Critere::Entete(n) => format!("http-header name {n}"),
         Critere::Methode => "http-method".into(),
@@ -86,7 +89,7 @@ fn condition(neg: bool, t: &Test) -> String {
         _ => "equals",
     };
     // La cible ignore la casse par défaut : un refus ou une route changerait de sens.
-    format!("{objet} {non}{mode} values {{ {v} }} {}", if t.sans_casse { "case-insensitive" } else { "case-sensitive" })
+    format!("{objet} {non}{mode} values {{ {v} }} {}{}", if t.sans_casse { "case-insensitive" } else { "case-sensitive" }, if t.critere == Critere::CheminNormal { " normalized true" } else { "" })
 }
 
 /// Texte pour la cible ; `None` si un caractère serait interprété.
@@ -105,7 +108,17 @@ fn tcl(l: &[Morceau]) -> Option<String> {
     }
     (calcule || !o.starts_with("tcl:")).then_some(o)
 }
+/// Texte suivi de ce qui reste du chemin, ou de l'URL, après le début `de`.
+fn tcl_suite(l: &[Morceau], quoi: &str, de: &str) -> Option<String> {
+    // Un morceau calculé vide force la vérification des caractères interprétés.
+    let l: Vec<Morceau> = l.iter().cloned().chain([Morceau::Chemin]).collect();
+    let t = tcl(&l)?;
+    Some(format!("{}[string range [HTTP::{quoi}] {} end]", t.strip_suffix("[HTTP::path]")?, de.len()))
+}
 fn redirection(r: &Redirection) -> Option<String> {
+    if let But::Suite { de, vers: Valeur::Connue(v) } = &r.but {
+        return tcl_suite(v, if r.sans_requete { "path" } else { "uri" }, de);
+    }
     let suite = if r.sans_requete { Morceau::Chemin } else { Morceau::Url };
     let l = match &r.but {
         But::Schema(s) => vec![Morceau::Texte(format!("{s}://")), Morceau::Hote, suite],
@@ -383,13 +396,46 @@ fn persistance(e: &mut Ecrit, p: &Pool) -> Option<String> {
     }
 }
 
+/// Devant un remplacement de chemin, coupe les demandes dont le chemin reçu, avant décodage, ne commence pas
+/// par le texte remplacé ou remonte d'un dossier : le remplacement en ouvrirait un autre.
+fn proteger(e: &mut Ecrit, etapes: Vec<Etape>) -> Vec<Etape> {
+    let mut o = vec![];
+    for x in etapes {
+        let de = match &x.acte {
+            Acte::Pool(p) => e.chemins.get(p).map(|r| r.de.clone()),
+            Acte::Rediriger(Redirection { but: But::Suite { de, .. }, .. }) => Some(de.clone()),
+            _ => None,
+        };
+        if let Some(de) = de {
+            let brut = |mode, valeurs, sans_casse| Test { critere: Critere::Chemin, mode, valeurs, sans_casse };
+            let mut l = vec![(false, brut(Mode::Contient, vec!["..".into(), "%2e".into()], true))];
+            if !matches!(de.as_str(), "" | "/") {
+                l.push((true, brut(Mode::Debut, vec![de], false)));
+            }
+            o.extend(l.into_iter().map(|t| Etape { cond: x.cond.iter().cloned().chain([t]).collect(), acte: Acte::Refus(None), entetes: vec![], qui: x.qui.clone(), auth: false }));
+            e.a_tester("Chemin remplacé avant l'envoi (http-uri replace path) ou dans une redirection. Les demandes qui contiennent « .. » ou « %2e » y sont coupées.");
+        }
+        o.push(x);
+    }
+    o
+}
 fn policy(e: &mut Ecrit, nom: &str, http: bool, etapes: &[Etape], sources: &[(Qui, Entete)], notes: &mut Vec<(Qui, &'static str, String)>) -> String {
     let mut c = String::new();
     let sni = etapes.iter().flat_map(|x| &x.cond).any(|l| l.1.critere == Critere::Sni);
     for (i, x) in etapes.iter().enumerate() {
         let mut actes = vec![];
         match &x.acte {
-            Acte::Pool(p) => actes.push(format!("forward select pool {}", e.pools.get(p).cloned().unwrap_or_default())),
+            Acte::Pool(p) => {
+                let envoi = format!("forward select pool {}", e.pools.get(p).cloned().unwrap_or_default());
+                match e.chemins.get(p).map(|r| tcl_suite(&[Morceau::Texte(r.vers.clone())], "path", &r.de)) {
+                    None => actes.push(envoi),
+                    Some(Some(v)) => actes.extend([envoi, format!("http-uri replace path {}", cite(&v))]),
+                    Some(None) => {
+                        notes.push((x.qui.clone(), "manual", "Chemin à remplacer avant l'envoi non repris (caractère interprété par la cible) : ces demandes sont coupées en attendant.".into()));
+                        actes.push("forward reset".into());
+                    }
+                }
+            }
             Acte::Refus(code) => {
                 actes.push("forward reset".into());
                 if let Some(code) = code.filter(|_| x.qui != Qui::Defaut && !x.auth) {
@@ -427,6 +473,7 @@ fn policy(e: &mut Ecrit, nom: &str, http: bool, etapes: &[Etape], sources: &[(Qu
                 match t.critere {
                     Critere::Source => e.a_tester("Condition « tcp address » d'une policy."),
                     Critere::Sni => e.a_tester("Choix du pool par le nom SNI, sans déchiffrer."),
+                    Critere::CheminNormal => e.a_tester("Chemin comparé après décodage (« normalized true »), comme dans la source."),
                     Critere::Hote => notes.push((x.qui.clone(), "info", "Nom d'hôte comparé sans le port éventuel, contrairement à la source.".into())),
                     _ => {}
                 }
@@ -447,6 +494,7 @@ fn service(e: &mut Ecrit, adc: &mut Adc, si: usize) {
     for x in &s.ecoutes {
         let tls = x.tls.is_some();
         let mut plan = plan(adc, &s, x, &Capacites { refuse: &|t| refus(t, s.http, tls), explicite: false, refus_partiel: true });
+        plan.etapes = proteger(e, std::mem::take(&mut plan.etapes));
         let nom = if s.ecoutes.len() > 1 { format!("{}_{}", s.nom, x.port) } else { s.nom.clone() };
         let vip = x.adresse.clone().unwrap_or(PLACE_A.into());
         let v6 = est_v6(&vip);
@@ -481,7 +529,7 @@ fn service(e: &mut Ecrit, adc: &mut Adc, si: usize) {
             x.entetes.extend(nom.map(|nom| Entete { reponse: false, op: Op::Ajouter, nom, valeur: Valeur::Connue(vec![Morceau::IpClient]) }));
         }
 
-        let simple = matches!(&plan.etapes[..], [Etape { cond, acte: Acte::Pool(_), entetes, .. }] if cond.is_empty() && entetes.is_empty());
+        let simple = matches!(&plan.etapes[..], [Etape { cond, acte: Acte::Pool(p), entetes, .. }] if cond.is_empty() && entetes.is_empty() && !e.chemins.contains_key(p));
         // Sans pool, le serveur virtuel n'a nulle part où envoyer une connexion : pas besoin de policy en TCP.
         let coupe = matches!(&plan.etapes[..], [Etape { cond, acte: Acte::Refus(_), .. }] if cond.is_empty());
         if coupe && plan.etapes[0].auth {
@@ -625,9 +673,10 @@ fn service(e: &mut Ecrit, adc: &mut Adc, si: usize) {
 }
 
 pub fn ecrire(adc: &mut Adc) -> Fichier {
-    let mut e = Ecrit { t: String::new(), noms: Noms::new(true), points: vec![], pools: HashMap::new() };
+    let mut e = Ecrit { t: String::new(), noms: Noms::new(true), points: vec![], pools: HashMap::new(), chemins: HashMap::new() };
     let mut pools = std::mem::take(&mut adc.pools);
     pools.iter_mut().for_each(|p| pool(&mut e, p));
+    e.chemins = pools.iter().filter_map(|p| p.chemin.clone().map(|c| (p.nom.clone(), c))).collect();
     adc.pools = pools;
     for i in 0..adc.services.len() {
         service(&mut e, adc, i);

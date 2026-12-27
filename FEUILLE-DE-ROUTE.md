@@ -36,11 +36,12 @@ Vers FortiGate seulement.
 |---|---|---|
 | pfSense et OPNsense → FortiGate | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Lecture et conversion codées d'après le code source public, **à confirmer avec un vrai export** : la sauvegarde `config.xml`, sans cocher le chiffrement ([ticket&nbsp;6](https://github.com/samhan-io/sw1tch/issues/6) pour OPNsense, [ticket&nbsp;7](https://github.com/samhan-io/sw1tch/issues/7) pour pfSense). Tunnels IPsec, OpenVPN, WireGuard, DHCP et IPv6 sont seulement signalés |
 
-Load balancers, en ligne de commande.
+Load balancers, dans l'interface et en ligne de commande.
 
 | Fonction | Avancement | Il manque |
 |---|---|---|
 | HAProxy → F5 LTM et FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Disponible dans l'interface et en ligne de commande. Les pages protégées par mot de passe sont bloquées, à refaire à la main |
+| nginx et Apache → F5 LTM et FortiADC | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Un essai sur un vrai équipement. Disponible dans l'interface et en ligne de commande. Les fichiers servis sur place et les réécritures internes de chemin sont refusés, à refaire à la main |
 
 ## En cours
 
@@ -65,8 +66,6 @@ Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichie
 
 | Fonction | Avancement |
 |---|---|
-| nginx → F5 LTM et FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
-| Apache → F5 LTM et FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
 | Accès distant : VPN SSL FortiGate → F5 APM | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
 | Conf FortiGate à plusieurs VDOM, converties ensemble | ![0 sur 5](docs/jauges/0.svg)&nbsp;0/5 |
 

@@ -163,42 +163,42 @@ fn version(s: &str) -> Option<usize> {
     ["TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3"].iter().position(|v| *v == s).or((s == "SSLv3").then_some(0))
 }
 /// Nom d'un fichier de certificat, sans chemin ni extension.
-fn base(s: &str) -> String {
+pub(super) fn base(s: &str) -> String {
     let f = s.rsplit(['/', '\\']).next().unwrap_or(s);
     [".pem", ".crt", ".cer"].iter().find_map(|e| f.strip_suffix(e)).unwrap_or(f).into()
 }
 /// Un mot-clé peut être cité dans un message ; tout le reste peut être une donnée.
-fn mot_cle(s: &str) -> &str {
+pub(super) fn mot_cle(s: &str) -> &str {
     if !s.is_empty() && s.len() <= 40 && s.starts_with(|c: char| c.is_ascii_lowercase()) && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c)) { s } else { "directive illisible" }
 }
 /// En-têtes qui portent souvent un identifiant ou un jeton.
-fn entete_secret(n: &str) -> bool {
+pub(super) fn entete_secret(n: &str) -> bool {
     let n = n.to_lowercase();
     ["auth", "cookie", "token", "key", "secret", "pass", "pwd", "jwt", "bearer", "session", "signature", "credential", "origin-verify"].iter().any(|m| n.contains(m))
 }
 /// Longue suite de lettres et de chiffres mêlés : sans doute un jeton.
-fn valeur_secrete(v: &str) -> bool {
+pub(super) fn valeur_secrete(v: &str) -> bool {
     v.split(|c: char| !(c.is_ascii_alphanumeric() || "-_+/".contains(c))).any(|m| m.len() >= 20 && !m.contains("//") && m.chars().any(|c| c.is_ascii_digit()) && m.chars().any(|c| c.is_ascii_alphabetic()))
 }
 /// Une adresse ou un chemin peut porter un identifiant (`user:motdepasse@`, `?token=`).
-fn url_secrete(u: &str) -> bool {
+pub(super) fn url_secrete(u: &str) -> bool {
     let hote = u.split_once("//").map_or("", |x| x.1).split(['/', '?']).next().unwrap_or("");
     hote.contains('@') || u.split_once('?').is_some_and(|(_, q)| entete_secret(q) || q.to_lowercase().contains("sig=") || valeur_secrete(q))
 }
 /// Une valeur d'en-tête peut porter un identifiant : jeton, `Basic …`, ou adresse avec mot de passe.
-fn valeur_entete_secrete(v: &str) -> bool {
+pub(super) fn valeur_entete_secrete(v: &str) -> bool {
     let mots: Vec<&str> = v.split_whitespace().collect();
     let schema = mots.len() > 1 && ["basic", "bearer", "digest", "negotiate", "ntlm", "token", "apikey"].iter().any(|s| mots[0].eq_ignore_ascii_case(s));
     let compte = |m: &&str| m.split_once('@').is_some_and(|(a, _)| a.contains(':'));
     schema || valeur_secrete(v) || mots.iter().any(|m| url_secrete(m) || compte(m))
 }
-fn ip_ou_reseau(s: &str) -> bool {
+pub(super) fn ip_ou_reseau(s: &str) -> bool {
     let (a, l) = s.split_once('/').map_or((s, None), |(a, l)| (a, Some(l)));
     let max = if a.parse::<std::net::Ipv4Addr>().is_ok() { 32 } else if a.parse::<std::net::Ipv6Addr>().is_ok() { 128 } else { return false };
     l.is_none_or(|l| chiffres(l) && l.parse::<u32>().is_ok_and(|n| n <= max) || max == 32 && crate::outils::mask2len(l).is_some())
 }
 /// `10.0.0.0/255.0.0.0` devient `10.0.0.0/8`, seule forme commune aux deux cibles.
-fn reseau(s: &str) -> String {
+pub(super) fn reseau(s: &str) -> String {
     match s.split_once('/') {
         Some((a, m)) if m.contains('.') => crate::outils::mask2len(m).map_or(s.into(), |l| reseau(&format!("{a}/{l}"))),
         Some((a, l)) if a.contains(':') => match (a.parse::<std::net::Ipv6Addr>(), l.parse::<u32>()) {
@@ -1456,18 +1456,14 @@ fn heritage<'a>(s: &[&'a Section], i: usize, l: &mut Lecteur) -> Vec<&'a Section
     o
 }
 
-pub fn lire(texte: &str) -> Adc {
+pub fn lire(texte: &str) -> Result<Adc, String> {
     let mut l = Lecteur::default();
     let sections = l.sections(texte);
     l.vars = variables_auth(&sections);
     sections.iter().filter(|s| s.genre == "global").for_each(|s| l.lire_global(s));
     let sections: Vec<&Section> = sections.iter().filter(|s| SECTIONS.contains(&s.genre.as_str())).collect();
-    let mut noms = HashSet::new();
-    for s in sections.iter().filter(|s| matches!(s.genre.as_str(), "backend" | "listen")) {
-        if !noms.insert(s.nom.clone()) {
-            l.dire(s.n, "manual", "Deux backends portent le même nom : seul le premier est utilisé.");
-        }
-    }
+    doublon(&sections)?;
+    let noms: HashSet<String> = sections.iter().filter(|s| matches!(s.genre.as_str(), "backend" | "listen")).map(|s| s.nom.clone()).collect();
     let mut adc = Adc::default();
     for (i, s) in sections.iter().enumerate().filter(|(_, s)| !matches!(s.genre.as_str(), "global" | "defaults")) {
         let (front, back) = (s.genre != "backend", s.genre != "frontend");
@@ -1501,7 +1497,18 @@ pub fn lire(texte: &str) -> Adc {
         }
     }
     adc.points = l.points;
-    adc
+    Ok(adc)
+}
+/// Deux sections de même rôle et de même nom : rien ne dit laquelle est la bonne, et HAProxy, selon sa version, refuse de démarrer.
+/// Un frontend et un backend peuvent partager un nom ; un « listen » est les deux à la fois.
+fn doublon(sections: &[&Section]) -> Result<(), String> {
+    for (i, s) in sections.iter().enumerate().filter(|(_, s)| !matches!(s.genre.as_str(), "global" | "defaults")) {
+        let memes = |a: &str, b: &str| a == b || a == "listen" || b == "listen";
+        if let Some(p) = sections[..i].iter().find(|p| !matches!(p.genre.as_str(), "global" | "defaults") && p.nom == s.nom && memes(&p.genre, &s.genre)) {
+            return Err(format!("« {} » est déclaré deux fois ({} ligne {}, {} ligne {}). Nom ambigu : garder ou renommer la bonne section, puis convertir à nouveau", s.nom, p.genre, p.n, s.genre, s.n));
+        }
+    }
+    Ok(())
 }
 
 /// En mode TCP, la source ignore les règles HTTP : les écrire couperait le service.
@@ -1561,7 +1568,7 @@ fn assembler(l: &mut Lecteur, adc: &mut Adc, s: &Section, mut p: Proxy, front: b
         l.dire(s.n, "manual", "Mode de service (log, spop…) sans équivalent : section non reprise.");
         return;
     }
-    let ordre: Vec<u8> = p.regles.iter().map(|r| r.bloc).filter(|b| *b != 5).collect();
+    let ordre: Vec<u32> = p.regles.iter().map(|r| r.bloc).filter(|b| *b != 5).collect();
     if !ordre.is_sorted() {
         l.dire(s.n, "verify", "Règles écrites dans un autre ordre que celui de leur évaluation : accès, puis redirections, puis choix du pool. Cet ordre est supposé, à vérifier.");
     }
@@ -1594,7 +1601,7 @@ fn assembler(l: &mut Lecteur, adc: &mut Adc, s: &Section, mut p: Proxy, front: b
         let mut k = Pool {
             nom: s.nom.clone(), lieu: s.lieu(), http: p.http, methode: p.methode.take().unwrap_or(Methode::Tour), secours_ensemble: p.secours_ensemble,
             sonde: None, persistance: None, regles: p.regles.iter().filter(|r| !matches!(r.action, Action::Pool(_))).cloned().collect(),
-            xff: p.xff.clone(), delais: p.delais.clone(), ip_client: p.ip_client, marques: std::mem::take(&mut p.marques), vers: vec![], membres,
+            xff: p.xff.clone(), delais: p.delais.clone(), ip_client: p.ip_client, chemin: None, propre: false, marques: std::mem::take(&mut p.marques), vers: vec![], membres,
         };
         if let Some(o) = sondes.first() {
             if sondes.iter().any(|x| reglage(x) != reglage(o)) {

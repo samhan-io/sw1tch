@@ -126,8 +126,12 @@ pub enum Mode {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Critere {
     Hote,
+    /// Nom demandé, que la source compare sans le port.
+    Nom,
     /// Chemin sans la chaîne de requête.
     Chemin,
+    /// Chemin que la source décode et réduit (`%xx`, `//`, `..`) avant de le comparer.
+    CheminNormal,
     /// Chemin avec la chaîne de requête.
     Url,
     Entete(String),
@@ -196,7 +200,15 @@ pub enum But {
     Schema(String),
     /// Adresse placée devant le chemin d'origine.
     Prefixe(Valeur),
+    /// Adresse suivie de ce qui reste du chemin après `de`.
+    Suite { de: String, vers: Valeur },
     Lieu(Valeur),
+}
+/// Début du chemin remplacé avant l'envoi aux serveurs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reecriture {
+    pub de: String,
+    pub vers: String,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Redirection {
@@ -223,7 +235,7 @@ pub struct Regle {
     pub ligne: usize,
     pub nom: String,
     /// Les règles d'un même bloc s'enchaînent ; `Autoriser` ne vaut que pour son bloc.
-    pub bloc: u8,
+    pub bloc: u32,
     pub cond: Cond,
     pub action: Action,
     /// La règle a produit quelque chose dans la conf cible.
@@ -318,6 +330,9 @@ pub struct Pool {
     pub delais: Delais,
     /// Les serveurs voient l'adresse du client au lieu de celle du répartiteur.
     pub ip_client: bool,
+    pub chemin: Option<Reecriture>,
+    /// Aucune de ses règles n'est aussi portée par le service.
+    pub propre: bool,
     pub marques: Vec<Marque>,
     pub vers: Vec<String>,
 }
