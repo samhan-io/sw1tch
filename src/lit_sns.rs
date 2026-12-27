@@ -2,6 +2,7 @@
 
 use crate::modele::*;
 use crate::outils::*;
+use crate::reseau;
 use crate::vpn::{Dpd, Lien, PropIke, Tunnel};
 use std::collections::HashMap;
 
@@ -38,7 +39,7 @@ fn separateur(l: &str) -> char {
     if l.matches(';').count() > l.matches(',').count() { ';' } else { ',' }
 }
 /// Paires `cle=valeur` ou `cle="valeur"`.
-fn cles_valeurs(s: &str) -> Champs {
+pub(crate) fn cles_valeurs(s: &str) -> Champs {
     let c: Vec<char> = s.chars().collect();
     let (mut o, mut i) = (Champs::new(), 0);
     while i < c.len() {
@@ -214,7 +215,7 @@ fn interface(ini: &[(String, Champs)], k: usize) -> Iface {
     let ip = |x: String| cidr(&format!("{}/{}", v(&format!("address{x}")), v(&format!("mask{x}")))).filter(|_| !v(&format!("mask{x}")).is_empty());
     let nom = |x: &str| trouver(ini, x).map_or_else(|| usine(ini, x), |k| nom_usage(ini, k));
     let mut i = Iface {
-        name: n.clone(), alias: s.clone(), wan: v("protected") == "0" || (v("protected").is_empty() && a_prefixe(&n, &["out", "wan"])), ip: ip(String::new()),
+        name: n.clone(), alias: s.clone(), cote_absent: v("protected").is_empty(), wan: v("protected") == "0" || (v("protected").is_empty() && a_prefixe(&n, &["out", "wan"])), ip: ip(String::new()),
         secondaires: (1..64).filter_map(|k| ip(k.to_string())).collect(), dhcp: v("address").eq_ignore_ascii_case("dhcp"),
         ipv6: !v("ipv6address").is_empty(), off: v("state") != "1", mtu: num(v("mtu")).filter(|&m| m != 1500), comment: v("comment").into(), ..Default::default()
     };
@@ -248,11 +249,58 @@ fn interface(ini: &[(String, Champs)], k: usize) -> Iface {
         }
     } else if est("loopback") {
         i.genre = TypeIf::Boucle;
+    } else if est("bridge") && ponts(ini, k).len() > 1 {
+        i.genre = TypeIf::Pont;
+        i.membres = ponts(ini, k);
+        // Stormshield filtre entre les ports du pont : le FortiGate doit le faire aussi.
+        i.mode = "explicit".into();
     } else {
         let t = [("bridge", "Pont"), ("wifi", "Wi-Fi"), ("dialup", "Modem ou PPPoE"), ("ipsec", "Tunnel IPsec"), ("gre", "Tunnel GRE"), ("usb", "Modem USB")];
         i.genre = TypeIf::Autre(t.iter().find(|x| est(x.0)).map_or("Autre", |x| x.1).into());
     }
     i
+}
+/// Ports d'un pont : cités par lui, ou rattachés par leur propre section.
+fn ponts(ini: &[(String, Champs)], k: usize) -> Vec<String> {
+    let (s, c) = &ini[k];
+    let cites = champ(c, "interfaces").split(',').map(str::trim).filter(|x| !x.is_empty()).map(|x| trouver(ini, x).map_or_else(|| usine(ini, x), |k| nom_usage(ini, k)));
+    let lies = (0..ini.len()).filter(|&j| {
+        let b = champ(&ini[j].1, "bridge");
+        !b.is_empty() && (b.eq_ignore_ascii_case(s) || b.eq_ignore_ascii_case(champ(c, "name")))
+    });
+    uniq(cites.chain(lies.map(|j| nom_usage(ini, j))))
+}
+/// PPPoE : le FortiGate le règle sur le port lui-même. Renvoie le port, ou `None` si ce n'est pas possible.
+fn porteur_pppoe(ir: &mut Ir, ini: &[(String, Champs)], k: usize) -> Option<String> {
+    let c = &ini[k].1;
+    let n = nom_usage(ini, k);
+    let d = champ(c, "dialinterface");
+    if !a_prefixe(&ini[k].0, &["dialup"]) || !champ(c, "dialtype").eq_ignore_ascii_case("pppoe") || d.is_empty() {
+        return None;
+    }
+    let p = trouver(ini, d).map_or_else(|| usine(ini, d), |k| nom_usage(ini, k));
+    if !ir.ifaces.has(&p) {
+        ir.ifaces.set(&p, Iface { name: p.clone(), alias: d.into(), genre: TypeIf::Port, ..Default::default() });
+    }
+    let i = ir.ifaces.get_mut(&p)?;
+    if i.adressee() || !matches!(i.genre, TypeIf::Port | TypeIf::Vlan) {
+        ir.point("manual", format!("Interface {n}"), format!("PPPoE non repris : « {p} » a déjà une adresse ou n'est ni un port ni un VLAN."));
+        return None;
+    }
+    i.pppoe = Some(clean(champ(c, "dialservice")));
+    i.wan = champ(c, "protected") != "1";
+    i.cote_absent = champ(c, "protected").is_empty();
+    if champ(c, "state") == "0" {
+        i.notes.push("modem PPPoE désactivé dans la conf lue".into());
+    }
+    if champ(c, "dialmode").eq_ignore_ascii_case("auto") {
+        i.notes.push("connexion PPPoE à la demande non reprise".into());
+    }
+    if !champ(c, "mtu").is_empty() {
+        i.notes.push(format!("MTU {} du modem PPPoE non reprise", clean(champ(c, "mtu"))));
+    }
+    ir.point("info", format!("Interface {n}"), format!("Le PPPoE du FortiGate se règle sur le port : « {n} » devient « {p} » dans les règles, le NAT et les routes."));
+    Some(p)
 }
 /// `action=` précédé d'un début de mot.
 fn a_cle(l: &str, k: &str) -> bool {
@@ -346,10 +394,14 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     let mut slots = Ens::new();
     let (mut routes, mut ignorees_cli, mut position): (Vec<Champs>, usize, bool) = (vec![], 0, false);
     let mut ipsec = Ipsec::default();
+    let mut services = reseau::Sns::default();
     for c in cli {
         let o = cles_valeurs(c);
         let v = |k| champ(&o, k);
         let (n, com) = (v("name"), v("comment"));
+        if !v("mac").is_empty() {
+            ir.macs.set(n, v("mac").into());
+        }
         match commande(c).as_str() {
             h if h.starts_with("IPSEC ") => ipsec.commande(&h[6..], &o),
             "OBJECT HOST NEW" if !v("begin").is_empty() => ir.plage(n, ip2n(v("begin")).zip(ip2n(v("end"))), com, false),
@@ -395,6 +447,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
             "NETWORK INTERFACE RENAME" if !v("ifname").is_empty() => {
                 section(&mut ini, v("ifname")).insert("name".into(), n.into());
             }
+            h if services.commande(&mut ir, h, c, &o) => {}
             h if ["ACTIVATE", "ADDSEP", "FILTER EXPLICIT", "FILTER EXPORT"].iter().any(|x| h.contains(x)) => {}
             _ => ignorees_cli += 1,
         }
@@ -410,13 +463,49 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     }
 
     // Interfaces : fichier réseau (au mieux), noms vus dans les règles, puis saisie de l'utilisateur.
+    let mut modems: Vec<(String, String)> = vec![];
     for k in 0..ini.len() {
         let i = interface(&ini, k);
+        if a_prefixe(&ini[k].0, &["wifi"]) {
+            reseau::wifi_sns(&mut ir, &i.name, &ini[k].1);
+        }
+        if a_prefixe(&ini[k].0, &["dialup"]) {
+            continue;
+        }
         ir.ifaces.set(&i.name.clone(), i);
     }
+    // Après les autres, pour connaître le port qui porte chaque modem.
+    for k in (0..ini.len()).filter(|&k| a_prefixe(&ini[k].0, &["dialup"])) {
+        match porteur_pppoe(&mut ir, &ini, k) {
+            Some(p) => modems.extend([(ini[k].0.clone(), p.clone()), (nom_usage(&ini, k), p)]),
+            None => {
+                let i = interface(&ini, k);
+                ir.ifaces.set(&i.name.clone(), i);
+            }
+        }
+    }
     // Une règle peut citer une interface dans une autre casse ou par son nom système.
-    let noms: Vec<(String, String)> = (0..ini.len()).map(|k| (ini[k].0.clone(), nom_usage(&ini, k))).collect();
+    let noms: Vec<(String, String)> = modems.iter().cloned().chain((0..ini.len()).map(|k| (ini[k].0.clone(), nom_usage(&ini, k))).filter(|x| !modems.iter().any(|m| m.0 == x.0))).collect();
+    let sans_modem = |x: &str| {
+        let (neg, n) = x.trim().strip_prefix('!').map_or(("", x.trim()), |n| ("!", n));
+        let vers = ["Firewall_", "Network_"].iter().find_map(|p| modems.iter().find(|m| sans_prefixe(n, p).is_some_and(|i| i.eq_ignore_ascii_case(&m.0))).map(|m| format!("{p}{}", m.1)));
+        vers.map_or(x.to_string(), |t| format!("{neg}{t}"))
+    };
+    // Un tunnel ou un groupe peut aussi citer l'adresse du modem.
+    for (o, k) in ipsec.pairs.iter_mut().map(|o| (o, &["src"][..])).chain(ipsec.lignes.iter_mut().map(|o| (o, &["local", "remote"][..]))) {
+        for k in k {
+            if let Some(v) = o.get_mut(*k) {
+                *v = sans_modem(v);
+            }
+        }
+    }
+    ir.agrp.values_mut().flat_map(|g| g.members.iter_mut()).for_each(|m| *m = sans_modem(m));
     for o in regles.iter_mut().chain(routes.iter_mut()) {
+        for k in ["srctarget", "dsttarget", "natsrctarget", "natdsttarget"] {
+            if let Some(v) = o.get_mut(k).filter(|_| !modems.is_empty()) {
+                *v = v.split(',').map(sans_modem).collect::<Vec<_>>().join(",");
+            }
+        }
         for k in ["srcif", "dstif", "interface"] {
             if let Some(v) = o.get_mut(k) {
                 *v = v.split(',').map(|x| {
@@ -475,6 +564,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
         ir.agrp.set("Network_internals", Groupe { members: ints, comment: "Réseaux internes".into() });
     }
     ipsec.tunnels(&mut ir);
+    services.finir(&mut ir);
     for o in &regles {
         regle(&mut ir, o);
     }
@@ -492,7 +582,12 @@ fn objet_csv(ir: &mut Ir, l: &str) {
     let (n, dernier) = (c(1), f.last().map_or("", String::as_str));
     let membres = || c(2).split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>();
     match c(0).to_lowercase().as_str() {
-        "host" => ir.plage(n, ip2n(c(2)).map(|a| (a, a)), dernier, c(4).to_lowercase().contains("dynamic")),
+        "host" => {
+            if !c(5).is_empty() && f.len() > 6 {
+                ir.macs.set(n, c(5).into());
+            }
+            ir.plage(n, ip2n(c(2)).map(|a| (a, a)), dernier, c(4).to_lowercase().contains("dynamic"));
+        }
         "range" => ir.plage(n, ip2n(c(2)).zip(ip2n(c(3))), dernier, false),
         "fqdn" => ir.addr.set(n, Addr::new(n, Genre::Fqdn(n.into()), dernier)),
         "network" => ir.reseau(n, c(2), if c(3).is_empty() { c(4) } else { c(3) }, dernier),
@@ -791,6 +886,25 @@ impl Ipsec {
     }
 }
 
+/// Adresse du pare-feu reçue de l'opérateur (DHCP, PPPoE) : inconnue ici, elle ne doit jamais devenir « any ».
+fn adresse_dynamique(ir: &Ir, r: &mut Regle) {
+    let absente = |n: &String| !ir.addr.has(n) && !ir.agrp.has(n) && iface_fw(n).is_some_and(|i| i.eq_ignore_ascii_case("all") || ir.ifaces.get(i).is_some_and(|i| i.ip.is_none()));
+    for (l, neg, quoi, bout) in [(&mut r.dst, r.dst_neg, "vers", "destination"), (&mut r.src, r.src_neg, "depuis", "source")] {
+        let noms: Vec<String> = l.iter().filter(|n| absente(n)).cloned().collect();
+        if noms.is_empty() || neg || !r.pass {
+            continue;
+        }
+        let m = format!("Trafic {quoi} le pare-feu lui-même ({}), dont l'adresse n'est pas fixe : administration ou trafic local, à régler avec allowaccess ou une local-in-policy", noms.join(", "));
+        if noms.len() == l.len() {
+            marque(&mut r.flags, "manual", m + " (avec une VIP si c'est un serveur publié).");
+            r.vide = true;
+        } else {
+            l.retain(|n| !noms.contains(n));
+            marque(&mut r.flags, "verify", format!("{m}. Retiré de la {bout}, le reste de la règle est gardé."));
+        }
+    }
+}
+
 fn regle(ir: &mut Ir, o: &Champs) {
     let v = |k: &str| champ(o, k);
     let nat = v("type").to_lowercase().contains("nat") || v("action") == "nat";
@@ -965,5 +1079,6 @@ fn regle(ir: &mut Ir, o: &Champs) {
     if pose("qosid") {
         r.flag("info", "QoS non reprise.");
     }
+    adresse_dynamique(ir, &mut r);
     ir.rules.push(r);
 }

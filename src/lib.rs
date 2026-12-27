@@ -9,6 +9,7 @@
 //! signalée (sévérité `manual`). Voir `Ir::completer` pour les cas où « any » est exclu.
 
 pub mod audit;
+pub mod controle;
 pub mod convertir;
 pub mod ecrit_fgt;
 pub mod ecrit_ifs;
@@ -20,6 +21,7 @@ pub mod lit_fgt;
 pub mod lit_sns;
 pub mod modele;
 pub mod outils;
+pub mod reseau;
 pub mod serveur;
 pub mod verif;
 pub mod vpn;

@@ -1,4 +1,4 @@
-//! Écriture des interfaces : ports, VLAN, agrégats et loopbacks.
+//! Écriture des interfaces : ports, VLAN, agrégats, ponts, modems PPPoE et loopbacks.
 //!
 //! Le port physique qui porte un VLAN ou un agrégat n'est jamais deviné : s'il n'a pas
 //! d'équivalent connu sur la cible, l'interface n'est pas créée et la raison est donnée.
@@ -63,6 +63,17 @@ pub fn nommer(ir: &mut Ir, fgt: bool) {
     }
 }
 
+/// Vrai si ce port a un équivalent sûr sur la cible.
+pub fn connu(ir: &Ir, nom: &str, fgt: bool) -> bool {
+    let n = ir.map_if(nom);
+    if fgt { port_fgt(&n) || (n != nom && nom_valide(&n, true)) } else { port_sns(&n).is_some() }
+}
+/// Interfaces écrites sur la cible : un service ne peut s'appuyer que sur elles.
+pub fn reprises(ir: &Ir, fgt: bool) -> HashSet<String> {
+    let p = planifier(ir, fgt, &mut vec![]);
+    p.ports.iter().chain(&p.creees).filter(|i| i.refus.is_none()).map(|i| i.name.clone()).collect()
+}
+
 struct Plan<'a> {
     /// Ports déjà présents sur la cible, à régler.
     ports: Vec<&'a Iface>,
@@ -71,12 +82,9 @@ struct Plan<'a> {
 }
 
 fn planifier<'a>(ir: &'a Ir, fgt: bool, points: &mut Vec<Point>) -> Plan<'a> {
-    let connu = |i: &Iface| {
-        let n = ir.map_if(&i.name);
-        if fgt { port_fgt(&n) || (n != i.name && nom_valide(&n, true)) } else { port_sns(&n).is_some() }
-    };
+    let connu = |i: &Iface| connu(ir, &i.name, fgt);
     let porteurs: HashSet<&str> = ir.ifaces.values().filter(|i| i.a_creer()).flat_map(|i| i.membres.iter().chain([&i.parent])).map(String::as_str).collect();
-    let membres: HashSet<&str> = ir.ifaces.values().filter(|i| i.genre == TypeIf::Agregat).flat_map(|i| &i.membres).map(String::as_str).collect();
+    let membres: HashSet<&str> = ir.ifaces.values().filter(|i| matches!(i.genre, TypeIf::Agregat | TypeIf::Pont)).flat_map(|i| &i.membres).map(String::as_str).collect();
     let mut p = Plan { ports: vec![], creees: vec![] };
     let mut cibles: HashSet<String> = HashSet::new();
     let (mut inconnus, mut memes) = (vec![], vec![]);
@@ -105,10 +113,10 @@ fn planifier<'a>(ir: &'a Ir, fgt: bool, points: &mut Vec<Point>) -> Plan<'a> {
         }
         if membres.contains(i.name.as_str()) {
             if i.off {
-                points.push(point("verify", format!("Interface {}", i.name), "Membre d'agrégat désactivé dans la conf lue : le désactiver aussi sur la cible."));
+                points.push(point("verify", format!("Interface {}", i.name), format!("Membre {} désactivé dans la conf lue : le désactiver aussi sur la cible.", if ir.ifaces.values().any(|x| x.genre == TypeIf::Pont && x.membres.contains(&i.name)) { "de pont" } else { "d'agrégat" })));
             }
             if i.adressee() {
-                points.push(point("verify", format!("Interface {}", i.name), "Ce port fait partie d'un agrégat : sa propre adresse n'est pas reprise."));
+                points.push(point("verify", format!("Interface {}", i.name), "Ce port fait partie d'un agrégat ou d'un pont : sa propre adresse n'est pas reprise."));
             }
         } else if connu(i) && i.genre == TypeIf::Port {
             p.ports.push(i);
@@ -135,7 +143,8 @@ fn planifier<'a>(ir: &'a Ir, fgt: bool, points: &mut Vec<Point>) -> Plan<'a> {
     let mut l: Vec<&Iface> = ir.ifaces.values().filter(|i| i.a_creer()).collect();
     l.sort_by_key(|i| match i.genre {
         TypeIf::Agregat => 0,
-        TypeIf::Boucle => 1,
+        TypeIf::Boucle | TypeIf::Pont => 1,
+        TypeIf::Modem => 3,
         _ => 2,
     });
     let mut faites: HashSet<&str> = HashSet::new();
@@ -152,14 +161,22 @@ fn planifier<'a>(ir: &'a Ir, fgt: bool, points: &mut Vec<Point>) -> Plan<'a> {
         let mut refus = i.refus.clone().or_else(|| (!nom_libre(&cible, fgt)).then(|| format!("nom cible « {cible} » refusé par l'équipement")));
         if refus.is_none() {
             refus = match i.genre {
+                TypeIf::Pont => i.membres.iter().find_map(|m| port(m)).map(|m| if fgt { m } else { format!("{m}. Indiquer chaque port, ou donner au commutateur le nom d'un seul port (in, dmz1…)") }),
+                TypeIf::Modem => match ir.ifaces.get(&i.parent) {
+                    Some(x) if x.genre == TypeIf::Vlan => (!faites.contains(x.name.as_str())).then(|| format!("PPPoE porté par le VLAN « {} », qui n'est pas créé", x.name)),
+                    Some(x) if membres.contains(x.name.as_str()) => Some(format!("PPPoE : le port « {} » fait partie d'un agrégat ou d'un pont", x.name)),
+                    _ => port(&i.parent).map(|m| format!("PPPoE : {m}")),
+                },
+                TypeIf::Agregat if !fgt && i.mode == "failover" && i.membres.len() != 2 => Some(format!("lien de secours avec {} port(s), Stormshield en demande exactement 2", i.membres.len())),
+                TypeIf::Agregat if !fgt && i.membres.len() > 8 => Some(format!("{} ports, Stormshield en accepte 8 au plus", i.membres.len())),
                 TypeIf::Agregat if i.membres.is_empty() => Some("aucun port membre".into()),
                 TypeIf::Agregat if !(i.mode == "lacp" || i.mode == "failover" || (fgt && i.mode == "static")) => Some(format!("mode d'agrégation « {} » sans équivalent", i.mode)),
                 TypeIf::Agregat => i.membres.iter().find_map(|m| port(m)),
                 TypeIf::Vlan if !(1..=4094).contains(&i.tag) => Some("numéro de VLAN absent ou invalide".into()),
                 TypeIf::Vlan => match ir.ifaces.get(&i.parent) {
                     Some(x) if x.genre == TypeIf::Agregat => (!faites.contains(x.name.as_str())).then(|| format!("l'agrégat « {} » n'est pas créé", x.name)),
-                    Some(x) if x.genre == TypeIf::Vlan => Some("VLAN porté par un autre VLAN".into()),
-                    Some(x) if membres.contains(x.name.as_str()) => Some(format!("le port « {} » fait déjà partie d'un agrégat", x.name)),
+                    Some(x) if x.genre == TypeIf::Vlan => Some(format!("VLAN porté par un autre VLAN (étiquette externe {}, interne {})", x.tag, i.tag)),
+                    Some(x) if membres.contains(x.name.as_str()) => Some(format!("le port « {} » fait déjà partie d'un agrégat ou d'un pont", x.name)),
                     _ => port(&i.parent),
                 }
                 .or_else(|| (!vlans.insert((ir.map_if(&i.parent).to_lowercase(), i.tag))).then(|| format!("le VLAN {} existe déjà sur « {} »", i.tag, i.parent))),
@@ -181,14 +198,53 @@ fn planifier<'a>(ir: &'a Ir, fgt: bool, points: &mut Vec<Point>) -> Plan<'a> {
     if !autres.is_empty() {
         points.push(point("manual", "Interfaces", format!("À recréer à la main : {}.", autres.join(", "))));
     }
+    if !fgt {
+        a_verifier(ir, &p, points);
+    } else {
+        for i in p.ports.iter().chain(&p.creees).filter(|i| i.pppoe.is_some()) {
+            points.push(point("manual", format!("Interface {}", i.name), "PPPoE écrit sans identifiant ni mot de passe : les ressaisir. Vérifier aussi la route par défaut, reçue de l'opérateur."));
+        }
+        for i in p.creees.iter().filter(|i| i.genre == TypeIf::Pont) {
+            points.push(point("verify", format!("Interface {}", i.name), "Pont écrit en commutateur logiciel, avec filtrage entre ses ports (explicit) : ajouter les règles voulues entre eux. Ses ports doivent être libres de toute adresse et de toute règle."));
+        }
+    }
     if !p.ports.is_empty() || !p.creees.is_empty() {
         points.push(point("verify", "Interfaces", if fgt {
-            "Accès d'administration non repris : aucun allowaccess n'est écrit. Vérifier aussi l'adresse des ports existants avant d'importer, pour ne pas perdre l'accès."
+            "Accès d'administration non repris : allowaccess n'est écrit que si une règle vers le pare-feu l'ouvrait à tous côté interne. Vérifier aussi l'adresse des ports existants avant d'importer, pour ne pas perdre l'accès."
         } else {
-            "Accès d'administration non repris. Rien n'est appliqué tant que CONFIG NETWORK INTERFACE ACTIVATE n'est pas lancé. Vérifier que les ports ne sont plus dans le pont d'usine et n'ont pas gardé une ancienne adresse, et que les numéros vlan0, agg0… sont libres sur la cible."
+            "Accès d'administration non repris. Rien n'est appliqué tant que CONFIG NETWORK INTERFACE ACTIVATE n'est pas lancé. Vérifier que les ports ne sont plus dans le pont d'usine et n'ont pas gardé une ancienne adresse, et que les numéros vlan0, agg0, bridge0, dialup0… sont libres sur la cible."
         }));
     }
     p
+}
+
+/// Points propres à Stormshield, que la documentation seule ne permet pas de trancher.
+fn a_verifier(ir: &Ir, p: &Plan, points: &mut Vec<Point>) {
+    let mut etiquettes: HashMap<i64, Vec<&str>> = HashMap::new();
+    for i in p.creees.iter() {
+        let lieu = format!("Interface {}", i.name);
+        match i.genre {
+            TypeIf::Vlan => {
+                etiquettes.entry(i.tag).or_default().push(&i.name);
+                if ir.ifaces.get(&i.parent).is_some_and(|x| x.genre == TypeIf::Agregat) {
+                    points.push(point("verify", lieu, "VLAN sur un agrégat : non vérifié dans la documentation Stormshield, à contrôler après import."));
+                }
+            }
+            TypeIf::Agregat => points.push(point("verify", lieu, format!("Agrégat : réservé à certains modèles Stormshield.{}", if i.mode == "failover" { " Choisir le port principal (Master) à la main." } else { "" }))),
+            TypeIf::Pont => points.push(point("verify", lieu, if i.mode == "explicit" {
+                "Commutateur écrit en pont. Le trafic entre ses ports suivait déjà des règles : vérifier qu'elles s'appliquent toujours. Le pont d'usine (bridge0) peut déjà exister."
+            } else {
+                "Commutateur écrit en pont. Le trafic entre ses ports passait librement ; un pont Stormshield le filtre sans doute (non vérifié) : ajouter au besoin une règle limitée à ces ports. Le pont d'usine (bridge0) peut déjà exister."
+            })),
+            TypeIf::Modem => points.push(point("manual", lieu, "PPPoE : DialAuthName et DialAuthKey sont vides, les saisir avant l'import. Vérifier aussi la route par défaut par ce modem.")),
+            _ => {}
+        }
+    }
+    let mut l: Vec<_> = etiquettes.into_iter().filter(|x| x.1.len() > 1).collect();
+    l.sort();
+    for (tag, noms) in l {
+        points.push(point("manual", format!("VLAN {tag}"), format!("Même numéro sur plusieurs ports ({}) : Stormshield demande un numéro unique, sauf VLAN traversant un pont. En changer un des deux côtés du lien.", noms.join(", "))));
+    }
 }
 
 fn texte(s: &str, n: usize) -> String {
@@ -199,6 +255,10 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
     let p = planifier(ir, true, points);
     let mut o: Vec<String> = vec![];
     let q = |n: &str| format!("\"{}\"", ir.map_if(n));
+    let mut ponts: Vec<String> = vec![];
+    for i in p.creees.iter().filter(|i| i.genre == TypeIf::Pont) {
+        ponts.extend([format!("    edit {}", q(&i.name)), "        set vdom \"root\"".into(), format!("        set member {}", i.membres.iter().map(|m| q(m)).collect::<Vec<_>>().join(" ")), "        set intra-switch-policy explicit".into(), "    next".into()]);
+    }
     for (i, neuve) in p.creees.iter().filter(|i| i.genre != TypeIf::Vlan).map(|i| (*i, true)).chain(p.ports.iter().map(|i| (*i, false))).chain(p.creees.iter().filter(|i| i.genre == TypeIf::Vlan).map(|i| (*i, true))) {
         o.push(format!("    edit {}", q(&i.name)));
         let mut set = |s: String| o.push(format!("        set {s}"));
@@ -214,6 +274,7 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
                 }
             }
             TypeIf::Boucle => set("type loopback".into()),
+            TypeIf::Pont => set("type switch".into()),
             TypeIf::Vlan => {
                 set(format!("interface {}", q(&i.parent)));
                 set(format!("vlanid {}", i.tag));
@@ -221,7 +282,12 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
             _ => {}
         }
         if i.refus.is_none() {
-            if i.dhcp {
+            if i.pppoe.is_some() {
+                set("mode pppoe".into());
+                if let Some(x) = i.pppoe.as_deref().filter(|x| !x.is_empty()) {
+                    set(format!("service-name {}", texte(x, 60)));
+                }
+            } else if i.dhcp {
                 set("mode dhcp".into());
             } else if let Some((a, l)) = i.ip {
                 if !neuve {
@@ -229,6 +295,15 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
                 }
                 set(format!("ip {} {}", n2ip(a), n2ip(len2mask(l))));
             }
+        }
+        if !i.acces.is_empty() {
+            // Sur un port existant, on ajoute sans retirer : l'accès en cours ne doit pas être perdu.
+            o.push(format!("        {} allowaccess {}", if neuve { "set" } else { "append" }, i.acces.join(" ")));
+        }
+        let mut set = |s: String| o.push(format!("        set {s}"));
+        if !i.relais.is_empty() && crate::reseau::externe(ir, &i.name).is_none() {
+            set("dhcp-relay-service enable".into());
+            set(format!("dhcp-relay-ip {}", i.relais.iter().map(|a| format!("\"{}\"", n2ip(*a))).collect::<Vec<_>>().join(" ")));
         }
         if i.name != ir.map_if(&i.name) {
             set(format!("alias {}", texte(&i.name, 25)));
@@ -258,6 +333,11 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
     }
     if !o.is_empty() {
         o.insert(0, "config system interface".into());
+        if !ponts.is_empty() {
+            ponts.insert(0, "config system switch-interface".into());
+            ponts.extend(["end".into(), String::new()]);
+            o.splice(0..0, ponts);
+        }
         o.extend(["end".into(), String::new()]);
     }
     Fichier { id: "ifs", nom: "fortigate-interfaces.conf", label: "Interfaces", texte: o.join("\n") }
@@ -268,11 +348,13 @@ pub fn stormshield(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
     let mut o: Vec<String> = vec![];
     // Nom système de chaque interface : ethernet1, agg0, vlan3…
     let mut sys: HashMap<&str, String> = ir.ifaces.values().filter(|i| matches!(i.genre, TypeIf::Port | TypeIf::Inconnu)).filter_map(|i| Some((i.name.as_str(), port_sns(&ir.map_if(&i.name))?))).collect();
-    let (mut na, mut nb, mut nv) = (0, 0, 0);
+    let (mut na, mut nb, mut nv, mut np, mut nm) = (0, 0, 0, 0, 0);
     for i in &p.creees {
         let (pre, k) = match i.genre {
             TypeIf::Agregat => ("agg", &mut na),
             TypeIf::Boucle => ("loopback", &mut nb),
+            TypeIf::Pont => ("bridge", &mut np),
+            TypeIf::Modem => ("dialup", &mut nm),
             _ => ("vlan", &mut nv),
         };
         sys.insert(&i.name, format!("{pre}{k}"));
@@ -280,13 +362,14 @@ pub fn stormshield(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
     }
     let commun = |i: &Iface| {
         let mtu = i.mtu.map_or(String::new(), |m| format!(" MTU={m}"));
-        let c = if clean(&i.comment).is_empty() { &i.alias } else { &i.comment };
-        let c = if clean(c).is_empty() { String::new() } else { format!(" comment={}", texte(c, 200)) };
+        let c = [&i.alias, &i.comment].map(|x| clean(x)).into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" - ");
+        let c = if c.is_empty() { c } else { format!(" comment={}", texte(&c, 200)) };
         format!(" Protected={} State={}{mtu}{c}", u8::from(!i.wan), u8::from(!i.off))
     };
     let adresse = |i: &Iface, (a, l): (i64, i64)| format!("CONFIG NETWORK INTERFACE ADDRESS ADD ifname={} address={} mask={}", sys[i.name.as_str()], n2ip(a), n2ip(len2mask(l)));
     let mut secondaires = vec![];
-    for i in p.creees.iter().filter(|i| i.genre != TypeIf::Vlan).chain(&p.ports).chain(p.creees.iter().filter(|i| i.genre == TypeIf::Vlan)) {
+    let apres = |i: &&&Iface| matches!(i.genre, TypeIf::Vlan | TypeIf::Modem);
+    for i in p.creees.iter().filter(|i| !apres(i)).chain(&p.ports).chain(p.creees.iter().filter(apres)) {
         let s = &sys[i.name.as_str()];
         if i.genre == TypeIf::Port {
             o.push(format!("CONFIG NETWORK INTERFACE UPDATE ifname={s}{}", commun(i)));
@@ -299,6 +382,11 @@ pub fn stormshield(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
         } else {
             let propre = match i.genre {
                 TypeIf::Agregat => format!(" Interfaces={}{}", i.membres.iter().map(|m| sys[m.as_str()].clone()).collect::<Vec<_>>().join(","), if i.mode == "failover" { " Laggmode=failover" } else { "" }),
+                TypeIf::Pont => format!(" Interfaces={}", i.membres.iter().map(|m| sys[m.as_str()].clone()).collect::<Vec<_>>().join(",")),
+                TypeIf::Modem => {
+                    let svc = i.pppoe.as_deref().filter(|x| !x.is_empty()).map_or(String::new(), |x| format!(" DialService={}", texte(x, 60)));
+                    format!(" DialType=PPPoE DialInterface={} DialAuthName=\"\" DialAuthKey=\"\" DialMode=ddial{svc}", sys[i.parent.as_str()])
+                }
                 TypeIf::Vlan => format!(" Physical={} Tag={}", sys[i.parent.as_str()], i.tag),
                 _ => String::new(),
             };

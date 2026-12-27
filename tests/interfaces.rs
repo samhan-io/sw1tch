@@ -391,12 +391,15 @@ fn vlan_8021ad_refuse() {
     signale(&r, "manual", &["operateur", "QinQ"]);
 }
 #[test]
-fn pppoe_non_repris_et_sans_secret() {
+fn pppoe_repris_sans_secret() {
     let pppoe = "set mode pppoe;set username \"abonne@fai\";set password ENC SecretPppoe123==";
     let r = vers_sns(&[e("port1", &format!("set type physical;{pppoe}")), vlan("fibre", "port1", 835, pppoe)]);
-    absent(ifs(&r), &["name=fibre ", "address="]);
-    signale(&r, "manual", &["fibre", "PPPoE"]);
-    signale(&r, "manual", &["port1", "PPPoE"]);
+    contient(creation(&r, "fibre"), &["Tag=835 "]);
+    contient(creation(&r, "fibre_pppoe"), &["DialType=PPPoE DialInterface=vlan0 DialAuthName=\"\" DialAuthKey=\"\" DialMode=ddial", "Protected=0"]);
+    contient(creation(&r, "port1_pppoe"), &["DialInterface=ethernet1 "]);
+    absent(ifs(&r), &["address="]);
+    signale(&r, "manual", &["fibre_pppoe", "saisir avant l'import"]);
+    signale(&r, "manual", &["port1_pppoe", "saisir avant l'import"]);
     let tout: String = r.fichiers.iter().map(|f| f.texte.as_str()).collect::<String>() + &r.rapport() + &format!("{:?}", r.ir.issues);
     absent(&tout, &["SecretPppoe123", "abonne@fai"]);
 }

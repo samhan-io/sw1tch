@@ -207,12 +207,13 @@ const icone = n => { const N = 'http://www.w3.org/2000/svg', s = document.create
 const bouton = (t, f, c) => { const b = el('button', c, t); b.type = 'button'; b.onclick = f; return b; };
 const nb = n => n.toLocaleString('fr-FR'), pl = (n, s, p) => `${nb(n)} ${n > 1 ? p || s + 's' : s}`;
 const V = { sns: 'Stormshield', fgt: 'FortiGate' }, autre = d => d === 'sns' ? 'fgt' : 'sns';
-const HINT = { sns: 'Accepte ensemble : objets exportés en CSV, règles exportées en CSV (CONFIG FILTER EXPORT ou interface web), interfaces (CONFIG NETWORK INTERFACE SHOW filter=Ethernet,Vlan,Agg,Bridge,Loopback) et commandes CLI « CONFIG … ». Les sauvegardes .na ne sont pas lisibles.', fgt: 'Coller la sauvegarde .conf ou le résultat de « show full-configuration ».' };
+const HINT = { sns: 'Accepte ensemble : objets exportés en CSV, règles exportées en CSV (CONFIG FILTER EXPORT ou interface web), interfaces (CONFIG NETWORK INTERFACE SHOW filter=Ethernet,Vlan,Agg,Bridge,Loopback,Dialup) et commandes CLI « CONFIG … ». Les sauvegardes .na ne sont pas lisibles.', fgt: 'Coller la sauvegarde .conf ou le résultat de « show full-configuration ».' };
 const CLES = ' Les clés prépartagées ne sont jamais recopiées : avant l\'import, saisir chaque clé à l\'emplacement vide, en fin de ligne marquée. Les tunnels à régler restent désactivés ou ne sont pas créés.';
 const APPLY = {
   sns: 'À relire, puis importer sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.',
   fgt: 'À relire, puis exécuter sur un équipement de test. Choisir un numéro de politique inactif : le script y ajoute ses règles. Sauvegarder la conf avant.',
   ifs: { sns: 'À importer avant les règles. Peut changer l\'adresse des ports existants : garder un accès console et sauvegarder la conf avant.', fgt: 'À exécuter avant les règles, sur un équipement de test. Rien ne change tant que CONFIG NETWORK INTERFACE ACTIVATE n\'est pas lancé : relire, puis l\'exécuter avec un accès console.' },
+  reseau: { sns: 'DHCP. À relire, puis importer après les interfaces, sur un équipement de test. Sauvegarder la conf avant.', fgt: 'DHCP, objets routeurs et multicast. À relire, puis exécuter après les interfaces, sur un équipement de test. Sauvegarder la conf avant.' },
   vpn: { sns: 'À relire, puis importer après les interfaces, et avant les routes et les règles, sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.' + CLES, fgt: 'À relire, puis exécuter après les interfaces et avant les règles, sur un équipement de test. Sauvegarder la conf avant.' + CLES },
 };
 const consigne = id => Object.hasOwn(APPLY, id) && APPLY[id][dir] || APPLY[dir];
@@ -378,8 +379,8 @@ function vueTrace(D, id, rows, vide) {
 const VUES = {
   interfaces(D) {
     const champ = (r, k, l, ph) => { const i = el('input'); i.type = 'text'; i.value = r[k]; i.placeholder = ph || ''; i.setAttribute('aria-label', `${l}${r.src ? ', ' + r.src : ''}`); i.dataset.k = k; if (k === 'ip' && r.err) i.setAttribute('aria-invalid', 'true'); i.oninput = () => { r[k] = i.value; if (k === 'ip') { r.err = false; i.removeAttribute('aria-invalid'); } touched(); }; return i; };
-    const genre = r => r.neuf ? 'Ajoutées' : /^VLAN/.test(r.kind) ? 'VLAN' : /^Agrégat/.test(r.kind) ? 'Agrégats' : /^Tunnel IPsec/.test(r.kind) ? 'Tunnels IPsec' : r.kind === 'Port' ? 'Ports' : r.kind === 'Loopback' ? 'Loopback' : r.kind ? 'Autres' : 'Type inconnu';
-    grille = tableau(D, { id: 'interfaces', titre: 'Interfaces', rows: ifs, classe: 'saisir', vide: 'Aucune interface. Convertir une conf pour les lire, ou en ajouter une.', groupe: genre, ordre: ['Ajoutées', 'Ports', 'Agrégats', 'VLAN', 'Tunnels IPsec', 'Loopback', 'Autres', 'Type inconnu'],
+    const genre = r => r.neuf ? 'Ajoutées' : /^VLAN/.test(r.kind) ? 'VLAN' : /^Agrégat/.test(r.kind) ? 'Agrégats' : /^Tunnel IPsec/.test(r.kind) ? 'Tunnels IPsec' : /^(Pont :|PPPoE sur)/.test(r.kind) ? 'Ponts et PPPoE' : r.kind === 'Port' ? 'Ports' : r.kind === 'Loopback' ? 'Loopback' : r.kind ? 'Autres' : 'Type inconnu';
+    grille = tableau(D, { id: 'interfaces', titre: 'Interfaces', rows: ifs, classe: 'saisir', vide: 'Aucune interface. Convertir une conf pour les lire, ou en ajouter une.', groupe: genre, ordre: ['Ajoutées', 'Ports', 'Agrégats', 'VLAN', 'Ponts et PPPoE', 'Tunnels IPsec', 'Loopback', 'Autres', 'Type inconnu'],
       filtres: [['Toutes'], ['Sans adresse', r => !r.ip.trim() && !/^Tunnel IPsec/.test(r.kind)], ['WAN', r => r.wan]],
       outils: [bouton('Ajouter une interface', () => { const r = { src: '', dst: '', ip: '', wan: false, kind: '', neuf: true }; ifs.push(r); menu(); const tr = grille.voir(r); if (tr) tr.querySelector('input').focus(); })],
       cols: [{ t: 'Nom source', v: r => r.src, c: r => champ(r, 'src', 'Nom source') }, { t: 'Nom cible', v: r => r.dst, c: r => champ(r, 'dst', 'Nom cible') }, { t: 'Adresse IP / préfixe', w: 190, v: r => r.ip, c: r => /^Tunnel IPsec/.test(r.kind) ? el('span', 'mute', '—') : champ(r, 'ip', 'Adresse', '10.0.0.1/24') }, { t: 'Type', k: 'k', v: r => r.kind },

@@ -206,7 +206,7 @@ pub fn sans_route_lue(ir: &Ir) -> Vec<Iv> {
     merge(&ir.tunnels.iter().filter(|t| !t.coupe() && routes_vers(ir, t).is_empty()).flat_map(|t| t.portes()).collect::<Vec<_>>())
 }
 fn routes_vers(ir: &Ir, t: &Tunnel) -> Vec<Iv> {
-    ir.routes.iter().filter(|r| r.on && !r.blackhole && ir.route_if(r).as_deref() == Some(t.nom.as_str())).map(|r| (r.net, r.net + taille(r.len) - 1)).collect()
+    ir.routes_lues().filter(|r| r.on && !r.blackhole && ir.route_if(r).as_deref() == Some(t.nom.as_str())).map(|r| (r.net, r.net + taille(r.len) - 1)).collect()
 }
 fn routes_de(ir: &Ir, t: &Tunnel, distant: &[Iv]) -> Vec<Iv> {
     let l = routes_vers(ir, t);
@@ -236,7 +236,7 @@ pub fn a_bloquer(ir: &Ir) -> Vec<Iv> {
 }
 fn exceptions_de(ir: &Ir, t: &Tunnel, distant: &[Iv]) -> Vec<Iv> {
     let mut table: Vec<(i64, i64, bool)> = ir.ifaces.values().flat_map(|i| i.ip.into_iter().chain(i.secondaires.iter().copied())).map(|(a, l)| (net_start(a, l), l, false)).collect();
-    table.extend(ir.routes.iter().filter(|r| r.on && !r.blackhole && r.len > 0).map(|r| (r.net, r.len, ir.route_if(r).is_some_and(|i| ir.tunnel(&i).is_some()))));
+    table.extend(ir.routes_lues().filter(|r| r.on && !r.blackhole && r.len > 0).map(|r| (r.net, r.len, ir.route_if(r).is_some_and(|i| ir.tunnel(&i).is_some()))));
     // Un autre tunnel sans route lue (routage dynamique) garde ses réseaux.
     for u in ir.tunnels.iter().filter(|u| u.nom != t.nom && !u.coupe() && routes_vers(ir, u).is_empty()) {
         table.extend(u.liens.iter().filter(|l| l.on).flat_map(|l| l.distant.iter().flat_map(|v| reseaux(*v))).map(|(a, l)| (a, l, true)));

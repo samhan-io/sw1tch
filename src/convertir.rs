@@ -5,7 +5,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, vpn};
+use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, reseau, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -88,11 +88,15 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         ir.appliquer_ifaces(&opt.ifaces);
     }
     let audit = auditer(&ir);
+    let lu = ir.clone();
+    reseau::adapter(&mut ir);
     ir.completer();
     ecrit_ifs::nommer(&mut ir, !de_fgt);
+    reseau::absentes(&mut ir, !de_fgt);
     vpn::juger(&mut ir, !de_fgt);
     let mut s = if de_fgt { ecrit_sns::ecrire(&ir, opt.garder, opt.slot.clamp(1, 10)) } else { ecrit_fgt::ecrire(&ir, opt.garder) };
     s.fichiers.push(if de_fgt { ecrit_ifs::stormshield(&ir, &mut s.points) } else { ecrit_ifs::fortigate(&ir, &mut s.points) });
+    s.fichiers.extend(if de_fgt { reseau::stormshield(&ir, &s.fichiers[0].texte, &mut s.points) } else { reseau::fortigate(&ir, &mut s.points) });
     if !ir.tunnels.is_empty() {
         let (f, t) = if de_fgt { vpn::stormshield(&ir, opt.slot.clamp(1, 10), &mut s.points) } else { vpn::fortigate(&ir, &mut s.points) };
         s.fichiers.push(f);
@@ -110,7 +114,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         i.libelle(),
     )).collect();
     let tbl: Vec<LigneIface> = ifaces.iter().map(|x| x.0.clone()).collect();
-    let verif = (!ir.rules.is_empty()).then(|| {
+    let mut verif = (!ir.rules.is_empty()).then(|| {
         let mut v = verifier(&ir, &s.fichiers[0].texte, !de_fgt, &tbl);
         let off: HashSet<&str> = s.trace.iter().filter(|t| t.off).map(|t| t.de.as_str()).collect();
         // Un blocage qui laisse passer n'est annoncé que si le rapport le dit.
@@ -120,6 +124,10 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         v.nat_diffs.iter_mut().for_each(|d| d.attendu = s.trace.iter().any(|t| t.de == d.id && t.flags.iter().any(|f| f.sev != "info" && parle_nat(&f.msg))));
         v
     });
+    let croises = controle::controler(texte, &opt.vdom, &lu, &ir, &s.fichiers);
+    if !croises.is_empty() {
+        verif.get_or_insert_default().diffs.extend(croises);
+    }
     let mut par: Carte<usize> = Carte::new();
     for t in s.trace.iter().filter(|t| !t.tunnel()) {
         let w = if t.off { 2 } else { usize::from(t.flags.iter().any(|f| f.sev == "verify")) };

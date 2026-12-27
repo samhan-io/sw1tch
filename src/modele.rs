@@ -120,6 +120,10 @@ pub enum TypeIf {
     Vlan,
     Agregat,
     Boucle,
+    /// Commutateur FortiGate ou pont Stormshield, avec ses ports dans `membres`.
+    Pont,
+    /// Modem PPPoE Stormshield, porté par `parent`.
+    Modem,
     /// Tunnel IPsec lu dans la conf, écrit dans le fichier VPN.
     Tunnel,
     /// Non repris (pont, wifi…), avec sa nature.
@@ -152,13 +156,27 @@ pub struct Iface {
     pub comment: String,
     /// Raison qui empêche de la recréer fidèlement.
     pub refus: Option<String>,
+    /// Services d'administration ouverts sur l'interface (`https`, `ping`…).
+    pub acces: Vec<String>,
+    /// Connexion PPPoE, avec le nom de service demandé. Les identifiants ne sont jamais lus.
+    pub pppoe: Option<String>,
+    /// Serveurs du relais DHCP.
+    pub relais: Vec<i64>,
+    /// Table de routage isolée (0 : table commune).
+    pub vrf: i64,
+    /// La conf lue ne dit pas si l'interface est interne ou externe.
+    pub cote_absent: bool,
+    /// Pont interne dont un port est externe : ses propres réseaux restent internes.
+    pub mixte: bool,
+    /// Port remplacé par son pont dans les règles et les routes.
+    pub dans_pont: bool,
 }
 impl Iface {
     pub fn a_creer(&self) -> bool {
-        matches!(self.genre, TypeIf::Vlan | TypeIf::Agregat | TypeIf::Boucle)
+        matches!(self.genre, TypeIf::Vlan | TypeIf::Agregat | TypeIf::Boucle | TypeIf::Pont | TypeIf::Modem)
     }
     pub fn adressee(&self) -> bool {
-        self.ip.is_some() || self.dhcp || !self.secondaires.is_empty()
+        self.ip.is_some() || self.dhcp || self.pppoe.is_some() || !self.secondaires.is_empty()
     }
     pub fn libelle(&self) -> String {
         match &self.genre {
@@ -167,6 +185,8 @@ impl Iface {
             TypeIf::Vlan => format!("VLAN {} sur {}", self.tag, self.parent),
             TypeIf::Agregat => format!("Agrégat : {}", self.membres.join(", ")),
             TypeIf::Boucle => "Loopback".into(),
+            TypeIf::Pont => format!("Pont : {}", self.membres.join(", ")),
+            TypeIf::Modem => format!("PPPoE sur {}", self.parent),
             TypeIf::Tunnel => "Tunnel IPsec".into(),
             TypeIf::Autre(t) => format!("{t} (non repris)"),
         }
@@ -271,6 +291,8 @@ pub struct Ir {
     pub sgrp: Carte<Groupe>,
     pub ifaces: Carte<Iface>,
     pub routes: Vec<Route>,
+    /// Routes lues mais non écrites (SD-WAN, VRF) : elles disent encore par où passait le trafic.
+    pub routes_perdues: Vec<Route>,
     pub rules: Vec<Regle>,
     pub nats: Vec<Regle>,
     pub issues: Vec<Point>,
@@ -278,6 +300,13 @@ pub struct Ir {
     pub tunnels: Vec<crate::vpn::Tunnel>,
     /// La conf lue a aussi des tunnels pour postes nomades.
     pub nomades: bool,
+    pub dhcp: Vec<crate::reseau::Dhcp>,
+    pub routeurs: Vec<crate::reseau::Routeur>,
+    pub multicast: Vec<crate::reseau::Multi>,
+    /// Adresses MAC des objets machine Stormshield, pour les réservations DHCP.
+    pub macs: Carte<String>,
+    /// Machines autorisées à administrer le Stormshield.
+    pub admins: Vec<String>,
 }
 
 /// Ligne du tableau des interfaces saisi par l'utilisateur.
@@ -306,7 +335,7 @@ impl Ir {
         self.ifaces.get(n).is_some_and(|i| i.wan)
     }
     pub fn wans(&self) -> Vec<String> {
-        self.ifaces.values().filter(|i| i.wan).map(|i| i.name.clone()).collect()
+        self.ifaces.values().filter(|i| (i.wan || i.mixte) && !i.dans_pont).map(|i| i.name.clone()).collect()
     }
     pub fn appliquer_ifaces(&mut self, t: &[LigneIface]) {
         for l in t.iter().filter(|l| !l.src.is_empty()) {
@@ -336,6 +365,10 @@ impl Ir {
             }
         }
     }
+    /// Toutes les routes lues, écrites ou non.
+    pub fn routes_lues(&self) -> impl Iterator<Item = &Route> {
+        self.routes.iter().chain(&self.routes_perdues)
+    }
     pub fn route_if(&self, r: &Route) -> Option<String> {
         if !r.ifc.is_empty() {
             return Some(r.ifc.clone());
@@ -356,7 +389,7 @@ impl Ir {
         if o.is_empty() {
             return o;
         }
-        for r in self.routes.iter().filter(|r| r.on && r.len > 0) {
+        for r in self.routes_lues().filter(|r| r.on && r.len > 0) {
             if self.route_if(r).is_some_and(|i| inn.contains(&i)) {
                 o.push((r.net, r.net + taille(r.len) - 1));
             }
@@ -725,7 +758,7 @@ impl Routage {
                 t.push((net_start(a, l), l, i.name.clone()));
             }
         }
-        for r in ir.routes.iter().filter(|r| r.on && !r.blackhole) {
+        for r in ir.routes_lues().filter(|r| r.on && !r.blackhole) {
             if let Some(i) = ir.route_if(r) {
                 t.push((r.net, r.len, i));
             }

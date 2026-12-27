@@ -2,35 +2,36 @@
 
 use crate::modele::*;
 use crate::outils::*;
+use crate::reseau;
 use crate::vpn::{Dpd, Lien, PropIke, Tunnel};
 use std::collections::HashMap;
 
 #[derive(Default)]
-struct Noeud {
-    sets: HashMap<String, Vec<String>>,
-    cfg: Vec<(String, usize)>,
-    edits: Vec<usize>,
-    nom: String,
+pub(crate) struct Noeud {
+    pub(crate) sets: HashMap<String, Vec<String>>,
+    pub(crate) cfg: Vec<(String, usize)>,
+    pub(crate) edits: Vec<usize>,
+    pub(crate) nom: String,
 }
 impl Noeud {
-    fn un(&self, k: &str) -> Option<String> {
+    pub(crate) fn un(&self, k: &str) -> Option<String> {
         self.sets.get(k).map(|v| v.join(" "))
     }
-    fn ou(&self, k: &str, d: &str) -> String {
+    pub(crate) fn ou(&self, k: &str, d: &str) -> String {
         self.un(k).unwrap_or_else(|| d.into())
     }
-    fn est(&self, k: &str, v: &str) -> bool {
+    pub(crate) fn est(&self, k: &str, v: &str) -> bool {
         self.un(k).is_some_and(|x| x == v)
     }
-    fn plein(&self, k: &str) -> bool {
+    pub(crate) fn plein(&self, k: &str) -> bool {
         self.un(k).is_some_and(|x| !x.is_empty())
     }
-    fn liste(&self, k: &str) -> Vec<String> {
+    pub(crate) fn liste(&self, k: &str) -> Vec<String> {
         self.sets.get(k).cloned().unwrap_or_default()
     }
 }
-struct Arbre {
-    n: Vec<Noeud>,
+pub(crate) struct Arbre {
+    pub(crate) n: Vec<Noeud>,
     mal_fermes: usize,
 }
 
@@ -90,7 +91,7 @@ fn mots(l: &str) -> Vec<String> {
 }
 
 impl Arbre {
-    fn lire(texte: &str) -> Arbre {
+    pub(crate) fn lire(texte: &str) -> Arbre {
         let mut n = vec![Noeud::default()];
         // (noeud, est un « edit »)
         let mut pile: Vec<(usize, bool)> = vec![(0, false)];
@@ -156,7 +157,7 @@ impl Arbre {
         }
         Arbre { mal_fermes: bad + pile.len() - 1, n }
     }
-    fn vdoms(&self) -> Vec<String> {
+    pub(crate) fn vdoms(&self) -> Vec<String> {
         uniq(
             self.n[0].cfg.iter().filter(|c| c.0 == "vdom").flat_map(|c| &self.n[c.1].edits)
                 .filter(|&&e| !self.n[e].cfg.is_empty()).map(|&e| self.n[e].nom.clone()),
@@ -260,9 +261,12 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
             continue;
         }
         ir.ifaces.set(&e.nom, interface(&t, e));
+        reseau::interface_fgt(&mut ir, &t, e);
     }
+    let fgt = reseau::Fgt { t: &t, secs: &secs };
+    reseau::ponts_fgt(&mut ir, &fgt);
     ir.voir_porteurs();
-    let zones: HashMap<_, _> = sec("system zone").iter().map(|e| (e.nom.clone(), e.liste("interface"))).collect();
+    let zones = reseau::zones_fgt(&mut ir, &fgt);
 
     for e in sec("firewall address") {
         let ty = e.ou("type", "ipmask");
@@ -391,6 +395,9 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
             continue;
         };
         let r = Route { on: !e.est("status", "disable"), net: net_start(ip, l), len: l, gw: ip2n(&e.ou("gateway", "")), ifc: e.ou("device", ""), comment: e.ou("comment", ""), blackhole: e.est("blackhole", "enable") };
+        if reseau::route_ecartee(&mut ir, e, &r, &zones) {
+            continue;
+        }
         if r.on && r.len == 0 {
             if let Some(i) = ir.ifaces.get_mut(&r.ifc) {
                 i.wan = true;
@@ -404,8 +411,17 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
             t.flag("verify", format!("L'interface de sortie « {} » n'est pas définie dans la conf lue.", clean(&t.ifc)));
             ir.ifaces.set(&t.ifc, Iface { name: t.ifc.clone(), ..Default::default() });
         }
+        // Écrit à plat, le tunnel ouvrirait le site distant d'une VRF à toutes les autres.
+        for n in [&t.nom, &t.ifc].map(String::clone) {
+            if let Some(v) = ir.ifaces.get(&n).map(|i| i.vrf).filter(|&v| v != 0) {
+                t.refuse(format!("« {} » est dans la VRF {v}, sans équivalent : ses réseaux doivent rester isolés", clean(&n)));
+            }
+        }
         ir.ajouter_tunnel(t);
     }
+    // Hors tunnel, une route de VRF ne dit rien du trafic de la table commune.
+    let perdues = std::mem::take(&mut ir.routes_perdues);
+    ir.routes_perdues = perdues.into_iter().filter(|r| ir.ifaces.get(&r.ifc).is_none_or(|i| i.vrf == 0) || ir.tunnel(&r.ifc).is_some()).collect();
     deduire_cote(&mut ir, &sec("system interface"));
     if secs.iter().any(|c| c.0 == "system settings" && t.n[c.1].est("central-nat", "enable")) {
         ir.point("manual", "NAT central", "Le mode central-nat est actif : la table central-snat-map et les VIP ne sont pas reprises automatiquement.");
@@ -413,6 +429,7 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
     for e in sec("firewall policy") {
         politique(&mut ir, e, &zones, &mut vips, &vgrp, &pools);
     }
+    reseau::finir_fgt(&mut ir, &fgt);
     ir.verifier_refs();
     exceptions_utiles(&mut ir);
     non_repris(&mut ir, &t, &secs);
@@ -421,14 +438,13 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
 
 /// Sans rôle dans la conf, une interface n'est tenue pour interne que si son adresse est privée.
 fn deduire_cote(ir: &mut Ir, l: &[&Noeud]) {
-    let privee = |a: i64| [(10 << 24, 8), (0xAC10 << 16, 12), (0xC0A8 << 16, 16)].iter().any(|&(r, n)| net_start(a, n) == r);
     let (mut dedans, mut dehors) = (vec![], vec![]);
     for e in l.iter().filter(|e| !e.plein("role") || e.est("role", "undefined")) {
         let Some(i) = ir.ifaces.get_mut(&e.nom) else { continue };
         if i.wan || matches!(i.genre, TypeIf::Boucle | TypeIf::Tunnel | TypeIf::Autre(_)) || !(i.adressee() || i.refus.is_some()) {
             continue;
         }
-        if i.dhcp || i.refus.is_some() || !i.ip.is_some_and(|x| privee(x.0)) {
+        if i.dhcp || i.pppoe.is_some() || !i.ip.is_some_and(|x| reseau::privee(x.0)) {
             i.wan = true;
             dehors.push(i.name.clone());
         } else {
@@ -467,6 +483,7 @@ fn interface(t: &Arbre, e: &Noeud) -> Iface {
         "vlan" => TypeIf::Vlan,
         "" | "physical" | "hard-switch" if e.plein("vlanid") && e.plein("interface") => TypeIf::Vlan,
         "" | "physical" | "hard-switch" => TypeIf::Port,
+        "emac-vlan" => TypeIf::Autre("EMAC VLAN, sans équivalent : une autre adresse MAC changerait le réseau".into()),
         x => TypeIf::Autre(x.into()),
     };
     match i.genre {
@@ -474,7 +491,7 @@ fn interface(t: &Arbre, e: &Noeud) -> Iface {
             i.parent = e.ou("interface", "");
             i.tag = num(&e.ou("vlanid", "")).unwrap_or(0);
             if e.est("vlan-protocol", "8021ad") {
-                i.refus = Some("VLAN 802.1ad (QinQ)".into());
+                i.refus = Some(format!("VLAN 802.1ad (QinQ), étiquette externe {}, sans équivalent", i.tag));
             }
         }
         TypeIf::Agregat => {
@@ -488,7 +505,6 @@ fn interface(t: &Arbre, e: &Noeud) -> Iface {
     }
     if i.dhcp {
         i.ip = None;
-        i.secondaires.clear();
     }
     if ty == "hard-switch" {
         i.notes.push("commutateur matériel : ses autres ports ne sont pas repris".into());
@@ -499,7 +515,7 @@ fn interface(t: &Arbre, e: &Noeud) -> Iface {
         i.notes.push(format!("authentification « {sm} » non reprise"));
     }
     if e.est("mode", "pppoe") {
-        i.refus = Some("connexion PPPoE, à recréer avec ses identifiants".into());
+        i.ip = None;
     }
     i
 }
@@ -673,6 +689,17 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
     };
     r.sif = ifs("srcintf");
     r.dif = ifs("dstintf");
+    for (k, l) in [("srcintf", &r.sif), ("dstintf", &r.dif)] {
+        let noms = e.liste(k);
+        // Une zone sans interface ne laisse rien passer : surtout pas « any ».
+        if l.is_empty() && !noms.is_empty() && !noms.iter().any(|n| n == "any") {
+            marque(&mut r.flags, "manual", format!("Zone sans interface : {}.", noms.join(", ")));
+            r.vide = true;
+        }
+        for n in noms.iter().filter(|n| !l.is_empty() && zones.get(*n).is_some_and(|z| z.is_empty())) {
+            marque(&mut r.flags, "verify", format!("Zone « {n} » sans interface : elle ne laissait rien passer, la règle garde ses autres interfaces."));
+        }
+    }
     for n in r.sif.iter().chain(&r.dif) {
         if !ir.ifaces.has(n) {
             ir.ifaces.set(n, Iface { name: n.clone(), ..Default::default() });
@@ -869,18 +896,19 @@ fn exceptions_utiles(ir: &mut Ir) {
 }
 
 fn non_repris(ir: &mut Ir, t: &Arbre, secs: &[&(String, usize)]) {
-    const CONNUS: [&str; 14] = [
+    const CONNUS: [&str; 20] = [
         "vpn ipsec phase1-interface", "vpn ipsec phase2-interface",
+        "system dhcp server", "system sdwan", "system switch-interface", "system virtual-switch", "wireless-controller vap", "firewall multicast-policy",
         "system interface", "system zone", "firewall address", "firewall addrgrp", "firewall vip", "firewall vipgrp", "firewall ippool",
         "firewall service custom", "firewall service group", "firewall service category", "router static", "firewall policy",
     ];
-    const LIBELLES: [(&str, &str); 20] = [
+    const LIBELLES: [(&str, &str); 18] = [
         ("vpn ipsec phase1", "Tunnels IPsec par politique"), ("vpn ssl settings", "VPN SSL"), ("router bgp", "BGP"),
-        ("router ospf", "OSPF"), ("router policy", "Routage par politique"), ("system dhcp server", "Serveurs DHCP"), ("user local", "Utilisateurs locaux"),
+        ("router ospf", "OSPF"), ("router policy", "Routage par politique"), ("user local", "Utilisateurs locaux"),
         ("user group", "Groupes d'utilisateurs"), ("user ldap", "Serveurs LDAP"), ("user radius", "Serveurs RADIUS"), ("firewall local-in-policy", "Règles local-in"),
         ("firewall schedule recurring", "Plannings récurrents"), ("firewall schedule onetime", "Plannings ponctuels"), ("firewall address6", "Objets IPv6"),
         ("firewall shaping-policy", "Règles de QoS"), ("firewall DoS-policy", "Règles DoS"), ("system ha", "Haute disponibilité"),
-        ("system admin", "Comptes administrateurs"), ("system sdwan", "SD-WAN"), ("firewall central-snat-map", "Table SNAT centrale"),
+        ("system admin", "Comptes administrateurs"), ("firewall central-snat-map", "Table SNAT centrale"),
     ];
     for (p, l) in &LIBELLES {
         let k: usize = secs.iter().filter(|c| c.0 == *p).map(|c| &t.n[c.1]).map(|n| if n.edits.is_empty() { usize::from(!n.sets.is_empty()) } else { n.edits.len() }).sum();

@@ -239,6 +239,8 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     let mut points = vec![];
     let (vips, perdues) = redirections(ir, &r, &mut points);
     let wans = ir.wans();
+    let mixte = |n: &String| ir.ifaces.get(n).is_some_and(|i| i.mixte);
+    let internes: Vec<String> = merge(&ir.internes()).iter().filter_map(|v| ir.addr.values().find(|o| o.genre == Genre::Ip(v.0, v.1)).map(|o| o.name.clone())).collect();
     let mut ports_vip: Carte<Atom> = Carte::new();
 
     // Règles vers politiques
@@ -328,7 +330,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
                 marque(&mut p.flags, "manual", format!("ACCÈS ÉLARGI : « internet » en {nom} devient « all », réseaux internes compris, car aucune interface WAN n'est connue. Cocher WAN dans le tableau des interfaces, puis convertir à nouveau."));
                 continue;
             }
-            if l.len() > 1 || *neg || wans.is_empty() || i.is_empty() || !i.iter().all(|n| wans.contains(n)) {
+            if l.len() > 1 || *neg || wans.is_empty() || i.is_empty() || !i.iter().all(|n| wans.contains(n)) || (internes.is_empty() && i.iter().any(mixte)) {
                 marque(&mut p.flags, "manual", format!("« internet » en {nom} : indiquer l'interface WAN dans le tableau des interfaces."));
                 if x.pass {
                     marque(&mut p.flags, "manual", format!("ACCÈS ÉLARGI : {nom} en « any », faute de traduction. À restreindre."));
@@ -336,6 +338,10 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
                 } else {
                     p.vide = true;
                 }
+            } else if i.iter().any(mixte) {
+                // « all » ouvrirait aussi les machines internes branchées sur ce pont.
+                (*l, *neg) = (internes.clone(), true);
+                marque(&mut p.flags, "verify", format!("« internet » en {nom} passe par un pont qui a aussi des ports internes ({}) : traduit par « tout sauf les réseaux internes ».", i.join(", ")));
             } else {
                 *l = vec!["any".into()];
                 marque(&mut p.flags, "info", format!("« internet » en {nom} traduit par « all » limité à l'interface WAN."));
@@ -423,7 +429,10 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     }).collect();
 
     // Écriture
-    let (ua, us) = utilises(ir, garder);
+    let (mut ua, us) = utilises(ir, garder);
+    pol.iter().flat_map(|p| p.src.iter().chain(&p.dst)).filter(|n| internes.contains(n)).for_each(|n| {
+        ua.add(n);
+    });
     let (mut na, mut ns, mut nr) = (Nommeur::new(79, false), Nommeur::new(79, false), Nommeur::new(35, false));
     let (mut place, mut place_s) = (false, false);
     fn a_nom(na: &mut Nommeur, n: &str) -> String {
