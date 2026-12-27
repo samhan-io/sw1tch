@@ -1,6 +1,9 @@
 # Vraies confs : ne jamais les publier
 *.na
 *.conf
+# Exemples fictifs, compilés dans le programme
+!/exemples/nginx.conf
+!/exemples/apache.conf
 *.csv
 *.bak
 .vscode/
