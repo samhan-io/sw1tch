@@ -1,0 +1,62 @@
+// Démo : les réponses du programme sont enregistrées, seules les confs d'exemple sont converties.
+const AVIS = 'Démo : seule la conf d\'exemple est convertie ici. Pour essayer la vôtre, installer sw1tch sur votre PC.';
+window.reponseDemo = async (chemin, o) => {
+  const q = o && o.body ? JSON.parse(o.body) : {};
+  const cle = chemin === '/api/convertir' ? chemin + '/' + dir : chemin === '/api/masquer' ? `${chemin}/${dir}/${!!q.prives}` : chemin;
+  const j = Object.hasOwn(DEMO, cle) ? structuredClone(DEMO[cle]) : { erreur: AVIS };
+  return { ok: !j.erreur, json: async () => j };
+};
+const vraiRun = run, vraiDessiner = dessiner;
+async function exemple() {
+  const s = structuredClone(DEMO['/api/exemple/' + dir]);
+  $('keep').checked = false; $('slot').value = 9; for (const k of ['fos', 'mod', 'sns']) $(k).value = '';
+  cible = null; setRows(s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple';
+  $('m-in').value = s.text; mchange(); mdire('');
+  return vraiRun();
+}
+run = async () => {
+  const intact = !stale && !cible && $('in').value === DEMO['/api/exemple/' + dir].text && !$('keep').checked && +$('slot').value === 9 && ['fos', 'mod', 'sns'].every(k => !$(k).value.trim());
+  if (intact) return vraiRun();
+  const ok = await exemple(); msg(AVIS, 'warn'); return ok;
+};
+// Pas de vraie conf dans une page web : ni collage, ni fichier.
+$('in').readOnly = $('m-in').readOnly = true; $('m-ajout').hidden = true;
+$('pick').onclick = () => msg(AVIS, 'warn'); $('m-pick').onclick = () => mdire(AVIS, 'warn');
+ondrop = e => { e.preventDefault(); document.body.classList.remove('depot'); msg(AVIS, 'warn'); };
+for (const d of ['sns', 'fgt']) $('d-' + d).onclick = async () => { if (dir === d) return; setDir(d); await exemple(); dessiner(); };
+$('sample').onclick = async () => { await exemple(); dessiner(); };
+
+// Visite guidée : un écran après l'autre, dans l'ordre d'une conversion.
+const TEXTES = {
+  source: 'Coller la conf du pare-feu, ou ouvrir ses fichiers. Ici, une conf d\'exemple.',
+  interfaces: 'Choisir le port de la cible pour chaque interface, et le côté Internet.',
+  synthese: 'Le bilan de la conversion, et ce qu\'il reste à faire avant d\'importer.',
+  'a-regler': 'Les règles sans traduction fidèle, à reprendre avant la mise en production.',
+  regles: 'Ce que devient chaque règle source. Cliquer sur une ligne pour le détail.',
+  tunnels: 'Ce que devient chaque tunnel VPN.',
+  verification: 'La conf produite est relue, et des flux d\'essai sont comparés avant et après.',
+  points: 'Tout ce qui demande un coup d\'œil, hors des règles.',
+  audit: 'Les défauts déjà présents dans la conf de départ : doublons, règles jamais atteintes.',
+  renommages: 'Les noms changés parce que la cible ne les accepte pas.',
+  fichier: 'Les fichiers produits, à relire puis à importer sur un équipement de test.',
+  masquer: 'Retirer secrets, noms et adresses publiques d\'une conf avant de la partager.',
+};
+const etapes = () => { const l = sections().flatMap(s => s[2].map(x => x[0])), f = l.find(x => x.startsWith('fichier-')); return Object.keys(TEXTES).map(k => k === 'fichier' ? f : k).filter(k => k && l.includes(k)); };
+const vtexte = el('p'), prec = bouton('Précédent', () => pas(-1)), suiv = bouton('Suivant', () => pas(1), 'pri');
+vtexte.setAttribute('role', 'status');
+function pas(n) { const l = etapes(), i = l.indexOf(vue); aller(l[(i + n + l.length) % l.length]); }
+function visite() {
+  const l = etapes(), v = vue.startsWith('fichier-') ? l.find(x => x.startsWith('fichier-')) : vue, i = l.indexOf(v), fin = i === l.length - 1;
+  vtexte.replaceChildren(el('b', '', `${i + 1}/${l.length}`), TEXTES[v && v.startsWith('fichier-') ? 'fichier' : v] || '');
+  prec.disabled = i <= 0; suiv.textContent = fin ? 'Recommencer' : 'Suivant';
+}
+dessiner = () => { vraiDessiner(); visite(); };
+const barre = el('div', 'visite', vtexte, prec, suiv); barre.setAttribute('role', 'group'); barre.setAttribute('aria-label', 'Visite guidée'); $('app').append(barre);
+
+// La démo est dans un cadre : elle ne remplit pas l'historique, et ne prend le focus qu'après un geste.
+aller = id => { history.replaceState(null, '', '#' + encodeURIComponent(id)); ouvrir(true); };
+addEventListener('click', e => { const a = e.target.closest('a[href^="#"]'); if (a && a.id !== 'saut') { e.preventDefault(); aller(decodeURIComponent(a.hash.slice(1))); } }, true);
+const vraiFocus = HTMLElement.prototype.focus; let geste = false;
+for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { geste = true; }, { capture: true, once: true });
+HTMLElement.prototype.focus = function (o) { if (geste) vraiFocus.call(this, o); };
+exemple().then(() => { modeles = DEMO['/api/modeles']; ouvrir(false); });

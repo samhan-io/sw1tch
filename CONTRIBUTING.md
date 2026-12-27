@@ -17,4 +17,5 @@ Copier le dépôt (*fork*), créer une branche, faire la modification, puis ouvr
 
 - Pas de dépendance ni d'appel réseau.
 - En cas de doute sur une traduction, la règle reste active et elle est signalée, avec ce que cela élargit.
+- **Garder le site, le README et la feuille de route à jour** dans la même proposition : `tests/documentation.rs` échoue si une fonction de l'outil n'y est pas citée.
 - Ajouter un test dans `tests/` et vérifier que `cargo test` et `cargo clippy --all-targets -- -D warnings` passent.

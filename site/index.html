@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>sw1tch : traduire Stormshield et FortiGate</title>
-<meta name="description" content="Convertir des règles, interfaces et tunnels IPsec entre Stormshield SNS et FortiGate, sur son propre PC. Ce qui ne se traduit pas est signalé.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>sw1tch : traduire pare-feu et load balancers</title>
+<meta name="description" content="Convertir une conf de pare-feu (Stormshield, FortiGate) ou de load balancer (HAProxy vers F5 LTM et FortiADC) sur son propre PC. Ce qui ne se traduit pas est signalé.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%231a2131'/%3E%3Cpath d='M3 5.5h9M9.5 3l2.5 2.5L9.5 8M13 10.5H4M6.5 8L4 10.500 6.5 13' fill='none' stroke='%2386a9ff' stroke-width='1.5'/%3E%3C/svg%3E">
 <style>
 /* Deux confs face à face, un rapport en dessous. Palette reprise de l'application. */
@@ -111,10 +111,9 @@ code{font:.9em var(--mono);background:var(--band);padding:0 4px}
 .ctrl h3::before{content:counter(e) ". ";color:var(--acc)}
 .ctrl p{margin-top:6px;color:var(--mute);font-size:15px}
 
-figure{margin-top:36px}
-figure a{display:block;border:1px solid var(--line)}
+.cadre{max-width:1400px;margin:28px auto 0;padding:0 24px}
+.cadre iframe{display:block;width:100%;height:780px;border:1px solid var(--line);background:var(--alt)}
 img{display:block;max-width:100%;height:auto}
-figcaption{font-size:14px;color:var(--mute);margin-top:8px}
 
 .liste{list-style:none;padding:0;margin-top:12px}
 .liste li{padding:9px 0;border-bottom:1px solid var(--line)}
@@ -177,6 +176,7 @@ footer p{color:var(--nav-mute);max-width:70ch;margin-top:8px}
 .fournir{padding:18px 14px}
 }
 @media(max-width:620px){
+.cadre{padding:0}.cadre iframe{height:640px;border-width:1px 0}
 footer .signature{gap:12px;font-size:26px}.signature img{width:172px}
 .w{padding:0 16px}
 .hero{padding:36px 0 32px}
@@ -200,6 +200,7 @@ tbody td{border-left:4px solid var(--line)}
 <div class="w">
 <span class="marque"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h11M10 2l3 3-3 3M14 11H3M6 8l-3 3 3 3"/></svg>sw1tch</span>
 <nav aria-label="Sections">
+<a href="#demo">Démo</a>
 <a href="#ecarts">Les écarts</a>
 <a href="#local">En local</a>
 <a href="#formats">Formats</a>
@@ -214,12 +215,12 @@ tbody td{border-left:4px solid var(--line)}
 
 <div class="hero">
 <div class="w">
-<h1>Traduire un pare‑feu, et dire tout ce qui ne passe pas.</h1>
+<h1>Traduire un pare‑feu ou un load balancer, et dire tout ce qui ne passe pas.</h1>
 <div class="intro">
-<p>sw1tch convertit règles, interfaces et tunnels IPsec entre Stormshield SNS et FortiGate, dans les deux sens. Tout se passe sur votre PC.</p>
+<p>Pare-feu : Stormshield SNS et FortiGate, dans les deux sens. Load balancer : HAProxy vers F5 LTM et FortiADC. Tout se passe sur votre PC.</p>
 <div class="actions">
 <a class="btn pri" href="https://github.com/samhan-io/sw1tch">Voir sur GitHub</a>
-<a class="btn" href="#demarrer">Comment démarrer</a>
+<a class="btn" href="#demo">Essayer la démo</a>
 </div>
 </div>
 <p class="beta"><strong>Version bêta.</strong> Jamais testée sur un équipement réel : tout relire avant d'importer.</p>
@@ -301,10 +302,19 @@ tbody td{border-left:4px solid var(--line)}
 
 <main id="contenu">
 
+<section id="demo">
+<div class="w">
+<h2>Faites le tour de l'application</h2>
+<p class="lead">C'est la vraie interface, avec une conf d'exemple déjà convertie. Cliquez sur <strong>Suivant</strong> pour passer d'un écran à l'autre, ou directement dans le menu.</p>
+</div>
+<div class="cadre"><iframe src="demo/" title="Démo de l'application sw1tch" loading="lazy"></iframe></div>
+<div class="w"><p class="apres"><a href="demo/" target="_blank" rel="noopener">Ouvrir la démo en grand</a>. Seule la conf d'exemple y est convertie : pour la vôtre, l'application s'installe sur votre PC.</p></div>
+</section>
+
 <section id="ecarts">
 <div class="w">
 <h2>Aucune règle désactivée en silence, aucun accès élargi sans le dire</h2>
-<p class="lead">Deux pare-feu ne disent pas tout de la même façon. Quand sw1tch ne peut pas traduire fidèlement, la règle reste active et le rapport explique ce qui change.</p>
+<p class="lead">Deux équipements ne disent pas tout de la même façon. Quand sw1tch ne peut pas traduire fidèlement, la règle reste active et le rapport explique ce qui change.</p>
 <table>
 <thead><tr><th scope="col">Ce qui bloque la traduction</th><th scope="col">Ce que fait sw1tch</th></tr></thead>
 <tbody>
@@ -324,10 +334,6 @@ tbody td{border-left:4px solid var(--line)}
 </ol>
 <p class="apres">Elle travaille par échantillonnage, sur le filtrage et le NAT : elle repère des erreurs, elle ne prouve pas leur absence. Lire aussi le rapport.</p>
 
-<figure>
-<a href="rapport.jpg"><img src="rapport.jpg" width="1440" height="900" loading="lazy" alt="Écran Règles de sw1tch : pour chaque règle source, son résultat, son état (Reprise, À vérifier ou À la main) et le détail."></a>
-<figcaption>Le devenir de chaque règle source. Ici sur la conf d'exemple, fictive.</figcaption>
-</figure>
 </div>
 </section>
 
@@ -354,10 +360,6 @@ tbody td{border-left:4px solid var(--line)}
 <div class="dehors">Vers Internet : rien.</div>
 </div>
 </div>
-<figure>
-<a href="conversion.jpg"><img src="conversion.jpg" width="1440" height="900" loading="lazy" alt="Écran Synthèse de sw1tch : nombre de règles reprises, à vérifier et à traiter à la main, liste de ce qu'il reste à faire avant d'importer et fichiers produits."></a>
-<figcaption>La synthèse : ce qui est repris, ce qu'il reste à faire, les fichiers produits.</figcaption>
-</figure>
 </div>
 </section>
 
@@ -369,6 +371,7 @@ tbody td{border-left:4px solid var(--line)}
 <tbody>
 <tr style="--bad:var(--acc)"><th scope="row">Stormshield vers FortiGate</th><td>Objets et règles en CSV, commandes CLI <code>CONFIG …</code></td><td>Script FortiOS</td></tr>
 <tr style="--bad:var(--acc)"><th scope="row">FortiGate vers Stormshield</th><td>Sauvegarde <code>.conf</code> ou <code>show full-configuration</code></td><td>Commandes CLI, objets en CSV</td></tr>
+<tr style="--bad:var(--acc)"><th scope="row">HAProxy vers F5 LTM ou FortiADC</th><td>Fichier <code>haproxy.cfg</code>, en ligne de commande</td><td>Conf <code>tmsh</code> pour F5, script CLI pour FortiADC</td></tr>
 </tbody>
 </table>
 <h3 style="margin-top:36px">Converti</h3>
@@ -411,7 +414,9 @@ tbody td{border-left:4px solid var(--line)}
 <div class="groupe">
 <h3>En cours</h3>
 <ul class="rm">
-<li><strong>Masquage d'une conf</strong><span class="av mute">sans jauge</span><span class="quoi">Remplacer adresses, noms et secrets avant de partager un fichier. Disponible en ligne de commande, à ajouter dans l'interface.</span></li>
+<li><strong>SD-WAN</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi">Vraie conversion entre Stormshield et FortiGate. Aujourd'hui, une bonne partie est à refaire à la main.</span></li>
+<li><strong>Ports des modèles FortiGate F et G</strong><span class="av mute">66 modèles sur 113</span><span class="quoi">Il reste 47 modèles dont les noms de ports ne sont pas confirmés : sw1tch ne les propose pas. <a href="https://github.com/samhan-io/sw1tch/issues/8">Aider à les compléter</a></span></li>
+<li><strong>Masquage d'une conf</strong><span class="av mute">sans jauge</span><span class="quoi">Remplacer adresses, noms et secrets avant de partager un fichier. Disponible dans l'interface et en ligne de commande.</span></li>
 <li><strong>Installation simple</strong><span class="av mute">sans jauge</span><span class="quoi">Fichiers prêts pour Windows, Linux et macOS, avec leur empreinte SHA-256.</span></li>
 </ul>
 </div>
@@ -508,7 +513,7 @@ tbody td{border-left:4px solid var(--line)}
 <footer class="sombre samhan">
 <div class="w">
 <p class="signature">sw1tch <span>by</span> <a href="https://samhan.fr"><img src="samhan.svg" width="1000" height="260" alt="Samhan"></a></p>
-<p class="coeur">Fait avec <span role="img" aria-label="amour">❤️</span> à Nantes, en Rust <span aria-hidden="true">🦀</span>, pour celles et ceux qui changent de <span>pare-feu <span aria-hidden="true">🔥🧱</span></span></p>
+<p class="coeur">Fait avec <span role="img" aria-label="amour">❤️</span> à Nantes, en Rust <span aria-hidden="true">🦀</span>, pour celles et ceux qui changent de <span>pare-feu <span aria-hidden="true">🔥🧱</span></span> ou de <span>load balancer <span aria-hidden="true">⚖️</span></span></p>
 <p>Un projet de Thomas SAUTIER @Samhan. <a href="https://github.com/samhan-io/sw1tch">Le code est sur GitHub</a> <span aria-hidden="true">⭐</span> <a href="#participer">Participez</a> <span aria-hidden="true">🤝</span></p>
 <p>Licence GPLv3 pour le code ; le nom et le logo Samhan restent à leur propriétaire. Projet indépendant, sans lien avec les éditeurs cités. Les noms cités sont des marques de leurs propriétaires.</p>
 </div>

@@ -4,11 +4,14 @@ Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
-Première conversion disponible : règles, interfaces et tunnels IPsec de pare-feu **Stormshield ⇄ FortiGate**, dans les deux sens. D'autres équipements sont envisagés, y compris hors pare-feu.
+- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens. Règles, NAT, interfaces, tunnels IPsec, BGP et OSPF.
+- **Load balancers** : **HAProxy → F5 LTM et FortiADC**, en ligne de commande.
+
+**[Essayer la démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo)** : la vraie interface, sur une conf d'exemple.
 
 > **Version bêta.** Testée sur des confs fictives, jamais sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
 
-*English: local, translates firewall rules, interfaces and site-to-site IPsec tunnels between Stormshield SNS and FortiGate, both ways. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
+*English: local, translates firewall configurations between Stormshield SNS and FortiGate, both ways, and load balancer configurations from HAProxy to F5 LTM and FortiADC. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
 
 ![Synthèse d'une conversion FortiGate vers Stormshield](docs/conversion.jpg)
 
@@ -81,7 +84,7 @@ Charger la conf de l'équipement cible, même presque vide (écran « Interfaces
 - Règles et objets de la cible ne sont ni convertis ni recopiés. Le fichier reste sur le PC et n'est pas enregistré. Une conf du même produit que la source est refusée.
 - Côté Stormshield, « Nom cible » attend le nom d'usage (`in`, `dmz1`), que citent les règles. Les commandes d'interfaces utilisent le nom système (`ethernet1`), retrouvé dans la conf cible.
 
-Sans conf cible, choisir le modèle (`--modele`) donne une liste tirée de la documentation des constructeurs, relevée le 27/12/2026 : 66 modèles FortiGate F et G sur 113, et le SN2000. Les autres FortiGate restent en saisie libre. Pour les autres Stormshield, seuls quelques noms d'usage sont publiés, à vérifier sur l'équipement : le numéro `ethernetN` suit alors une règle générale, signalée dans le rapport. Les regroupements d'usine sont mal documentés : vérifier que les ports choisis sont libres. La conf cible, plus sûre, passe toujours avant le modèle.
+Sans conf cible, choisir le modèle (`--modele`) donne une liste tirée de la documentation des constructeurs, relevée le 27/12/2026 : 66 modèles FortiGate F et G sur 113, et le SN2000. **Les 47 autres FortiGate n'ont que des informations partielles** : ils restent en saisie libre, et sont [à confirmer](https://github.com/samhan-io/sw1tch/issues/8). Pour les autres Stormshield, seuls quelques noms d'usage sont publiés, à vérifier sur l'équipement : le numéro `ethernetN` suit alors une règle générale, signalée dans le rapport. Les regroupements d'usine sont mal documentés : vérifier que les ports choisis sont libres. La conf cible, plus sûre, passe toujours avant le modèle.
 
 ## Tunnels IPsec site à site
 
@@ -145,7 +148,7 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : l'accès de
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
 - La contre-vérification couvre le filtrage et le NAT, par échantillonnage : elle repère des erreurs, elle ne prouve pas leur absence. Sans adresses d'interfaces, elle est moins sûre.
 
-## Répartiteurs de charge : HAProxy vers F5 LTM et FortiADC
+## Load balancers : HAProxy vers F5 LTM et FortiADC
 
 ```
 sw1tch adc haproxy.cfg --vers f5 --sortie resultat
@@ -162,15 +165,17 @@ Services, pools, serveurs, contrôles de santé, persistance, redirections, en-t
 
 ## Partager une conf sans la dévoiler
 
-`sw1tch masquer sauvegarde.conf --sortie copie` écrit une copie de la conf sans ses secrets, pour faire un essai ou la joindre à un ticket. Pour des objets et des règles dans deux fichiers, les donner ensemble : les remplaçants seront les mêmes dans les deux. La copie se convertit comme l'original, avec autant de règles et, sauf exceptions ci-dessous, les mêmes résultats.
+Dans l'interface, menu « Masquer une conf » : ouvrir ou coller un ou plusieurs fichiers, cliquer sur « Masquer », lire le bilan et l'aperçu, puis télécharger chaque copie sous un nom neutre (`masque-1.conf`…). Si le masquage est refusé, rien n'est téléchargeable et les lignes en cause sont indiquées. La table de correspondance a son propre bouton.
+
+En ligne de commande, `sw1tch masquer sauvegarde.conf --sortie copie` écrit une copie de la conf sans ses secrets, pour faire un essai ou la joindre à un ticket. Pour des objets et des règles dans deux fichiers, les donner ensemble : les remplaçants seront les mêmes dans les deux. La copie se convertit comme l'original, avec autant de règles et, sauf exceptions ci-dessous, les mêmes résultats.
 
 - **Retirés** : mots de passe, clés, jetons, communautés SNMP, certificats, valeurs de réglages inconnus et lignes non reconnues.
 - **Remplacés, toujours de la même façon** : adresses publiques, IPv6 et MAC, noms d'objets, de groupes, de règles, d'interfaces, de machines et d'utilisateurs, domaines, e-mails et commentaires. Deux adresses d'un même réseau y restent.
 - **Gardés** : adresses privées (`--prives` les remplace aussi), ports, numéros de VLAN et de règles, noms courants comme `wan1`, `VLAN10` ou `tcp_8443`, modèle et version du pare-feu.
 
-Un mot n'est gardé que s'il figure dans une liste fermée de réglages et de valeurs connus. La copie est relue avant d'être écrite : s'il y reste un mot hors de ces listes, un secret ou une adresse publique, rien n'est écrit et la ligne en cause est indiquée.
+Un mot n'est gardé que s'il figure dans une liste fermée de réglages et de valeurs connus. La copie est relue avant d'être rendue : s'il y reste un mot hors de ces listes, un secret ou une adresse publique, aucune copie n'est produite et la ligne en cause est indiquée.
 
-`--table` écrit en plus la correspondance entre l'original et la copie. **Ce fichier ne doit jamais être partagé** : il redonne les vrais noms et adresses.
+`--table`, ou le bouton de l'interface, donne en plus la correspondance entre l'original et la copie. **Ce fichier ne doit jamais être partagé** : il redonne les vrais noms et adresses.
 
 ### Limites du masquage
 

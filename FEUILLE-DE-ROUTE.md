@@ -1,6 +1,6 @@
 # Feuille de route
 
-Ce qui marche, ce qui arrive, et ce qui bloque. Mise à jour : 26/12/2026.
+Ce qui marche, ce qui arrive, et ce qui bloque. Mise à jour : 27/12/2026.
 
 ## Lire les jauges
 
@@ -28,7 +28,7 @@ Stormshield ⇄ FortiGate, dans les deux sens.
 | Tunnels IPsec site à site | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
 | BGP et OSPF en IPv4 | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés |
 
-Répartiteurs de charge, en ligne de commande.
+Load balancers, en ligne de commande.
 
 | Fonction | Avancement | Il manque |
 |---|---|---|
@@ -39,6 +39,7 @@ Répartiteurs de charge, en ligne de commande.
 | Fonction | Avancement | Contenu |
 |---|---|---|
 | SD-WAN | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Vraie conversion entre Stormshield et FortiGate. Aujourd'hui, une bonne partie est à refaire à la main. |
+| Ports des modèles FortiGate F et G | 66 modèles sur 113 | **À corriger : 47 modèles sans noms de ports confirmés.** sw1tch ne propose pas leurs ports. Liste et façon d'aider : [ticket&nbsp;8](https://github.com/samhan-io/sw1tch/issues/8). |
 
 ## En attente d'un fichier de test
 
@@ -69,7 +70,7 @@ Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichie
 
 | Fonction | Contenu |
 |---|---|
-| Masquage d'une conf | Remplacer adresses, noms et secrets avant de partager un fichier. Disponible en ligne de commande (`sw1tch masquer`), à ajouter dans l'interface. |
+| Masquage d'une conf | Remplacer adresses, noms et secrets avant de partager un fichier. Disponible dans l'interface et en ligne de commande (`sw1tch masquer`). |
 | Installation simple | Fichiers prêts pour Windows, Linux et macOS, avec leur empreinte SHA-256. En cours. |
 | Modifier dans l'outil | Renommer en lot, fusionner les doublons, corriger une règle. Prévu. |
 | Rapport PDF et comparaison | Un rapport à joindre au dossier, et l'écart entre deux conversions. Prévu. |

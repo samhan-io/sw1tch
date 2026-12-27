@@ -1,0 +1,4 @@
+/* Barre de visite de la démo */
+.visite{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px;border-top:2px solid var(--acc);background:var(--bg)}
+.visite p{flex:1 1 280px;margin:0}
+.visite b{margin-right:6px}

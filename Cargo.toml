@@ -3,7 +3,7 @@ name = "sw1tch"
 version = "0.1.0"
 edition = "2021"
 authors = ["tsautier"]
-description = "Convertisseur de confs Stormshield et FortiGate, en local"
+description = "Convertisseur de confs de pare-feu et de load balancers, en local"
 license = "GPL-3.0-only"
 publish = false
 
