@@ -6,10 +6,10 @@ use crate::json::J;
 use crate::modele::LigneIface;
 use crate::{cible, convertir, detecter, exemples, lit_fgt, modeles, Options};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const PAGE: &str = include_str!("../ui/index.html");
 const MAX_CORPS: u64 = 200_000_000;
@@ -55,6 +55,17 @@ fn traiter(mut c: TcpStream, port: u16) {
     if c.write_all(tete.as_bytes()).is_ok() {
         let _ = c.write_all(corps.as_bytes());
     }
+    vider(&mut c);
+}
+
+/// Fermer avec des données non lues coupe la connexion net, et le message de refus peut se perdre.
+/// On annonce donc la fin de la réponse, puis on lit sans rien garder, pendant 5 secondes au plus.
+fn vider(c: &mut TcpStream) {
+    if c.shutdown(Shutdown::Write).is_err() || c.set_read_timeout(Some(Duration::from_secs(1))).is_err() {
+        return;
+    }
+    let (debut, mut b) = (Instant::now(), [0; 65_536]);
+    while debut.elapsed() < Duration::from_secs(5) && matches!(c.read(&mut b), Ok(n) if n > 0) {}
 }
 
 fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {

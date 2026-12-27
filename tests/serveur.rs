@@ -41,6 +41,19 @@ fn acces() {
     assert!(demande(p, &format!("{post}\r\n{ici}\r\n{genre}"), "{\"text\":").starts_with("HTTP/1.1 400 "));
 }
 
+/// Un refus doit arriver même quand le corps de la demande n'a pas été lu.
+#[test]
+fn refus_toujours_lisible() {
+    let l = serveur::ecouter(0).unwrap();
+    let p = l.local_addr().unwrap().port();
+    std::thread::spawn(|| serveur::servir(l));
+    let gros = "x".repeat(8_000_000);
+    for _ in 0..5 {
+        let r = demande(p, &format!("POST /api/convertir HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nOrigin: https://example.com"), &gros);
+        assert!(r.starts_with("HTTP/1.1 403 ") && r.contains("Origine refusée."), "{r}");
+    }
+}
+
 #[test]
 fn json_aller_retour() {
     let s = "a\"\\\n\t\u{1}é😀";
