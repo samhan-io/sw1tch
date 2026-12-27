@@ -173,4 +173,6 @@ Le plus utile : l'export d'une **maquette** SonicWall, Sophos, Palo Alto, OPNsen
 
 ## Licence
 
-[GPLv3](LICENSE). Projet indépendant de Thomas SAUTIER [@Samhan](https://github.com/samhan-io), sans lien avec Stormshield ni Fortinet. Les noms cités sont des marques de leurs propriétaires.
+Copyright © 2026 Thomas SAUTIER. [GPLv3](LICENSE) : utilisation, modification et partage libres, sans aucune garantie. Une version modifiée que l'on distribue doit rester sous GPLv3, avec son code source.
+
+Projet indépendant de Thomas SAUTIER [@Samhan](https://github.com/samhan-io), sans lien avec Stormshield ni Fortinet. Les noms cités sont des marques de leurs propriétaires.
