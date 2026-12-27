@@ -64,3 +64,62 @@ fn json_aller_retour() {
     }
     assert!(J::lire(&"[".repeat(100_000)).is_none());
 }
+
+#[test]
+fn masquage() {
+    let l = serveur::ecouter(0).unwrap();
+    let p = l.local_addr().unwrap().port();
+    std::thread::spawn(|| serveur::servir(l));
+    let ici = format!("Host: 127.0.0.1:{p}");
+    let post = "POST /api/masquer HTTP/1.1";
+    let genre = "Content-Type: application/json";
+    let fgt = "config system admin\n edit \"chef-dupont\"\n  set password ENC SecretFictif0123456789\n next\nend\nconfig firewall address\n edit \"srv-dupont\"\n  set subnet 11.22.33.44 255.255.255.255\n next\nend\n";
+    let fichier = |n: &str, t: &str| J::O(vec![("name", J::T(n.into())), ("text", J::T(t.into()))]);
+    let demander = |f: Vec<J>| {
+        let q = J::O(vec![("files", J::L(f)), ("prives", J::B(false))]).ecrire();
+        let r = demande(p, &format!("{post}\r\n{ici}\r\n{genre}"), &q);
+        for x in ["SecretFictif0123456789", "Client-Dupont", "secretdanslenom"] {
+            assert!(!r.contains(x), "{x} : {r}");
+        }
+        r
+    };
+    let corps = |r: &str| J::lire(r.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+
+    let r = demander(vec![fichier("Client-Dupont.conf", fgt), fichier("Client-Dupont.secretdanslenom", fgt)]);
+    assert!(r.starts_with("HTTP/1.1 200 "), "{r}");
+    let j = corps(&r);
+    let noms: Vec<&str> = j.get("copies").liste().iter().map(|c| c.get("name").texte()).collect();
+    assert_eq!(noms, ["masque-1.conf", "masque-2.txt"]);
+    assert!(j.get("refus").liste().is_empty());
+    for c in j.get("copies").liste() {
+        assert!(!c.get("text").texte().contains("dupont") && !c.get("text").texte().contains("11.22.33.44"));
+    }
+    assert!(j.get("summary").liste()[0].texte().starts_with("Retirés : "));
+    assert_eq!(j.get("table").get("name").texte(), "table-A-NE-PAS-PARTAGER.csv");
+    assert!(j.get("table").get("text").texte().contains("11.22.33.44"));
+
+    // Refus : lignes et motifs, mais ni copie ni table.
+    let autre = "CONFIG OBJECT HOST NEW name=srv-dupont ip=11.22.33.44\n";
+    let r = demander(vec![fichier("Client-Dupont.conf", fgt), fichier("Client-Dupont.txt", autre)]);
+    let j = corps(&r);
+    assert!(matches!(j.get("refus").liste()[0].get("file"), J::N(n) if *n == 2.0), "{r}");
+    assert!(j.get("copies").liste().is_empty() && j.get("table").get("text").texte().is_empty());
+    assert!(!r.contains("11.22.33.44") && !r.contains("srv-dupont"), "{r}");
+
+    assert!(demander(vec![]).starts_with("HTTP/1.1 400 "));
+    let q = r#"{"files":[{"name":"a.conf","text":"x"}]}"#;
+    for (tete, code) in [
+        (format!("{post}\r\n{ici}\r\n{genre}\r\nOrigin: https://example.com"), 403),
+        (format!("{post}\r\nHost: example.com:{p}\r\n{genre}"), 403),
+        (format!("{post}\r\n{ici}\r\nContent-Type: text/plain"), 400),
+        (format!("GET /api/masquer HTTP/1.1\r\n{ici}"), 404),
+    ] {
+        assert!(demande(p, &tete, q).starts_with(&format!("HTTP/1.1 {code} ")), "{tete}");
+    }
+    // Trop volumineux : refusé sur la taille annoncée, sans rien lire.
+    let mut c = TcpStream::connect(("127.0.0.1", p)).unwrap();
+    write!(c, "{post}\r\n{ici}\r\n{genre}\r\nContent-Length: 200000001\r\n\r\n").unwrap();
+    let mut s = String::new();
+    c.read_to_string(&mut s).unwrap();
+    assert!(s.starts_with("HTTP/1.1 413 "), "{s}");
+}

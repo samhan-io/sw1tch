@@ -134,6 +134,9 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
 .auto{flex:none}.auto table{min-width:0}
 .fich{flex:1;min-height:260px;display:flex;flex-direction:column}
 .appl{padding:10px 12px;border-top:1px solid var(--line);background:var(--alt)}
+#masque,#m-res:not([hidden]){display:flex;flex-direction:column;gap:10px}
+#masque .fich{flex:none;min-height:0}#masque pre{flex:none;min-height:0;max-height:360px}#masque textarea{flex:none;height:220px}
+#masque .liste li>span{min-width:0;overflow-wrap:anywhere}#masque .bar h2,#masque .bar>span{min-width:0;overflow-wrap:anywhere}
 @media(max-width:1500px){#detail{position:absolute;right:0;top:0;bottom:0;width:min(400px,90%);z-index:4;box-shadow:-6px 0 14px #0003}}
 @media(max-width:1000px){#nav{position:fixed;inset:0 auto 0 0;width:250px;z-index:8;box-shadow:4px 0 14px #0006}#source{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(320px,1fr) auto}.opts>div{grid-auto-flow:row}}
 @media(max-width:640px){#sens{display:none}.chiffres{grid-template-columns:1fr}.chiffres>div+div{border-left:0;border-top:1px solid var(--line)}}
@@ -198,6 +201,16 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
         </section>
       </div>
       <div id="dyn" hidden></div>
+      <div id="masque" hidden>
+        <section class="box saisie">
+          <div class="bar"><h2 id="m-titre">Confs à masquer</h2><span class="sp"></span><button type="button" id="m-pick">Ouvrir des fichiers</button><input id="m-file" type="file" multiple hidden></div>
+          <ul class="liste" id="m-liste" aria-label="Fichiers ouverts"></ul>
+          <textarea id="m-in" spellcheck="false" aria-label="Conf collée" placeholder="Coller une conf ici, ou déposer les fichiers."></textarea>
+          <div class="appl outils"><label><input id="m-prives" type="checkbox"> Masquer aussi les adresses privées</label><span class="sp"></span><button type="button" id="m-ajout">Ajouter le texte collé comme fichier</button><button type="button" class="pri" id="m-go">Masquer</button></div>
+        </section>
+        <div id="m-msg" role="status"></div>
+        <div id="m-res" hidden></div>
+      </div>
     </main>
     <aside id="detail" aria-label="Détail" hidden></aside>
   </div>
@@ -238,6 +251,7 @@ function sections() {
   const r = res, todo = r ? r.trace.filter(t => t.todo).length : 0, vpn = r ? r.trace.filter(estVpn).length : 0, a = r && attenteVerif();
   return [
     ['Conversion', 'entree', [['source', 'Conf source'], ['interfaces', 'Interfaces', ifs.length]]],
+    ['Partage', 'fichier', [['masquer', 'Masquer une conf']]],
     ['Résultat', 'bilan', [['synthese', 'Synthèse'], ['a-regler', 'À régler', r && todo, todo], ['regles', 'Règles', r && r.trace.length - vpn], ...(vpn ? [['tunnels', 'Tunnels VPN', vpn]] : [])]],
     ['Contrôle', 'controle', [['verification', 'Contre-vérification', r && r.verify && a.w + a.o, r && a.w + a.o], ['points', 'Points d\'attention', r && r.issues.length + r.skipped.length], ['audit', 'Audit de la source', r && r.audit.length], ['renommages', 'Renommages', r && r.renamed.length]]],
     ...(r ? [['Fichiers produits', 'fichier', r.files.map(f => ['fichier-' + f.id, f.label])]] : []),
@@ -265,11 +279,13 @@ function ouvrir(focus) {
 }
 function dessiner() {
   menu(); fermer(); grille = null;
-  const src = vue === 'source', D = $('dyn'); $('source').hidden = !src; D.hidden = src; D.replaceChildren();
+  const src = vue === 'source', m = vue === 'masquer', D = $('dyn'); $('source').hidden = !src; D.hidden = src || m; D.replaceChildren();
+  // L'écran de masquage a ses propres boutons et messages : ceux de la conversion attendent son retour.
+  $('masque').hidden = !m; $('go').hidden = $('sens').hidden = $('msg').hidden = m;
   const s = sections().find(x => x[2].some(y => y[0] === vue)) || ['Résultat'], id = vue.startsWith('fichier-') ? 'fichier' : vue;
-  const [titre, desc] = TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || vue === 'interfaces' || res ? desc : '';
+  const [titre, desc] = TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || m || vue === 'interfaces' || res ? desc : '';
   $('fil').textContent = `${s[0]} / ${$('titre').textContent}`; $('main').scrollTop = 0;
-  if (src) return;
+  if (src || m) return;
   if (!res && vue !== 'interfaces') { D.append(el('div', 'box vide', el('p', '', 'Aucune conversion pour l\'instant.')), el('div', '', bouton('Aller à la conf source', () => aller('source')))); return; }
   VUES[id](D);
 }
@@ -374,6 +390,7 @@ const TITRES = {
   audit: ['Audit de la source', 'Analyse de la conf d\'origine. Rien n\'est supprimé automatiquement.'],
   renommages: ['Renommages', 'Objets dont le nom a dû changer.'],
   fichier: ['Fichier', ''],
+  masquer: ['Masquer une conf', 'Obtenir une copie sans secrets, noms ni adresses publiques, pour la partager. Donner ensemble les fichiers d\'une même conf, une marque à la fois. sw1tch n\'écrit rien sur le disque.'],
 };
 const rapport = () => bouton('Exporter le rapport (CSV)', report);
 function vueTrace(D, id, rows, vide) {
@@ -562,10 +579,65 @@ async function load(files) {
   const t = await textes(files);
   if (t === undefined) return; setRows([]); clear(); $('in').value = t; $('noms').textContent = $('noms').title = files.map(f => f.name).join(', '); await convertir();
 }
+async function texteDe(f) { const b = new Uint8Array(await f.arrayBuffer()), s = new TextDecoder('utf-8').decode(b); return s.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(b) : s; }
 async function textes(files) {
-  const t = []; for (const f of files) { if (f.size > 60e6) { msg(f.name + ' dépasse 60 Mo.', 'bad'); return; } const b = new Uint8Array(await f.arrayBuffer()); let s = new TextDecoder('utf-8').decode(b); if (s.includes('\uFFFD')) s = new TextDecoder('windows-1252').decode(b); t.push(s); }
+  const t = []; for (const f of files) { if (f.size > 60e6) { msg(f.name + ' dépasse 60 Mo.', 'bad'); return; } t.push(await texteDe(f)); }
   return t.length ? t.join('\n') : undefined;
 }
+// ---- Masquage : un écran à part, qui ne touche pas à la conversion en cours.
+let mf = [], mturn = 0;
+const mdire = (t, c) => $('m-msg').replaceChildren(...(t ? [etat(t, c || 'mute')] : []));
+// Toute saisie modifiée retire le résultat : on ne télécharge jamais une copie périmée.
+function mchange() { mturn++; const avait = !$('m-res').hidden; $('m-res').hidden = true; $('m-res').replaceChildren(); mdire(avait ? 'Saisie modifiée : cliquer sur Masquer.' : '', 'warn'); }
+function mliste() {
+  $('m-liste').replaceChildren(...mf.map((f, i) => {
+    const r = bouton('Retirer', () => { mf.splice(i, 1); mliste(); mchange(); (document.querySelectorAll('#m-liste button')[i] || $('m-pick')).focus(); });
+    r.setAttribute('aria-label', `Retirer le fichier ${i + 1}, ${f.name || 'texte collé'}`);
+    return el('li', '', icone('fichier'), el('span', '', `Fichier ${i + 1} : ${f.name || 'texte collé'}`, el('div', 'mute', pl(f.text.trimEnd().split('\n').length, 'ligne'))), r);
+  }));
+}
+async function ajouter(files) {
+  const trop = [];
+  for (const f of files) {
+    if (f.size > 60e6) { trop.push(f.name + ' dépasse 60 Mo.'); continue; }
+    try { mf.push({ name: f.name, text: await texteDe(f) }); } catch (e) { console.error(e); trop.push(`Lecture impossible : ${f.name}.`); }
+  }
+  mliste(); mchange(); if (trop.length) mdire(trop.join(' '), 'bad');
+}
+// La saisie collée compte comme un dernier fichier.
+const mlot = () => $('m-in').value.trim() ? [...mf, { name: '', text: $('m-in').value }] : mf;
+const mnom = (lot, k) => k ? `Fichier ${k}, ${lot[k - 1].name || 'texte collé'}` : 'Ensemble des fichiers';
+const mligne = (lot, x) => `${mnom(lot, x.file)}${x.file && x.line ? ', ligne ' + x.line : ''} : ${x.why}`;
+const points = l => el('ul', 'liste', ...l.map(([c, t]) => { const i = icone(c); i.classList.add(c); return el('li', '', i, el('span', '', t)); }));
+const boite = (t, ...k) => { const h = el('h2', '', t); h.tabIndex = -1; return el('section', 'box', el('div', 'bar', h), ...k); };
+function mresultat(j, lot) {
+  const R = $('m-res'); R.hidden = false;
+  if (j.refus.length) {
+    mdire('Masquage refusé : aucune copie n\'a été produite.', 'bad');
+    R.replaceChildren(boite('Lignes en cause', points(j.refus.map(x => ['bad', mligne(lot, x)]))));
+  } else {
+    mdire(`Masquage terminé. ${j.reread}`, j.alerts.length ? 'warn' : 'ok');
+    const copies = j.copies.map((c, i) => {
+      const dl = bouton('Télécharger', () => save(c.name, c.text)), out = el('pre', '', c.text); dl.setAttribute('aria-label', 'Télécharger ' + c.name); out.tabIndex = 0; out.setAttribute('aria-label', 'Aperçu de ' + c.name);
+      return el('section', 'box fich', el('div', 'bar', el('h2', '', c.name), el('span', 'mute', `${mnom(lot, i + 1)} : ${pl(c.text.trimEnd().split('\n').length, 'ligne')}`), el('span', 'sp'), dl), out);
+    });
+    const t = j.table;
+    R.replaceChildren(boite('Bilan du masquage', points([...j.alerts.map(x => ['bad', 'Attention : ' + mligne(lot, x)]), ...j.summary.map(x => ['mute', x]), ['warn', j.reread]])), ...copies,
+      boite('Table de correspondance', el('div', 'appl outils', etat('Ne pas partager : ' + t.why, 'bad'), bouton('Télécharger la table (à ne pas partager)', () => save(t.name, t.text, 'text/csv;charset=utf-8')))));
+  }
+  R.querySelector('h2').focus();
+}
+async function masquer() {
+  const lot = mlot().slice(); if (!lot.length) { mdire('Ouvrir des fichiers ou coller une conf.', 'warn'); return; }
+  mchange(); const me = mturn; mdire('Masquage en cours…'); $('m-go').disabled = true;
+  try { const j = await api('/api/masquer', { files: lot, prives: $('m-prives').checked }); if (me === mturn) mresultat(j, lot); }
+  catch (e) { if (me === mturn) mdire('Le masquage a échoué : ' + e.message, 'bad'); }
+  finally { $('m-go').disabled = false; }
+}
+$('m-pick').onclick = () => $('m-file').click(); $('m-file').onchange = e => { ajouter([...e.target.files]); e.target.value = ''; };
+$('m-in').oninput = $('m-prives').onchange = mchange; $('m-go').onclick = masquer;
+$('m-ajout').onclick = () => { if (!$('m-in').value.trim()) { mdire('Coller d\'abord une conf.', 'warn'); return; } mf.push({ name: '', text: $('m-in').value }); $('m-in').value = ''; mliste(); mchange(); $('m-in').focus(); };
+
 $('d-sns').onclick = () => dir !== 'sns' && setDir('sns'); $('d-fgt').onclick = () => dir !== 'fgt' && setDir('fgt');
 $('sample').onclick = async () => { try { const s = await api('/api/exemple/' + dir); setRows(s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; await convertir(); } catch (e) { msg(e.message, 'bad'); } };
 $('go').onclick = convertir; $('in').oninput = () => { $('noms').textContent = $('noms').title = ''; touched(); };
@@ -575,7 +647,7 @@ $('pick').onclick = () => $('file').click(); $('file').onchange = e => { read([.
 const fichiers = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 ondragover = e => { if (fichiers(e)) { e.preventDefault(); document.body.classList.add('depot'); } };
 ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove('depot'); };
-ondrop = e => { document.body.classList.remove('depot'); if (fichiers(e)) { e.preventDefault(); if (e.dataTransfer.files.length) read([...e.dataTransfer.files]); } };
+ondrop = e => { document.body.classList.remove('depot'); if (fichiers(e)) { e.preventDefault(); if (e.dataTransfer.files.length) (vue === 'masquer' ? ajouter : read)([...e.dataTransfer.files]); } };
 $('replier').onclick = () => replier(!document.body.classList.contains('replie'));
 $('saut').onclick = e => { e.preventDefault(); $('titre').focus(); };
 $('main').onclick = () => { if (etroit.matches) replier(true); };

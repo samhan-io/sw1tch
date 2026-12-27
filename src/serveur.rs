@@ -4,7 +4,7 @@
 
 use crate::json::J;
 use crate::modele::LigneIface;
-use crate::{cible, convertir, detecter, exemples, lit_fgt, modeles, Options};
+use crate::{cible, convertir, detecter, exemples, lit_fgt, masque, modeles, Options};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -106,7 +106,7 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
         ("GET", "/api/exemple/sns") => Ok(json(exemple(false))),
         ("GET", "/api/exemple/fgt") => Ok(json(exemple(true))),
         ("GET", "/api/modeles") => Ok(json(J::O(vec![("fgt", liste_modeles(true)), ("sns", liste_modeles(false))]))),
-        ("POST", "/api/convertir" | "/api/cible") => {
+        ("POST", "/api/convertir" | "/api/cible" | "/api/masquer") => {
             if !genre.starts_with("application/json") {
                 return Ok(erreur(400, "Format inattendu."));
             }
@@ -117,7 +117,11 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
             r.take(taille).read_to_end(&mut b)?;
             let Some(q) = String::from_utf8(b).ok().and_then(|s| J::lire(&s)) else { return Ok(erreur(400, "Demande illisible.")) };
             let faire = || {
-                let r = if chemin == "/api/cible" { lire_cible(&q) } else { conversion(&q) };
+                let r = match chemin.as_str() {
+                    "/api/cible" => lire_cible(&q),
+                    "/api/masquer" => masquage(&q),
+                    _ => conversion(&q),
+                };
                 r.map_or_else(|m| erreur(400, &m), json)
             };
             Ok(catch_unwind(AssertUnwindSafe(faire)).unwrap_or_else(|_| erreur(500, "erreur interne sur cette conf.")))
@@ -157,4 +161,43 @@ fn conversion(q: &J) -> Result<J, String> {
     };
     let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
     Ok(J::O(vec![("dir", nom(fgt)), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))
+}
+/// Copies masquées, sous un nom neutre : du nom d'origine, seule l'extension sert, et il n'est jamais rendu.
+/// En cas de refus, aucune copie ni table. La table va avec ses copies : un second masquage en ferait d'autres.
+fn masquage(q: &J) -> Result<J, String> {
+    let fichiers = q.get("files").liste();
+    let textes: Vec<String> = fichiers.iter().map(|f| f.get("text").texte().to_string()).collect();
+    if textes.iter().all(|t| t.trim().is_empty()) {
+        return Err("Rien à masquer.".into());
+    }
+    let prives = q.get("prives").vrai();
+    let (masques, m) = masque::masquer_lot(&textes, prives);
+    // Rang du fichier (à partir de 1) et ligne dans ce fichier ; 0 : tout le lot.
+    let ici = |ligne: usize| {
+        let (k, l) = masque::situer(&textes, ligne);
+        vec![("file", J::N(if ligne > 0 { k as f64 + 1.0 } else { 0.0 })), ("line", J::N(l as f64))]
+    };
+    if !m.refus.is_empty() {
+        let l = m.refus.iter().map(|r| {
+            let mut o = ici(r.ligne);
+            o.push(("why", J::T(r.motif.clone())));
+            J::O(o)
+        });
+        return Ok(J::O(vec![("refus", J::L(l.collect()))]));
+    }
+    let copies = masques.into_iter().enumerate().map(|(k, t)| J::O(vec![("name", J::T(masque::nom_copie(k, fichiers[k].get("name").texte()))), ("text", J::T(t))]));
+    let alertes = m.rapport.guillemets.iter().map(|&l| {
+        let mut o = ici(l);
+        o.push(("why", J::T(masque::AVERTIR_GUILLEMET.into())));
+        J::O(o)
+    });
+    let table = J::O(vec![("name", J::T(masque::TABLE_NOM.into())), ("text", J::T(masque::table_csv(&m.table))), ("why", J::T(masque::AVERTIR_TABLE.into()))]);
+    Ok(J::O(vec![
+        ("refus", J::L(vec![])),
+        ("copies", J::L(copies.collect())),
+        ("alerts", J::L(alertes.collect())),
+        ("summary", J::L(masque::bilan(&m.rapport, prives).into_iter().map(J::T).collect())),
+        ("reread", J::T(masque::RELIRE.into())),
+        ("table", table),
+    ]))
 }

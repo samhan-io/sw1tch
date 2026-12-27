@@ -128,6 +128,44 @@ pub fn situer(textes: &[String], ligne: usize) -> (usize, usize) {
     (0, 0)
 }
 
+/* ---------- ce que la ligne de commande et l'interface disent et écrivent pareil ---------- */
+
+pub const TABLE_NOM: &str = "table-A-NE-PAS-PARTAGER.csv";
+pub const AVERTIR_TABLE: &str = "la table permet de retrouver les vrais noms et adresses. Ne jamais la partager ni la joindre à un ticket.";
+pub const AVERTIR_GUILLEMET: &str = "guillemet jamais refermé, la suite est effacée jusqu'au guillemet suivant. Corriger le fichier puis recommencer.";
+pub const RELIRE: &str = "Relire les copies avant de les partager.";
+
+/// Nom neutre d'une copie : celui de l'original contient souvent le nom du client.
+/// Seule une extension courante en est reprise.
+pub fn nom_copie(rang: usize, original: &str) -> String {
+    let ext = std::path::Path::new(original).extension().and_then(|e| e.to_str()).filter(|e| ["conf", "txt", "csv", "ini", "log"].contains(e)).unwrap_or("txt");
+    format!("masque-{}.{ext}", rang + 1)
+}
+/// Table de correspondance, en CSV.
+pub fn table_csv(table: &[(String, String)]) -> String {
+    // Une cellule qui commence par = + - @ serait prise pour une formule.
+    let c = |s: &str| format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@', '\t']) { "'" } else { "" }, s.replace('"', "\"\""));
+    let l: String = table.iter().map(|(a, b)| format!("{};{}\r\n", c(a), c(b))).collect();
+    format!("\u{feff}NE PAS PARTAGER : ce fichier permet de retrouver les vrais noms et adresses.\r\nOriginal;Masqué\r\n{l}")
+}
+/// Comptes du masquage, une phrase par ligne.
+pub fn bilan(r: &Rapport, prives: bool) -> Vec<String> {
+    let mut o = vec![
+        format!("Retirés : {} secret(s), {} certificat(s) ou clé(s), {} valeur(s) de réglages inconnus, {} ligne(s) non reconnue(s).", r.secrets, r.certificats, r.inconnus, r.lignes),
+        format!("Remplacés : {} adresse(s) IP, {} adresse(s) MAC, {} nom(s), {} domaine(s) ou e-mail(s), {} commentaire(s).", r.adresses, r.macs, r.noms, r.domaines, r.commentaires),
+    ];
+    if r.bornes_gardees > 0 {
+        o.push(format!("{} borne(s) de très grandes plages gardée(s) telles quelles.", r.bornes_gardees));
+    }
+    if r.bornes_arrondies > 0 {
+        o.push(format!("{} borne(s) de très grandes plages arrondie(s) : la conversion peut différer un peu de l'original.", r.bornes_arrondies));
+    }
+    if prives {
+        o.push(format!("{} adresse(s) privée(s) inchangée(s).", r.privees_gardees));
+    }
+    o
+}
+
 /* ---------- formes d'adresses et de noms ---------- */
 
 /// Adresses qui ne désignent personne sur Internet : privées, réservées, masques, documentation.

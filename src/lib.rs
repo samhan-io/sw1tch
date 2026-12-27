@@ -1,4 +1,4 @@
-//! Convertisseur Stormshield SNS <-> FortiGate.
+//! Convertisseur de confs : pare-feu Stormshield SNS <-> FortiGate, load balancers HAProxy -> F5 LTM et FortiADC (`adc`).
 //!
 //! Chaque conf est lue vers un modèle commun, puis écrite dans l'autre syntaxe.
 //! Le modèle raisonne AVANT NAT, comme Stormshield : une règle qui publie un serveur

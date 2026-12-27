@@ -1,6 +1,6 @@
 use sw1tch::modele::RISQUE;
 use sw1tch::outils::{chiffres, cidr};
-use sw1tch::{adc, cible, completer, convertir, detecter, serveur, LigneIface, Options};
+use sw1tch::{adc, cible, completer, convertir, detecter, masque, serveur, LigneIface, Options};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -79,6 +79,8 @@ fn interface(args: &[String]) -> Result<u8, String> {
     }
     let l = serveur::ecouter(port).map_err(|e| format!("port local indisponible : {e}"))?;
     let url = format!("http://{}/", l.local_addr().map_err(|e| e.to_string())?);
+    // Le message d'une panique peut citer la conf, secrets compris : seul l'endroit du code est affiché.
+    std::panic::set_hook(Box::new(|p| eprintln!("Erreur interne{}", p.location().map_or(String::new(), |l| format!(" ({}, ligne {})", l.file(), l.line())))));
     println!("sw1tch est ouvert sur {url}\nAccessible depuis ce PC seulement. Fermer cette fenêtre pour quitter.");
     if ouvrir && navigateur(&url).is_err() {
         println!("Le navigateur ne s'est pas ouvert : copier l'adresse ci-dessus.");
@@ -263,23 +265,17 @@ fn masquer(args: &[String]) -> Result<u8, String> {
         return Err("aucun fichier à masquer. Voir sw1tch --aide".into());
     }
     let textes = fichiers.iter().map(|f| lire(f)).collect::<Result<Vec<_>, _>>()?;
-    let (masques, m) = sw1tch::masque::masquer_lot(&textes, prives);
+    let (masques, m) = masque::masquer_lot(&textes, prives);
     if !m.refus.is_empty() {
         for r in &m.refus {
-            let (k, l) = sw1tch::masque::situer(&textes, r.ligne);
+            let (k, l) = masque::situer(&textes, r.ligne);
             eprintln!("  {}{} : {}", fichiers[k].display(), if r.ligne > 0 { format!(", ligne {l}") } else { String::new() }, r.motif);
         }
         return Err("masquage refusé, rien n'a été écrit".into());
     }
-    let mut ecrits: Vec<(PathBuf, String)> = masques.into_iter().enumerate().map(|(k, t)| {
-        let ext = fichiers[k].extension().and_then(|e| e.to_str()).filter(|e| ["conf", "txt", "csv", "ini", "log"].contains(e)).unwrap_or("txt");
-        (sortie.join(format!("masque-{}.{ext}", k + 1)), t)
-    }).collect();
+    let mut ecrits: Vec<(PathBuf, String)> = masques.into_iter().enumerate().map(|(k, t)| (sortie.join(masque::nom_copie(k, &fichiers[k].to_string_lossy())), t)).collect();
     if table {
-        // Une cellule qui commence par = + - @ serait prise pour une formule.
-        let c = |s: &str| format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@', '\t']) { "'" } else { "" }, s.replace('"', "\"\""));
-        let l: String = m.table.iter().map(|(a, b)| format!("{};{}\r\n", c(a), c(b))).collect();
-        ecrits.push((sortie.join("table-A-NE-PAS-PARTAGER.csv"), format!("\u{feff}NE PAS PARTAGER : ce fichier permet de retrouver les vrais noms et adresses.\r\nOriginal;Masqué\r\n{l}")));
+        ecrits.push((sortie.join(masque::TABLE_NOM), masque::table_csv(&m.table)));
     }
     if let Some((f, _)) = ecrits.iter().find(|(f, _)| f.exists()) {
         return Err(format!("{} existe déjà. Choisir un autre dossier avec --sortie", f.display()));
@@ -287,26 +283,15 @@ fn masquer(args: &[String]) -> Result<u8, String> {
     std::fs::create_dir_all(&sortie).map_err(|e| format!("{} : {e}", sortie.display()))?;
     ecrire_tout(&ecrits)?;
     ecrits.iter().for_each(|(f, _)| println!("Écrit : {}", f.display()));
-    let r = &m.rapport;
-    for &l in &r.guillemets {
-        let (k, l) = sw1tch::masque::situer(&textes, l);
-        eprintln!("ATTENTION : {}, ligne {l} : guillemet jamais refermé, la suite est effacée jusqu'au guillemet suivant. Corriger le fichier puis recommencer.", fichiers[k].display());
+    for &l in &m.rapport.guillemets {
+        let (k, l) = masque::situer(&textes, l);
+        eprintln!("ATTENTION : {}, ligne {l} : {}", fichiers[k].display(), masque::AVERTIR_GUILLEMET);
     }
-    println!("Retirés : {} secret(s), {} certificat(s) ou clé(s), {} valeur(s) de réglages inconnus, {} ligne(s) non reconnue(s).", r.secrets, r.certificats, r.inconnus, r.lignes);
-    println!("Remplacés : {} adresse(s) IP, {} adresse(s) MAC, {} nom(s), {} domaine(s) ou e-mail(s), {} commentaire(s).", r.adresses, r.macs, r.noms, r.domaines, r.commentaires);
-    if r.bornes_gardees > 0 {
-        println!("{} borne(s) de très grandes plages gardée(s) telles quelles.", r.bornes_gardees);
-    }
-    if r.bornes_arrondies > 0 {
-        println!("{} borne(s) de très grandes plages arrondie(s) : la conversion peut différer un peu de l'original.", r.bornes_arrondies);
-    }
-    if prives {
-        println!("{} adresse(s) privée(s) inchangée(s).", r.privees_gardees);
-    }
+    masque::bilan(&m.rapport, prives).iter().for_each(|l| println!("{l}"));
     if table {
-        eprintln!("ATTENTION : la table permet de retrouver les vrais noms et adresses. Ne jamais la partager ni la joindre à un ticket.");
+        eprintln!("ATTENTION : {}", masque::AVERTIR_TABLE);
     }
-    println!("Relire les copies avant de les partager.");
+    println!("{}", masque::RELIRE);
     Ok(0)
 }
 
