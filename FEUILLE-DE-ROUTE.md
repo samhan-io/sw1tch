@@ -44,6 +44,12 @@ Load balancers, dans l'interface et en ligne de commande.
 | HAProxy → F5 LTM et FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Disponible dans l'interface et en ligne de commande. Les pages protégées par mot de passe sont bloquées, à refaire à la main |
 | nginx et Apache → F5 LTM et FortiADC | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Un essai sur un vrai équipement. Disponible dans l'interface et en ligne de commande. Les fichiers servis sur place et les réécritures internes de chemin sont refusés, à refaire à la main |
 
+Accès distant, dans l'interface et en ligne de commande.
+
+| Fonction | Avancement | Il manque |
+|---|---|---|
+| VPN SSL FortiGate → F5 APM | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | La politique d'accès se construit à la main, avec les étapes fournies, et l'accès reste fermé en attendant. Comptes locaux, second facteur et contrôle du poste sont à refaire. L'interface de sortie devient les réseaux qui sont derrière. Rien n'a été essayé sur un vrai BIG-IP |
+
 ## En cours
 
 | Fonction | Avancement | Contenu |
@@ -67,7 +73,6 @@ Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichie
 
 | Fonction | Avancement |
 |---|---|
-| Accès distant : VPN SSL FortiGate → F5 APM | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
 | Conf FortiGate à plusieurs VDOM, converties ensemble | ![0 sur 5](docs/jauges/0.svg)&nbsp;0/5 |
 
 ## L'outil lui-même

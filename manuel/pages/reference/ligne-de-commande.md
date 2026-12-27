@@ -148,6 +148,20 @@ sw1tch adc exemples/nginx.conf --vers fortiadc --sortie ref-adc2
 sw1tch adc exemples/nginx.conf --vers fortiadc --sortie ref-adc2 --ecraser
 ```
 
+## sw1tch apm
+
+VPN SSL d'un FortiGate vers F5 APM. Voir [la page dédiée](../load-balancers/f5-apm.md).
+
+```
+sw1tch apm exemples/fortigate-vpn-ssl.txt --sortie ref-apm
+```
+
+| Option | Effet |
+|---|---|
+| `--sortie DOSSIER` | Où écrire (dossier courant par défaut) |
+| `--vdom NOM` | VDOM à convertir (le premier par défaut) |
+| `--ecraser` | Remplace les fichiers déjà présents |
+
 ## Aide et version
 
 ```

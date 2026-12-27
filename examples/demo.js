@@ -3,7 +3,7 @@ const AVIS = 'Démo : seule la conf d\'exemple est convertie ici. Pour essayer l
 window.reponseDemo = async (chemin, o) => {
   const q = o && o.body ? JSON.parse(o.body) : {};
   const lb = chemin === '/api/adc' && ['adc', 'adc-nginx', 'adc-apache'].find(x => q.files.length === 1 && DEMO['/api/exemple/' + x].text === q.files[0].text);
-  const cle = chemin === '/api/convertir' ? chemin + '/' + origine : chemin === '/api/masquer' ? `${chemin}/${dir}/${!!q.prives}` : chemin === '/api/adc' ? `/api/${lb}/${q.target}` : chemin;
+  const cle = chemin === '/api/convertir' ? chemin + '/' + origine : chemin === '/api/masquer' ? `${chemin}/${dir}/${!!q.prives}` : chemin === '/api/apm' && q.text !== DEMO['/api/exemple/apm'].text ? '' : chemin === '/api/adc' ? `/api/${lb}/${q.target}` : chemin;
   const j = Object.hasOwn(DEMO, cle) ? structuredClone(DEMO[cle]) : { erreur: AVIS };
   return { ok: !j.erreur, json: async () => j };
 };
@@ -21,8 +21,8 @@ run = async () => {
   const ok = await exemple(); msg(AVIS, 'warn'); return ok;
 };
 // Pas de vraie conf dans une page web : ni collage, ni fichier.
-$('in').readOnly = $('m-in').readOnly = $('lb-in').readOnly = true; $('m-ajout').hidden = true;
-$('lb-pick').onclick = () => ldire(AVIS, 'warn');
+$('in').readOnly = $('m-in').readOnly = $('lb-in').readOnly = $('ad-in').readOnly = true; $('m-ajout').hidden = true;
+$('lb-pick').onclick = () => ldire(AVIS, 'warn'); $('ad-pick').onclick = () => adire(AVIS, 'warn');
 $('pick').onclick = () => msg(AVIS, 'warn'); $('m-pick').onclick = () => mdire(AVIS, 'warn');
 ondrop = e => { e.preventDefault(); document.body.classList.remove('depot'); msg(AVIS, 'warn'); };
 for (const d in V) $('d-' + d).onclick = async () => { if (origine === d) return; setDir(d); await exemple(); dessiner(); };
@@ -42,6 +42,7 @@ const TEXTES = {
   renommages: 'Les noms changés parce que la cible ne les accepte pas.',
   fichier: 'Les fichiers produits, à relire puis à importer sur un équipement de test.',
   lb: 'Convertir la conf d\'un load balancer, vers F5 LTM ou FortiADC. Ici, une conf d\'exemple.',
+  ad: 'Convertir le VPN SSL d\'un FortiGate vers F5 BIG-IP APM. L\'accès reste fermé tant que les étapes ne sont pas faites à la main.',
   masquer: 'Retirer secrets, noms et adresses publiques d\'une conf avant de la partager.',
 };
 const etapes = () => { const l = sections().flatMap(s => s[2].map(x => x[0])), f = l.find(x => x.startsWith('fichier-')); return Object.keys(TEXTES).map(k => k === 'fichier' ? f : k).filter(k => k && l.includes(k)); };
@@ -63,4 +64,5 @@ const vraiFocus = HTMLElement.prototype.focus; let geste = false;
 for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { geste = true; }, { capture: true, once: true });
 HTMLElement.prototype.focus = function (o) { if (geste) vraiFocus.call(this, o); };
 lsaisie(DEMO['/api/exemple/adc'].text, 'Exemple'); lconvertir();
+$('ad-in').value = DEMO['/api/exemple/apm'].text; $('ad-noms').textContent = 'Exemple'; aconvertir();
 exemple().then(() => { modeles = DEMO['/api/modeles']; ouvrir(false); });

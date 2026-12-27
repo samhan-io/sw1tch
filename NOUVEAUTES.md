@@ -2,6 +2,7 @@
 
 ## À venir
 
+- VPN SSL FortiGate → F5 BIG-IP APM : profils SSL, serveurs LDAP et RADIUS et ACL en texte. La politique d'accès se construit à la main, avec les étapes fournies ; l'accès reste fermé en attendant. L'interface de sortie d'une politique devient les réseaux qui sont derrière, d'après les routes. Rien n'a été essayé sur un vrai BIG-IP.
 - Accès distant (VPN SSL) : FortiGate → Stormshield en VPN SSL ; Stormshield → FortiGate en IPsec IKEv2, car le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3. Le client est à changer sur chaque PC.
 - Une authentification qui ne se traduit pas laisse l'accès distant fermé, et le rapport dit pourquoi. Un second facteur exigé de tous ou d'un groupe ferme l'accès ; exigé d'un seul utilisateur, il est signalé, avec le code 2. Un contrôle du poste perdu est signalé « ACCÈS ÉLARGI ».
 - FortiGate : sections répétées et commandes `append`, `unset`, `delete`, `move` appliquées dans l'ordre. Un `next` ou un `end` manquant ne fait plus disparaître de règle : la suite est lue et le doute signalé, avec le code 2.

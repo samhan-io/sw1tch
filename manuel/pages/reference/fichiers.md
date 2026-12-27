@@ -38,6 +38,8 @@ L'ordre : interfaces d'abord ; utilisateurs avant les règles ; VPN avant les ro
 |---|---|
 | `f5-ltm.conf` | Conf F5 LTM |
 | `fortiadc.conf` | Conf FortiADC |
+| `f5-apm.conf` | Accès distant F5 APM |
+| `etapes-apm.txt` | Étapes à faire à la main pour F5 APM |
 
 ## Masquage
 

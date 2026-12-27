@@ -218,7 +218,7 @@ tbody td{border-left:4px solid var(--line)}
 <div class="w">
 <h1>Traduire un pare‑feu ou un load balancer, et dire tout ce qui ne passe pas.</h1>
 <div class="intro">
-<p>Pare-feu : Stormshield SNS et FortiGate, dans les deux sens ; pfSense et OPNsense vers FortiGate. Load balancer : HAProxy, nginx et Apache vers F5 LTM et FortiADC. Tout se passe sur votre PC.</p>
+<p>Pare-feu : Stormshield SNS et FortiGate, dans les deux sens ; pfSense et OPNsense vers FortiGate. Load balancer : HAProxy, nginx et Apache vers F5 LTM et FortiADC. Accès distant : VPN SSL FortiGate vers F5 APM, en partie à la main. Tout se passe sur votre PC.</p>
 <div class="actions">
 <a class="btn pri" href="https://github.com/samhan-io/sw1tch">Voir sur GitHub</a>
 <a class="btn" href="#demo">Essayer la démo</a>
@@ -418,6 +418,7 @@ tbody td{border-left:4px solid var(--line)}
 <li><strong>pfSense et OPNsense → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Lecture et conversion codées d'après le code source public, à confirmer avec un vrai export. <b>Fichier utile :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. Tunnels IPsec, OpenVPN, WireGuard, DHCP et IPv6 sont seulement signalés.</span></li>
 <li><strong>HAProxy → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. Il manque : un essai sur un vrai équipement. Les pages protégées par mot de passe sont bloquées, à refaire à la main.</span></li>
 <li><strong>nginx et Apache → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></span><span>3 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. Il manque : un essai sur un vrai équipement. Les fichiers servis sur place et les réécritures internes de chemin sont refusés, à refaire à la main.</span></li>
+<li><strong>Accès distant : VPN SSL FortiGate → F5 APM</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></span><span>3 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. La politique d'accès se construit à la main, avec les étapes fournies, et l'accès reste fermé en attendant. Comptes locaux, second facteur et contrôle du poste sont à refaire. L'interface de sortie devient les réseaux qui sont derrière, d'après les routes. Rien n'a été essayé sur un vrai BIG-IP.</span></li>
 </ul>
 </div>
 <div class="groupe">
@@ -441,7 +442,6 @@ tbody td{border-left:4px solid var(--line)}
 <div class="groupe">
 <h3>Prévu ensuite</h3>
 <ul class="rm">
-<li><strong>Accès distant : VPN SSL FortiGate → F5 APM</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
 <li><strong>Conf FortiGate à plusieurs VDOM, converties ensemble</strong><span class="av"><span class="j" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>0 sur 5</span></span><span class="quoi"></span></li>
 <li><strong>Modifier dans l'outil</strong><span class="av mute">sans jauge</span><span class="quoi">Renommer en lot, fusionner les doublons, corriger une règle.</span></li>
 <li><strong>Rapport PDF et comparaison</strong><span class="av mute">sans jauge</span><span class="quoi">Un rapport à joindre au dossier, et l'écart entre deux conversions.</span></li>

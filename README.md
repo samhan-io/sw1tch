@@ -6,12 +6,13 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 
 - **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN (sans tunnels ni routage dynamique depuis pfSense et OPNsense).
 - **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
+- **Accès distant** : **VPN SSL FortiGate → F5 APM** (BIG-IP). Les objets sortent en texte ; la politique d'accès se construit à la main, avec les étapes fournies.
 
 **[Essayer la démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo)** : la vraie interface, sur une conf d'exemple. **[Lire le manuel](https://samhan-io.github.io/sw1tch/manuel/)** : pas à pas et référence.
 
 > **Version bêta.** Testée sur des confs fictives, jamais sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
 
-*English: local, translates firewall configurations between Stormshield SNS and FortiGate, both ways, from pfSense and OPNsense to FortiGate, and load balancer configurations from HAProxy, nginx and Apache to F5 LTM and FortiADC. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
+*English: local, translates firewall configurations between Stormshield SNS and FortiGate, both ways, from pfSense and OPNsense to FortiGate, and load balancer configurations from HAProxy, nginx and Apache to F5 LTM and FortiADC. FortiGate SSL VPN to F5 APM is partly manual. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
 
 ![Synthèse d'une conversion FortiGate vers Stormshield](docs/conversion.jpg)
 
@@ -221,6 +222,31 @@ La source est reconnue d'après le contenu. Une conf HAProxy se convertit un fic
 - Vers FortiADC, une adresse dont le chemin change avant l'envoi est refusée, à refaire à la main. La cible compare peut-être le chemin sans le décoder : c'est signalé quand des refus en dépendent.
 - Vers FortiADC, le nom du certificat des serveurs n'est pas contrôlé, et c'est signalé.
 - Rien n'a encore été chargé sur un vrai BIG-IP ou FortiADC.
+
+## Accès distant : VPN SSL FortiGate vers F5 BIG-IP APM
+
+*Pas encore dans la v0.1.1 : pour l'instant, compiler depuis les sources.*
+
+```
+sw1tch apm fortigate.conf --sortie resultat
+```
+
+Dans l'interface, menu « Accès distant ». Donner la conf complète du FortiGate ; `--vdom` choisit le VDOM. Trois fichiers sortent :
+
+- `f5-apm.conf` : profils SSL, serveurs LDAP et RADIUS, et une ACL par politique du VPN, à charger sur le BIG-IP ;
+- `etapes-apm.txt` : ce qui se fait à la main, dans l'ordre, avec les valeurs et les expressions à recopier ;
+- `rapport-migration.csv` : ce qui est repris, bloqué ou élargi.
+
+**La politique d'accès se construit à la main**, comme les plages d'adresses, les portails et les serveurs virtuels. L'accès reste fermé tant que ce n'est pas fait : le code de retour est donc toujours 2.
+
+- **Bloqués, à refaire avant d'ouvrir** : comptes locaux, second facteur, certificat client, contrôle du poste, LDAP avec StartTLS, groupe renvoyé par un serveur RADIUS, connexion par domaine (realm), politique sans groupe, signet qui peut cacher un mot de passe. Un groupe bloqué ne donne ses droits à personne, même à un compte entré par un autre groupe.
+- **Ouverts et signalés « accès élargi »** : liste d'adresses ou destination illisible, planning, date de fin, profils de sécurité, limites de session d'un groupe, blocage après des échecs de connexion, règles qui protègent le pare-feu lui-même (local-in, DoS).
+- **Refus par groupe** : l'annuaire ne montre pas toujours tous les groupes d'un compte, dont le groupe principal. Chaque refus de ce genre est signalé et à essayer avec un compte visé.
+- **Interface de sortie** : une ACL n'en a pas. Elle est remplacée par les réseaux qui sont derrière, d'après les routes de la conf. Un réseau privé que seule la route par défaut atteint est peut-être un réseau interne oublié : il est exclu d'une autorisation vers Internet, un refus vers l'intérieur le couvre, et c'est signalé. Une politique vers l'interface `any` reste ouverte telle quelle. Dans les autres doutes (routage dynamique, route de politique, interface sans réseau connu), une autorisation reste ouverte et un refus se limite aux réseaux sûrs, avec « accès élargi » dans le rapport.
+- Les réseaux joignables viennent des politiques, jamais du tunnel partagé seul. La dernière ACL refuse tout le reste. Les ACL et les étapes écrites sont relues et comparées aux politiques, avec des flux d'essai. Cet essai ne couvre pas la réponse réelle de l'annuaire, les signets, les comptes locaux ni ce qui est réglé à la main.
+- Le portail par défaut n'est jamais donné à tout le monde. Mots de passe et secrets sont à ressaisir : leurs lignes sont absentes du fichier.
+- IPv4 seulement. FortiClient ne se connecte pas à APM : prévoir le client de F5 sur les postes.
+- Rien n'a été essayé sur un vrai BIG-IP.
 
 ## Partager une conf sans la dévoiler
 

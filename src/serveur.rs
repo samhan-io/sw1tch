@@ -4,7 +4,7 @@
 
 use crate::json::J;
 use crate::modele::LigneIface;
-use crate::{adc, cible, convertir, detecter, exemples, lit_fgt, masque, modeles, Options};
+use crate::{adc, apm, cible, convertir, detecter, exemples, lit_fgt, masque, modeles, Options};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -113,8 +113,9 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
         ("GET", "/api/exemple/adc") => Ok(texte_seul(adc::EXEMPLE_HAPROXY)),
         ("GET", "/api/exemple/adc-nginx") => Ok(texte_seul(adc::EXEMPLE_NGINX)),
         ("GET", "/api/exemple/adc-apache") => Ok(texte_seul(adc::EXEMPLE_APACHE)),
+        ("GET", "/api/exemple/apm") => Ok(texte_seul(apm::EXEMPLE)),
         ("GET", "/api/modeles") => Ok(json(J::O(vec![("fgt", liste_modeles(true)), ("sns", liste_modeles(false))]))),
-        ("POST", "/api/convertir" | "/api/cible" | "/api/masquer" | "/api/adc") => {
+        ("POST", "/api/convertir" | "/api/cible" | "/api/masquer" | "/api/adc" | "/api/apm") => {
             if !genre.starts_with("application/json") {
                 return Ok(erreur(400, "Format inattendu."));
             }
@@ -129,6 +130,7 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
                     "/api/cible" => lire_cible(&q),
                     "/api/masquer" => masquage(&q),
                     "/api/adc" => load_balancer(&q),
+                    "/api/apm" => acces_distant(&q),
                     _ => conversion(&q),
                 };
                 r.map_or_else(|m| erreur(400, &m), json)
@@ -210,6 +212,30 @@ fn load_balancer(q: &J) -> Result<J, String> {
         ("todo", J::L(todo.collect())),
         ("rows", J::L(lignes.collect())),
         ("file", J::O(vec![("name", t(r.fichier.nom)), ("text", t(&r.fichier.texte))])),
+        ("report", J::O(vec![("name", t("rapport-migration.csv")), ("text", J::T(r.rapport()))])),
+    ]))
+}
+/// VPN SSL FortiGate vers F5 APM. Plusieurs fichiers sont les morceaux d'une même conf.
+fn acces_distant(q: &J) -> Result<J, String> {
+    let texte = q.get("text").texte();
+    let r = apm::convertir(texte, q.get("vdom").texte())?;
+    let t = |s: &str| J::T(s.into());
+    let n = |x: usize| J::N(x as f64);
+    let [bloques, elargis, autres] = r.bilan();
+    let todo = r.a_regler().into_iter().map(|(lieu, nom, m)| J::O(vec![("where", J::T(lieu)), ("name", J::T(nom)), ("effect", t(apm::effet(&m))), ("msg", J::T(m))]));
+    let lignes = r.cellules().into_iter().filter(|c| c[0] != "Bilan" && c[0] != "À régler avant la mise en production").map(|c| {
+        let [kind, from, name, to, state, detail] = c;
+        let (blocked, widened) = (detail.contains("BLOQUÉ"), detail.contains("ACCÈS ÉLARGI"));
+        J::O(vec![("kind", J::T(kind)), ("from", J::T(from)), ("name", J::T(name)), ("to", J::T(to)), ("state", J::T(state)), ("detail", J::T(detail)), ("blocked", J::B(blocked)), ("widened", J::B(widened))])
+    });
+    Ok(J::O(vec![
+        ("vdoms", J::L(lit_fgt::vdoms(texte).into_iter().map(J::T).collect())),
+        ("summary", J::T(r.bilan_texte())),
+        ("alert", J::T(r.alerte())),
+        ("stats", J::O(vec![("policies", n(r.compte("Politique"))), ("portals", n(r.compte("Portail"))), ("servers", n(r.compte("Serveur"))), ("verify", n(r.a_verifier())), ("blocked", n(bloques)), ("widened", n(elargis)), ("other", n(autres))])),
+        ("todo", J::L(todo.collect())),
+        ("rows", J::L(lignes.collect())),
+        ("files", J::L(r.fichiers.iter().map(|f| J::O(vec![("name", t(f.nom)), ("text", t(&f.texte))])).collect())),
         ("report", J::O(vec![("name", t("rapport-migration.csv")), ("text", J::T(r.rapport()))])),
     ]))
 }

@@ -1,0 +1,185 @@
+config system interface
+    edit "wan1"
+        set ip 203.0.113.2 255.255.255.248
+        set role wan
+    next
+    edit "lan"
+        set ip 10.20.0.1 255.255.255.0
+        set role lan
+    next
+end
+config router static
+    edit 1
+        set gateway 203.0.113.1
+        set device "wan1"
+    next
+    edit 2
+        set dst 10.30.0.0 255.255.255.0
+        set gateway 10.20.0.254
+        set device "lan"
+    next
+end
+config firewall address
+    edit "pool-vpn"
+        set type iprange
+        set start-ip 10.99.0.10
+        set end-ip 10.99.0.200
+    next
+    edit "lan-compta"
+        set subnet 10.20.0.0 255.255.255.0
+    next
+    edit "srv-commun"
+        set subnet 10.30.0.10 255.255.255.255
+    next
+    edit "srv-paie"
+        set subnet 10.20.0.40 255.255.255.255
+    next
+    edit "extranet"
+        set type fqdn
+        set fqdn "extranet.example.com"
+    next
+    edit "partenaires"
+        set subnet 198.51.100.0 255.255.255.0
+    next
+end
+config user ldap
+    edit "annuaire"
+        set server "10.20.0.5"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set type regular
+        set username "cn=lecture,ou=services,dc=example,dc=com"
+        set password ENC ZmljdGlmLWxkYXA=
+        set secure ldaps
+        set ca-cert "ca-interne"
+        set port 636
+    next
+end
+config user radius
+    edit "jetons"
+        set server "10.20.0.6"
+        set secret ENC ZmljdGlmLXJhZGl1cw==
+    next
+end
+config user local
+    edit "astreinte"
+        set type password
+        set passwd ENC ZmljdGlmLWxvY2Fs
+    next
+end
+config user group
+    edit "g-compta"
+        set member "annuaire"
+        config match
+            edit 1
+                set server-name "annuaire"
+                set group-name "cn=compta,ou=groupes,dc=example,dc=com"
+            next
+        end
+    next
+    edit "g-tous"
+        set member "annuaire"
+        config match
+            edit 1
+                set server-name "annuaire"
+                set group-name "cn=salaries,ou=groupes,dc=example,dc=com"
+            next
+        end
+    next
+    edit "g-prestataires"
+        set member "jetons"
+    next
+    edit "g-astreinte"
+        set member "astreinte"
+    next
+end
+config vpn ssl web portal
+    edit "portail-compta"
+        set tunnel-mode enable
+        set ip-pools "pool-vpn"
+        set split-tunneling enable
+    next
+    edit "portail-web"
+        set web-mode enable
+        config bookmark-group
+            edit "gui-bookmarks"
+                config bookmarks
+                    edit "Intranet"
+                        set url "https://10.30.0.10/accueil"
+                    next
+                    edit "Bureau comptable"
+                        set apptype rdp
+                        set host "10.20.0.41"
+                    next
+                end
+            next
+        end
+    next
+    edit "portail-refus"
+        set tunnel-mode disable
+        set web-mode disable
+    next
+end
+config vpn ssl settings
+    set servercert "vpn-example"
+    set port 443
+    set idle-timeout 600
+    set auth-timeout 28800
+    set tunnel-ip-pools "pool-vpn"
+    set dns-server1 10.20.0.53
+    set dns-suffix "example.com"
+    set source-interface "wan1"
+    set source-address "partenaires"
+    set default-portal "portail-refus"
+    config authentication-rule
+        edit 1
+            set groups "g-compta" "g-tous" "g-astreinte"
+            set portal "portail-compta"
+        next
+        edit 2
+            set groups "g-prestataires"
+            set portal "portail-web"
+        next
+    end
+end
+config firewall policy
+    edit 5
+        set srcintf "ssl.root"
+        set dstintf "lan"
+        set srcaddr "all"
+        set dstaddr "srv-paie"
+        set schedule "always"
+        set service "ALL"
+        set groups "g-tous"
+    next
+    edit 10
+        set srcintf "ssl.root"
+        set dstintf "lan"
+        set action accept
+        set srcaddr "pool-vpn"
+        set dstaddr "lan-compta"
+        set schedule "always"
+        set service "HTTPS"
+        set groups "g-compta"
+    next
+    edit 20
+        set srcintf "ssl.root"
+        set dstintf "lan"
+        set action accept
+        set srcaddr "pool-vpn"
+        set dstaddr "srv-commun"
+        set schedule "always"
+        set service "HTTPS"
+        set groups "g-compta" "g-tous" "g-prestataires" "g-astreinte"
+    next
+    edit 30
+        set srcintf "ssl.root"
+        set dstintf "lan"
+        set action accept
+        set srcaddr "pool-vpn"
+        set dstaddr "extranet"
+        set schedule "always"
+        set service "HTTPS"
+        set groups "g-prestataires"
+    next
+end

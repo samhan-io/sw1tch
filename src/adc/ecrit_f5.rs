@@ -42,7 +42,7 @@ impl Ecrit {
     }
 }
 
-fn versions(v: Versions) -> String {
+pub(crate) fn versions(v: Versions) -> String {
     let hors: Vec<&str> = ["no-tlsv1", "no-tlsv1.1", "no-tlsv1.2", "no-tlsv1.3"].into_iter().zip(v.0).filter(|x| !x.1).map(|x| x.0).collect();
     format!("    options {{ dont-insert-empty-fragments no-sslv3 {} }}\n", hors.join(" ")).replace("  }", " }")
 }

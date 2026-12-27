@@ -12,7 +12,7 @@
 | Sécurité | Plannings, profils de sécurité |
 | Réseau | IPv6, RIP, IS-IS, routage dynamique IPv6 |
 | Interfaces | Tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, QinQ, administration vers Stormshield |
-| Load balancer | F5 APM (pas encore converti), contenu servi sur place, authentification |
+| Load balancer | Politique d'accès F5 APM (à construire à la main), contenu servi sur place, authentification |
 
 ## À savoir
 

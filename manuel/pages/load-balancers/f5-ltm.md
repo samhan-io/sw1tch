@@ -26,4 +26,4 @@ sw1tch adc exemples/haproxy.cfg --vers f5 --sortie pour-f5
 
     Un objet du même nom déjà présent serait modifié.
 
-Importer les certificats à la main. Ressaisir mots de passe et clés. Rien n'a encore été chargé sur un vrai BIG-IP. Le module d'accès F5 APM : pas encore converti.
+Importer les certificats à la main. Ressaisir mots de passe et clés. Rien n'a encore été chargé sur un vrai BIG-IP. Pour un accès distant, voir [VPN SSL vers F5 APM](f5-apm.md).

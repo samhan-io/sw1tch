@@ -72,6 +72,7 @@ nav:
       - nginx: load-balancers/nginx.md
       - Apache: load-balancers/apache.md
       - Vers F5 LTM: load-balancers/f5-ltm.md
+      - VPN SSL vers F5 APM: load-balancers/f5-apm.md
       - Vers FortiADC: load-balancers/fortiadc.md
   - Partager une conf:
       - Masquer une conf: partager/masquer.md

@@ -19,6 +19,8 @@
 
 L'importer après les utilisateurs et avant les règles.
 
+Pour aller vers un F5 BIG-IP, voir [VPN SSL vers F5 APM](../load-balancers/f5-apm.md).
+
 ## Depuis un FortiGate
 
 Repris : port, adresses des postes, réseaux joignables, DNS, groupes admis et règles. Le droit par défaut est bloqué. Chaque groupe cité par une politique active reçoit le sien.

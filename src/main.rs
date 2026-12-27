@@ -1,6 +1,6 @@
 use sw1tch::modele::RISQUE;
 use sw1tch::outils::{chiffres, cidr};
-use sw1tch::{adc, cible, completer, convertir, detecter, masque, serveur, LigneIface, Options};
+use sw1tch::{adc, apm, cible, completer, convertir, detecter, masque, serveur, LigneIface, Options};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -36,6 +36,12 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, et pfSense
       --sortie DOSSIER                 où écrire le résultat (dossier courant par défaut)
       --ecraser                        remplace les fichiers déjà présents
 
+  sw1tch apm FICHIER...                convertit le VPN SSL d'un FortiGate vers F5 BIG-IP APM : objets en texte,
+                                       et étapes à faire à la main. L'accès reste fermé en attendant.
+      --sortie DOSSIER                 où écrire le résultat (dossier courant par défaut)
+      --vdom NOM                       VDOM qui porte le VPN (le premier par défaut)
+      --ecraser                        remplace les fichiers déjà présents
+
   Code de retour : 0 terminé, 1 erreur, 2 accès élargi, blocage perdu, port cible absent
                    ou donné deux fois, version de FortiOS non recommandée (à lire avant tout import).";
 
@@ -56,6 +62,7 @@ fn lancer(args: &[String]) -> Result<u8, String> {
         Some("convertir") => ligne_de_commande(&args[1..]),
         Some("masquer") => masquer(&args[1..]),
         Some("adc") => repartiteur(&args[1..]),
+        Some("apm") => acces_distant(&args[1..]),
         Some("--aide" | "-h" | "--help" | "/?") => {
             println!("{AIDE}");
             Ok(0)
@@ -295,6 +302,45 @@ fn masquer(args: &[String]) -> Result<u8, String> {
     Ok(0)
 }
 
+fn ecrire(sortie: &Path, ecrits: &[(PathBuf, String)], ecraser: bool) -> Result<(), String> {
+    if let Some((f, _)) = ecrits.iter().find(|(f, _)| !ecraser && f.exists()) {
+        return Err(format!("{} existe déjà. Choisir un autre dossier avec --sortie, ou ajouter --ecraser", f.display()));
+    }
+    std::fs::create_dir_all(sortie).map_err(|e| format!("{} : {e}", sortie.display()))?;
+    for (f, t) in ecrits {
+        std::fs::write(f, t).map_err(|e| format!("{} : {e}", f.display()))?;
+        println!("Écrit : {}", f.display());
+    }
+    Ok(())
+}
+/// `sw1tch apm` : VPN SSL FortiGate vers F5 BIG-IP APM.
+fn acces_distant(args: &[String]) -> Result<u8, String> {
+    let (mut vdom, mut sortie, mut ecraser, mut fichiers, mut it) = (String::new(), PathBuf::from("."), false, vec![], args.iter());
+    while let Some(a) = it.next() {
+        let mut v = || it.next().cloned().ok_or(format!("{a} attend une valeur"));
+        match a.as_str() {
+            "--vdom" => vdom = v()?,
+            "--sortie" => sortie = v()?.into(),
+            "--ecraser" => ecraser = true,
+            x if x.starts_with("--") => return Err(format!("option inconnue « {x} ». Voir sw1tch --aide")),
+            x => fichiers.push(lire(Path::new(x))?),
+        }
+    }
+    if fichiers.is_empty() {
+        return Err("aucun fichier à convertir. Voir sw1tch --aide".into());
+    }
+    let r = apm::convertir(&fichiers.join("\n"), &vdom)?;
+    let mut ecrits: Vec<(PathBuf, String)> = r.fichiers.iter().map(|f| (sortie.join(f.nom), f.texte.clone())).collect();
+    ecrits.push((sortie.join("rapport-migration.csv"), r.rapport()));
+    ecrire(&sortie, &ecrits, ecraser)?;
+    println!("{}", r.bilan_texte());
+    eprintln!("{} Détail en tête du rapport :", r.alerte());
+    for (lieu, nom, m) in &r.a_regler() {
+        eprintln!("  {lieu}{}{nom} : {m}", if nom.is_empty() { "" } else { ", " });
+    }
+    Ok(2)
+}
+
 /// `sw1tch adc` : répartiteurs de charge.
 fn repartiteur(args: &[String]) -> Result<u8, String> {
     let (mut cible, mut sortie, mut ecraser, mut fichiers, mut it) = (None, PathBuf::from("."), false, vec![], args.iter());
@@ -313,14 +359,7 @@ fn repartiteur(args: &[String]) -> Result<u8, String> {
     }
     let r = adc::convertir_fichiers(&fichiers, cible.ok_or("--vers est obligatoire : f5 ou fortiadc")?)?;
     let ecrits = [(sortie.join(r.fichier.nom), r.fichier.texte.clone()), (sortie.join("rapport-migration.csv"), r.rapport())];
-    if let Some((f, _)) = ecrits.iter().find(|(f, _)| !ecraser && f.exists()) {
-        return Err(format!("{} existe déjà. Choisir un autre dossier avec --sortie, ou ajouter --ecraser", f.display()));
-    }
-    std::fs::create_dir_all(&sortie).map_err(|e| format!("{} : {e}", sortie.display()))?;
-    for (f, t) in &ecrits {
-        std::fs::write(f, t).map_err(|e| format!("{} : {e}", f.display()))?;
-        println!("Écrit : {}", f.display());
-    }
+    ecrire(&sortie, &ecrits, ecraser)?;
     println!("{}", r.bilan_texte());
     let l = r.a_regler();
     if l.is_empty() {

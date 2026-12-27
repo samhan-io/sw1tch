@@ -134,11 +134,11 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
 .auto{flex:none}.auto table{min-width:0}
 .fich{flex:1;min-height:260px;display:flex;flex-direction:column}
 .appl{padding:10px 12px;border-top:1px solid var(--line);background:var(--alt)}
-#masque,#m-res:not([hidden]),#lb,#lb-res:not([hidden]){display:flex;flex-direction:column;gap:10px}
-#lb .fich,#lb .saisie{flex:none;min-height:0}#lb pre{flex:none;min-height:0;max-height:360px}#lb textarea{flex:none;height:220px}
-#lb .box{flex:none}#lb .bar h2,#lb .bar>span{min-width:0;overflow-wrap:anywhere}
-#lb .liste li{align-items:flex-start}#lb-liste li>span,#lb-aide{min-width:0;overflow-wrap:anywhere}#lb .chiffres+.lus>span{min-width:0;overflow-wrap:anywhere}#lb .liste li>div{flex:1;min-width:0;overflow-wrap:anywhere}
-#lb .grille{flex:none;max-height:70vh}@media(min-width:1000px){#lb .grille table{min-width:0!important}}
+#masque,#m-res:not([hidden]),#lb,#lb-res:not([hidden]),#ad,#ad-res:not([hidden]){display:flex;flex-direction:column;gap:10px}
+:is(#lb,#ad) .fich,:is(#lb,#ad) .saisie{flex:none;min-height:0}:is(#lb,#ad) pre{flex:none;min-height:0;max-height:360px}:is(#lb,#ad) textarea{flex:none;height:220px}
+:is(#lb,#ad) .box{flex:none}:is(#lb,#ad) .bar h2,:is(#lb,#ad) .bar>span{min-width:0;overflow-wrap:anywhere}
+:is(#lb,#ad) .liste li{align-items:flex-start}#lb-liste li>span,#lb-aide,#ad-aide{min-width:0;overflow-wrap:anywhere}:is(#lb,#ad) .chiffres+.lus>span{min-width:0;overflow-wrap:anywhere}:is(#lb,#ad) .liste li>div{flex:1;min-width:0;overflow-wrap:anywhere}
+:is(#lb,#ad) .grille{flex:none;max-height:70vh}@media(min-width:1000px){:is(#lb,#ad) .grille table{min-width:0!important}}
 .chiffres>div.alarme{background:var(--bad);color:var(--bg);font-weight:600}
 #masque .fich{flex:none;min-height:0}#masque pre{flex:none;min-height:0;max-height:360px}#masque textarea{flex:none;height:220px}
 #masque .liste li>span{min-width:0;overflow-wrap:anywhere}#masque .bar h2,#masque .bar>span{min-width:0;overflow-wrap:anywhere}
@@ -237,6 +237,15 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
         <div id="lb-msg" role="status"></div>
         <div id="lb-res" hidden></div>
       </div>
+      <div id="ad" hidden>
+        <section class="box saisie">
+          <div class="bar"><h2 id="ad-t">Conf du FortiGate</h2><span id="ad-noms" class="mute"></span><span class="sp"></span><button type="button" id="ad-sample">Charger l'exemple</button><button type="button" id="ad-pick">Ouvrir des fichiers</button><input id="ad-file" type="file" multiple hidden></div>
+          <textarea id="ad-in" spellcheck="false" aria-labelledby="ad-t" aria-describedby="ad-aide" placeholder="Coller la conf ici, ou déposer les fichiers."></textarea>
+          <div class="appl outils"><label id="ad-vd" hidden>VDOM <select id="ad-vdom"></select></label><span id="ad-aide" class="mute">Vers F5 BIG-IP APM. Donner la conf complète : politiques, groupes, serveurs LDAP et RADIUS compris.</span><span class="sp"></span><button type="button" class="pri" id="ad-go">Convertir</button></div>
+        </section>
+        <div id="ad-msg" role="status"></div>
+        <div id="ad-res" hidden></div>
+      </div>
     </main>
     <aside id="detail" aria-label="Détail" hidden></aside>
   </div>
@@ -280,6 +289,7 @@ function sections() {
   return [
     ['Conversion', 'entree', [['source', 'Conf source'], ['interfaces', 'Interfaces', ifs.length]]],
     ['Load balancer', 'entree', [['lb', 'Convertir une conf', lres && lres.todo.length || undefined, true]]],
+    ['Accès distant', 'entree', [['ad', 'Convertir un VPN SSL', ares && ares.todo.length || undefined, true]]],
     ['Partage', 'fichier', [['masquer', 'Masquer une conf']]],
     ['Résultat', 'bilan', [['synthese', 'Synthèse'], ['a-regler', 'À régler', r && todo, todo], ['regles', 'Règles', r && r.trace.length - vpn], ...(vpn ? [['tunnels', 'Tunnels VPN', vpn]] : [])]],
     ['Contrôle', 'controle', [['verification', 'Contre-vérification', r && r.verify && a.w + a.o, r && a.w + a.o], ['points', 'Points d\'attention', r && r.issues.length + r.skipped.length], ['audit', 'Audit de la source', r && r.audit.length], ['renommages', 'Renommages', r && r.renamed.length]]],
@@ -308,13 +318,13 @@ function ouvrir(focus) {
 }
 function dessiner() {
   menu(); fermer(); grille = null;
-  const src = vue === 'source', m = vue === 'masquer', b = vue === 'lb', D = $('dyn'); $('source').hidden = !src; D.hidden = src || m || b; D.replaceChildren();
-  // Les écrans de masquage et de load balancer ont leurs propres boutons et messages : ceux de la conversion attendent son retour.
-  $('masque').hidden = !m; $('lb').hidden = !b; $('go').hidden = $('sens').hidden = $('msg').hidden = m || b;
+  const src = vue === 'source', m = vue === 'masquer', b = vue === 'lb', ad = vue === 'ad', D = $('dyn'); $('source').hidden = !src; D.hidden = src || m || b || ad; D.replaceChildren();
+  // Les écrans de masquage, de load balancer et d'accès distant ont leurs propres boutons et messages : ceux de la conversion attendent son retour.
+  $('masque').hidden = !m; $('lb').hidden = !b; $('ad').hidden = !ad; $('go').hidden = $('sens').hidden = $('msg').hidden = m || b || ad;
   const s = sections().find(x => x[2].some(y => y[0] === vue)) || ['Résultat'], id = vue.startsWith('fichier-') ? 'fichier' : vue;
-  const [titre, desc] = TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || m || b || vue === 'interfaces' || res ? desc : '';
+  const [titre, desc] = TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || m || b || ad || vue === 'interfaces' || res ? desc : '';
   $('fil').textContent = `${s[0]} / ${$('titre').textContent}`; $('main').scrollTop = 0;
-  if (src || m || b) return;
+  if (src || m || b || ad) return;
   if (!res && vue !== 'interfaces') { D.append(el('div', 'box vide', el('p', '', 'Aucune conversion pour l\'instant.')), el('div', '', bouton('Aller à la conf source', () => aller('source')))); return; }
   VUES[id](D);
 }
@@ -420,6 +430,7 @@ const TITRES = {
   renommages: ['Renommages', 'Objets dont le nom a dû changer.'],
   fichier: ['Fichier', ''],
   lb: ['Conversion d\'un load balancer', 'Convertir une conf HAProxy, nginx ou Apache vers F5 LTM ou FortiADC. Cette conversion est à part : celle du pare-feu n\'est pas touchée.'],
+  ad: ['Conversion d\'un accès distant', 'Convertir le VPN SSL d\'un FortiGate vers F5 BIG-IP APM. La politique d\'accès se construit à la main, avec les étapes fournies : l\'accès reste fermé en attendant.'],
   masquer: ['Masquer une conf', 'Obtenir une copie sans secrets, noms ni adresses publiques, pour la partager. Donner ensemble les fichiers d\'une même conf, une marque à la fois. sw1tch n\'écrit rien sur le disque.'],
 };
 const rapport = () => bouton('Exporter le rapport (CSV)', report);
@@ -733,6 +744,46 @@ $('lb-pick').onclick = () => $('lb-file').click(); $('lb-file').onchange = e => 
 $('lb-in').oninput = () => { if (!$('lb-in').value.trim()) lf = []; if (!lf.length) $('lb-noms').textContent = $('lb-noms').title = ''; lchange(); }; $('lb-vider').onclick = () => { lsaisie('', ''); $('lb-in').focus(); }; $('lb-go').onclick = lconvertir;
 $('lb-sample').onclick = async () => { try { lsaisie((await api('/api/exemple/' + $('lb-ex').value)).text, 'Exemple ' + $('lb-ex').selectedOptions[0].text); await lconvertir(); } catch (e) { ldire(e.message, 'bad'); } };
 
+// ---- Accès distant : un écran à part. Le texte et les étapes vont ensemble.
+let ares = null, aturn = 0;
+const adire = (t, c) => $('ad-msg').replaceChildren(...(t ? [etat(t, c || 'mute')] : []));
+function achange() { aturn++; const avait = !!ares; ares = null; delete G.ad; $('ad-res').hidden = true; $('ad-res').replaceChildren(); adire(avait ? 'Saisie modifiée : cliquer sur Convertir.' : '', 'warn'); if (avait) menu(); }
+function asaisie(text, nom) { $('ad-in').value = text; $('ad-noms').textContent = $('ad-noms').title = nom; $('ad-vd').hidden = true; $('ad-vdom').replaceChildren(); achange(); }
+function aresultat(j) {
+  ares = j; const R = $('ad-res'), s = j.stats; R.hidden = false;
+  const S = (n, t) => el('div', n ? 'alarme' : '', el('b', n ? '' : 'mute', icone(n ? 'bad' : 'ok'), nb(n)), t);
+  const vd = $('ad-vdom'), choisi = vd.value; vd.replaceChildren(...j.vdoms.map(v => { const o = el('option', '', v); o.value = v; return o; })); if (j.vdoms.includes(choisi)) vd.value = choisi; $('ad-vd').hidden = j.vdoms.length < 2;
+  adire(j.alert, 'bad');
+  const bilan = boite('Synthèse', el('div', 'chiffres', S(s.blocked, 'accès bloqué(s)'), S(s.widened, 'accès élargi(s)'), el('div', '', el('b', s.other ? 'bad' : 'mute', icone(s.other ? 'bad' : 'ok'), nb(s.other)), 'autre(s) point(s) à régler')),
+    el('p', 'lus', ...[pl(s.policies, 'politique'), pl(s.portals, 'portail'), pl(s.servers, 'serveur') + ' d\'authentification', pl(s.verify, 'point') + ' à vérifier'].map(x => el('span', '', x))),
+    el('div', 'appl outils', el('span', '', 'Charger la conf, puis suivre les étapes : les deux fichiers vont ensemble.'), el('span', 'sp'), ...j.files.map(f => bouton('Télécharger ' + f.name, () => save(f.name, f.text))), bouton('Exporter le rapport (CSV)', () => save(j.report.name, j.report.text, 'text/csv;charset=utf-8'))));
+  const liste = el('ul', 'liste', ...j.todo.map(x => { const i = icone('bad'); i.classList.add('bad'); return el('li', '', i, el('div', '', el('div', '', el('b', 'bad', x.effect), el('span', 'mute', ` · ${x.where}${x.name ? ', ' + x.name : ''}`)), el('div', '', x.msg))); }));
+  const tab = el('div', 'appl outils'); tab.style.display = 'grid'; tab.style.gridTemplateColumns = 'minmax(0,1fr)';
+  R.replaceChildren(bilan, boite('À régler avant d\'ouvrir l\'accès', liste), boite('Détail par élément', tab), ...j.files.slice().reverse().map(lpre), lpre(j.report));
+  const marques = r => [etat(r.state, r.state === 'À la main' ? 'bad' : r.state === 'À vérifier' ? 'warn' : r.state === 'Reprise' ? 'ok' : 'mute'), ...(r.blocked ? [el('div', '', etat('Bloqué', 'bad'))] : []), ...(r.widened ? [el('div', '', etat('Accès élargi', 'bad'))] : [])];
+  tableau(tab, { id: 'ad', titre: 'Détail par élément', rows: j.rows, vide: 'Aucun élément.', large: 980,
+    filtres: [['Tout'], ['Bloqué', r => r.blocked], ['Accès élargi', r => r.widened], ...['À la main', 'À vérifier', 'Reprise', 'Sans effet', 'Info'].filter(e => j.rows.some(r => r.state === e)).map(e => [e, r => r.state === e])],
+    cols: [{ t: 'Type', w: 84, v: r => r.kind }, { t: 'Source', w: 128, v: r => r.from }, { t: 'Nom', w: 110, v: r => r.name }, { t: 'Résultat', w: 120, v: r => r.to }, { t: 'État', w: 124, v: r => r.state, c: marques }, { t: 'Détail', v: r => r.detail }] });
+  menu(); R.querySelector('h2').focus();
+}
+async function aconvertir() {
+  const text = $('ad-in').value; if (!text.trim()) { adire('Coller une conf ou charger l\'exemple.', 'warn'); return; }
+  achange(); const me = aturn; adire('Conversion en cours…');
+  try { const j = await api('/api/apm', { text, vdom: $('ad-vdom').value }); if (me === aturn) aresultat(j); }
+  catch (e) { if (me === aturn) adire('La conversion a échoué : ' + e.message, 'bad'); }
+}
+async function aouvrir(files) {
+  const lus = [];
+  for (const f of files) {
+    if (f.size > 60e6) { adire(f.name + ' dépasse 60 Mo.', 'bad'); return; }
+    try { lus.push(await texteDe(f)); } catch (e) { console.error(e); adire('Lecture impossible : ' + f.name + '.', 'bad'); return; }
+  }
+  if (lus.length) { asaisie(lus.join('\n'), files.map(f => f.name).join(', ')); await aconvertir(); }
+}
+$('ad-pick').onclick = () => $('ad-file').click(); $('ad-file').onchange = e => { aouvrir([...e.target.files]); e.target.value = ''; };
+$('ad-in').oninput = () => { $('ad-noms').textContent = $('ad-noms').title = ''; achange(); }; $('ad-go').onclick = $('ad-vdom').onchange = aconvertir;
+$('ad-sample').onclick = async () => { try { asaisie((await api('/api/exemple/apm')).text, 'Exemple'); await aconvertir(); } catch (e) { adire(e.message, 'bad'); } };
+
 for (const o in V) $('d-' + o).onclick = () => origine !== o && setDir(o);
 $('sample').onclick = async () => { try { const s = await api('/api/exemple/' + origine); setRows(s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; await convertir(); } catch (e) { msg(e.message, 'bad'); } };
 $('go').onclick = convertir; $('in').oninput = () => { $('noms').textContent = $('noms').title = ''; touched(); };
@@ -742,7 +793,7 @@ $('pick').onclick = () => $('file').click(); $('file').onchange = e => { read([.
 const fichiers = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 ondragover = e => { if (fichiers(e)) { e.preventDefault(); document.body.classList.add('depot'); } };
 ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove('depot'); };
-ondrop = e => { document.body.classList.remove('depot'); if (fichiers(e)) { e.preventDefault(); if (e.dataTransfer.files.length) (vue === 'masquer' ? ajouter : vue === 'lb' ? louvrir : read)([...e.dataTransfer.files]); } };
+ondrop = e => { document.body.classList.remove('depot'); if (fichiers(e)) { e.preventDefault(); if (e.dataTransfer.files.length) (vue === 'masquer' ? ajouter : vue === 'lb' ? louvrir : vue === 'ad' ? aouvrir : read)([...e.dataTransfer.files]); } };
 $('replier').onclick = () => replier(!document.body.classList.contains('replie'));
 $('saut').onclick = e => { e.preventDefault(); $('titre').focus(); };
 $('main').onclick = () => { if (etroit.matches) replier(true); };

@@ -44,8 +44,20 @@ pub struct Resultat {
 }
 
 /// Texte à montrer : un nom lu dans la conf ne doit ni agir sur le terminal ni couper une ligne du rapport.
-fn visible(s: &str) -> String {
+pub(crate) fn visible(s: &str) -> String {
     s.chars().filter(|c| !c.is_control() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).collect()
+}
+
+/// Rapport CSV, avec son en-tête.
+pub(crate) fn csv(lignes: Vec<[String; 6]>) -> String {
+    // Une cellule qui commence par = + - @ serait prise pour une formule.
+    let c = |s: &str| {
+        let s = visible(s);
+        format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@']) { "'" } else { "" }, s.replace('"', "\"\""))
+    };
+    let mut l: Vec<[String; 6]> = vec![["Type", "Source", "Nom", "Résultat", "État", "Détail"].map(String::from)];
+    l.extend(lignes);
+    "\u{feff}".to_string() + &l.iter().map(|r| r.iter().map(|x| c(x)).collect::<Vec<_>>().join(";")).collect::<Vec<_>>().join("\r\n")
 }
 
 /// Un vrai bloc HAProxy : « listen 443 ssl; » de nginx et « Listen 80 » d'Apache commencent comme une section.
@@ -183,14 +195,7 @@ impl Resultat {
     }
     /// Rapport CSV, mêmes colonnes que pour les pare-feu.
     pub fn rapport(&self) -> String {
-        // Une cellule qui commence par = + - @ serait prise pour une formule.
-        let c = |s: &str| {
-            let s = visible(s);
-            format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@']) { "'" } else { "" }, s.replace('"', "\"\""))
-        };
-        let mut l: Vec<[String; 6]> = vec![["Type", "Source", "Nom", "Résultat", "État", "Détail"].map(String::from)];
-        l.extend(self.cellules());
-        "\u{feff}".to_string() + &l.iter().map(|r| r.iter().map(|x| c(x)).collect::<Vec<_>>().join(";")).collect::<Vec<_>>().join("\r\n")
+        csv(self.cellules())
     }
     /// Lignes du rapport sans l'en-tête : type, source, nom, résultat, état, détail.
     pub fn cellules(&self) -> Vec<[String; 6]> {
@@ -231,22 +236,22 @@ impl Resultat {
 const MAX_NOM: usize = 63;
 
 /// Noms d'objets : caractères admis par la cible, jamais deux fois le même.
-struct Noms {
+pub(crate) struct Noms {
     point: bool,
     pris: HashSet<String>,
     /// Objets déjà écrits, pour partager deux réglages identiques.
     objets: HashMap<(String, String), String>,
 }
 impl Noms {
-    fn new(point: bool) -> Self {
+    pub(crate) fn new(point: bool) -> Self {
         Noms { point, pris: HashSet::new(), objets: HashMap::new() }
     }
     /// Le préfixe évite un nom qui commence par un chiffre ou un mot réservé.
-    fn propre(&self, s: &str) -> String {
+    pub(crate) fn propre(&self, s: &str) -> String {
         let s: String = s.chars().filter_map(sans_accent).collect();
         remplace_suites(&s, |c| !(c.is_ascii_alphanumeric() || c == '_' || c == '-' || self.point && c == '.'), '_')
     }
-    fn donner(&mut self, prefixe: &str, nom: &str) -> String {
+    pub(crate) fn donner(&mut self, prefixe: &str, nom: &str) -> String {
         let mut b = format!("{prefixe}{}", self.propre(nom));
         if b.len() > MAX_NOM {
             // La place d'un numéro est gardée : deux noms coupés au même endroit restent distincts.
@@ -272,7 +277,7 @@ impl Noms {
     }
 }
 /// Valeur entre guillemets : aucun caractère ne peut en sortir.
-fn cite(s: &str) -> String {
+pub(crate) fn cite(s: &str) -> String {
     let s: String = s.chars().filter(|c| !c.is_control()).collect();
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -283,10 +288,10 @@ fn secondes(ms: u64) -> u64 {
 fn est_v6(s: &str) -> bool {
     s.contains(':')
 }
-fn est_ip(s: &str) -> bool {
+pub(crate) fn est_ip(s: &str) -> bool {
     s.parse::<std::net::IpAddr>().is_ok()
 }
-fn nom_dns(s: &str) -> bool {
+pub(crate) fn nom_dns(s: &str) -> bool {
     !s.is_empty() && s != PLACE_A && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
 }
 /// Nom d'en-tête HTTP valide.

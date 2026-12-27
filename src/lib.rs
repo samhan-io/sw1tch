@@ -1,4 +1,4 @@
-//! Convertisseur de confs : pare-feu Stormshield SNS <-> FortiGate, load balancers HAProxy, nginx et Apache -> F5 LTM et FortiADC (`adc`).
+//! Convertisseur de confs : pare-feu Stormshield SNS <-> FortiGate, load balancers HAProxy, nginx et Apache -> F5 LTM et FortiADC (`adc`), VPN SSL FortiGate -> F5 APM (`apm`).
 //!
 //! Chaque conf est lue vers un modèle commun, puis écrite dans l'autre syntaxe.
 //! Le modèle raisonne AVANT NAT, comme Stormshield : une règle qui publie un serveur
@@ -11,6 +11,7 @@
 pub mod acces;
 pub(crate) mod acces_cible;
 pub mod adc;
+pub mod apm;
 pub mod audit;
 pub mod cible;
 pub mod controle;
