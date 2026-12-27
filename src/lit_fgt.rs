@@ -33,6 +33,23 @@ impl Noeud {
 pub(crate) struct Arbre {
     pub(crate) n: Vec<Noeud>,
     mal_fermes: usize,
+    /// Endroits où un « next » ou un « end » manque.
+    doutes: Vec<String>,
+}
+/// Débuts de nom d'une section complète : jamais ouverte dans une autre section.
+const RACINES: &[&str] = &["system", "firewall", "vpn", "user", "router", "log", "webfilter", "antivirus", "ips", "application", "wireless-controller", "switch-controller", "web-proxy", "dnsfilter", "emailfilter", "endpoint-control", "authentication"];
+/// Bloc ouvert pendant la lecture.
+struct Ouvert {
+    k: usize,
+    edit: bool,
+    /// Fichier, « global » ou VDOM : seuls endroits où s'ouvre une section complète.
+    racine: bool,
+    lieu: String,
+}
+/// Nom montrable dans le rapport : une ligne abîmée peut y mettre un secret.
+fn montrable(s: &str) -> String {
+    let ok = !s.is_empty() && s.chars().count() <= 40 && s.chars().all(|c| est_mot(c) || matches!(c, '-' | '.' | ' ')) && !crate::masque_listes::cle_tres_secrete(s);
+    if ok { s.into() } else { "…".into() }
 }
 
 pub(crate) fn guillemet_ouvert(s: &str) -> bool {
@@ -93,8 +110,8 @@ fn mots(l: &str) -> Vec<String> {
 impl Arbre {
     pub(crate) fn lire(texte: &str) -> Arbre {
         let mut n = vec![Noeud::default()];
-        // (noeud, est un « edit »)
-        let mut pile: Vec<(usize, bool)> = vec![(0, false)];
+        let mut pile = vec![Ouvert { k: 0, edit: false, racine: true, lieu: String::new() }];
+        let mut doutes: Vec<String> = vec![];
         let mut bad = 0;
         let lignes: Vec<&str> = texte.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
         let mut i = 0;
@@ -115,34 +132,53 @@ impl Arbre {
                 }
             }
             let tk = mots(&ln);
-            let cur = pile.last().unwrap().0;
+            // Un « next » ou un « end » manque : la suite est lue à sa place, mais rien ne dit où finissait ce qui précède.
+            match tk.first().map(String::as_str) {
+                Some("edit") if pile.last().is_some_and(|p| p.edit) => {
+                    let p = pile.pop().unwrap();
+                    doutes.push(format!("{} : « next » manquant", p.lieu));
+                }
+                Some("edit") if pile.len() == 1 => doutes.push("entrée « edit » hors de toute section, non lue".into()),
+                Some("config") if !pile.last().unwrap().racine && tk.len() > 2 && RACINES.contains(&tk[1].as_str()) => {
+                    doutes.push(format!("{} : « end » manquant", pile.last().unwrap().lieu));
+                    while !pile.last().unwrap().racine {
+                        pile.pop();
+                    }
+                }
+                _ => {}
+            }
+            let cur = pile.last().unwrap().k;
             let reste = |d: usize| tk.iter().skip(d).cloned().collect::<Vec<_>>();
             let cle = || tk.get(1).cloned().unwrap_or_default();
             match tk.first().map(String::as_str) {
                 Some("config") => {
                     n.push(Noeud::default());
                     let k = n.len() - 1;
-                    n[cur].cfg.push((reste(1).join(" "), k));
-                    pile.push((k, false));
+                    let nom = reste(1).join(" ");
+                    let haut = pile.last().map_or("", |p| p.lieu.as_str());
+                    let lieu = if haut.is_empty() { montrable(&nom) } else { format!("{haut}, {}", montrable(&nom)) };
+                    pile.push(Ouvert { k, edit: false, racine: cur == 0 && nom == "global", lieu });
+                    n[cur].cfg.push((nom, k));
                 }
                 Some("edit") => {
                     n.push(Noeud { nom: reste(1).join(" "), ..Default::default() });
                     let k = n.len() - 1;
                     n[cur].edits.push(k);
-                    pile.push((k, true));
+                    let lieu = format!("{} {}", pile.last().map_or("", |p| p.lieu.as_str()), montrable(&n[k].nom));
+                    pile.push(Ouvert { k, edit: true, racine: pile.len() == 2 && pile[1].lieu == "vdom", lieu });
                 }
                 Some("next") => {
-                    if pile.last().unwrap().1 {
+                    if pile.last().unwrap().edit {
                         pile.pop();
                     } else {
                         bad += 1;
                     }
                 }
                 Some("end") => {
-                    if pile.last().unwrap().1 {
+                    if pile.last().unwrap().edit {
                         pile.pop();
                     }
-                    if pile.len() > 1 && !pile.last().unwrap().1 {
+                    if pile.len() > 1 && !pile.last().unwrap().edit {
                         pile.pop();
                     } else {
                         bad += 1;
@@ -155,7 +191,7 @@ impl Arbre {
                 _ => {}
             }
         }
-        Arbre { mal_fermes: bad + pile.len() - 1, n }
+        Arbre { mal_fermes: bad + pile.len() - 1, n, doutes: uniq(doutes) }
     }
     pub(crate) fn vdoms(&self) -> Vec<String> {
         uniq(
@@ -229,6 +265,9 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
     let t = Arbre::lire(texte);
     if t.mal_fermes > 0 {
         ir.point("verify", "Fichier", "Blocs config/edit mal fermés : la conf est peut-être tronquée.");
+    }
+    if !t.doutes.is_empty() {
+        ir.point("manual", "Fichier", format!("{RISQUE}conf lue avec un doute : {}. Repartir d'une sauvegarde de l'équipement.", premiers(&t.doutes, 12)));
     }
     let vd = t.vdoms();
     let mut secs: Vec<&(String, usize)> = vec![];

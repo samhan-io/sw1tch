@@ -4,15 +4,15 @@ sw1tch n'a pas d'installeur : on le décompresse et on le lance.
 
 ## Télécharger et lancer
 
-Dernière version : [0.1.0](https://github.com/samhan-io/sw1tch/releases/tag/v0.1.0). On peut aussi [compiler depuis les sources](../aide/compiler.md).
+Dernière version : [0.1.1](https://github.com/samhan-io/sw1tch/releases/tag/v0.1.1). On peut aussi [compiler depuis les sources](../aide/compiler.md).
 
 Les fichiers sont sur la page [Releases](https://github.com/samhan-io/sw1tch/releases).
 
-1. Télécharger `sw1tch-v0.1.0-windows-x64.zip` (Windows 64 bits, Intel ou AMD) et le fichier `SHA256SUMS`.
+1. Télécharger `sw1tch-v0.1.1-windows-x64.zip` (Windows 64 bits, Intel ou AMD) et le fichier `SHA256SUMS`.
 2. Vérifier la somme, dans PowerShell, dans le dossier des téléchargements :
 
     ```powershell
-    Get-FileHash .\sw1tch-v0.1.0-windows-x64.zip -Algorithm SHA256
+    Get-FileHash .\sw1tch-v0.1.1-windows-x64.zip -Algorithm SHA256
     Get-Content .\SHA256SUMS
     ```
 

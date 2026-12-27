@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 0.1.1 (27 décembre 2026)
+
+Correction conseillée à tous ceux qui convertissent une conf FortiGate.
+
+- FortiGate : si un `next` ou un `end` manque dans la conf (copier-coller incomplet, fichier abîmé), les règles suivantes disparaissaient sans alerte. Elles sont maintenant lues à leur place, et l'endroit du doute sort en tête du rapport, avec le code de retour 2. Une sauvegarde normale n'était pas touchée.
+
 ## 0.1.0 (27 décembre 2026)
 
 Première version à télécharger, pour Windows, Linux et macOS. Un seul programme, rien à installer, rien ne sort du PC.

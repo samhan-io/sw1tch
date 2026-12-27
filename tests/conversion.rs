@@ -525,3 +525,19 @@ fn fortios_branche_recommandee() {
     assert!(r.hors_branche && r.rapport().contains("branche recommandée"));
     assert!(!ex_fgt().hors_branche && !ex_fgt().rapport().contains("Version de FortiOS"));
 }
+/// Un « next » ou un « end » oublié ne fait perdre aucune règle, et c'est signalé.
+#[test]
+fn next_ou_end_manquant() {
+    let regle = |n: u8, a: &str| format!(" edit {n}\n set srcintf \"any\"\n set dstintf \"any\"\n set srcaddr \"all\"\n set dstaddr \"all\"\n set schedule \"always\"\n set service \"ALL\"\n set action {a}\n");
+    let actions = |r: &Resultat| r.ir.rules.iter().map(|x| x.pass).collect::<Vec<_>>();
+    let r = fgt(&format!("config firewall policy\n{}{} next\n{} next\nend\n", regle(1, "deny"), regle(2, "accept"), regle(3, "deny")));
+    assert_eq!(actions(&r), [false, true, false]);
+    assert!(r.risques().count() == 1 && r.rapport().contains("firewall policy 1 : « next » manquant"), "{}", r.rapport());
+    for avant in ["config firewall address\n edit \"X\"\n set subnet 192.0.2.20 255.255.255.255\n next\n", "config firewall address\n edit \"X\"\n set subnet 192.0.2.20 255.255.255.255\n", "config system global\n set hostname \"fw\"\n"] {
+        let r = fgt(&format!("{avant}config firewall policy\n{} next\nend\n", regle(1, "deny")));
+        assert_eq!(actions(&r), [false], "{avant}");
+        assert!(r.risques().count() == 1 && r.rapport().contains("« end » manquant"), "{avant}\n{}", r.rapport());
+    }
+    // Sans oubli : aucune alerte.
+    assert_eq!(ex_fgt().ir.issues.iter().filter(|p| p.msg.contains("avec un doute")).count(), 0);
+}
