@@ -8,6 +8,7 @@
 //! traduite fidèlement reste ACTIVE, avec « any » à la place de ce qui manque, et elle est
 //! signalée (sévérité `manual`). Voir `Ir::completer` pour les cas où « any » est exclu.
 
+pub mod adc;
 pub mod audit;
 pub mod cible;
 pub mod controle;

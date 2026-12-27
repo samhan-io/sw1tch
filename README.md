@@ -18,7 +18,7 @@ Première conversion disponible : règles, interfaces et tunnels IPsec de pare-f
 |---|---|---|
 | Stormshield ⇄ FortiGate : règles, NAT, interfaces, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : BGP et OSPF | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
-| HAProxy → F5 LTM, FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | En cours |
+| HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible en ligne de commande, en bêta |
 | SonicWall, Sophos, Palo Alto, OPNsense, pfSense | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
 | nginx, Apache → F5 LTM, FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Prévu |
 
@@ -144,6 +144,21 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : l'accès de
 - Les sauvegardes Stormshield `.na` ne sont pas lisibles : exporter en CSV.
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
 - La contre-vérification couvre le filtrage et le NAT, par échantillonnage : elle repère des erreurs, elle ne prouve pas leur absence. Sans adresses d'interfaces, elle est moins sûre.
+
+## Répartiteurs de charge : HAProxy vers F5 LTM et FortiADC
+
+```
+sw1tch adc haproxy.cfg --vers f5 --sortie resultat
+sw1tch adc haproxy.cfg --vers fortiadc --sortie resultat
+```
+
+Services, pools, serveurs, contrôles de santé, persistance, redirections, en-têtes et règles d'accès sont traduits. En ligne de commande seulement pour l'instant. Commencer par `rapport-migration.csv` : sa première ligne compte les trafics bloqués, les accès élargis et les autres points à régler.
+
+- **Authentification : bloquée.** Une page protégée par mot de passe ou par certificat client obligatoire ne peut pas être reprise. La cible refuse ce trafic, au même endroit que dans HAProxy, jusqu'à ce que la protection y soit refaite.
+- **Autres protections perdues : ouvertes et signalées.** Une liste d'adresses rangée dans un fichier à part, par exemple, n'est pas lue : le service sort ouvert à tous, avec « accès élargi » dans le rapport. **À régler avant la mise en production.**
+- **Mots de passe et clés** des réglages prévus pour ne sont jamais recopiés. Les certificats sont à importer à la main. Un jeton écrit dans une adresse de page (`/sonde/<jeton>`) ressemble à une page ordinaire : il est recopié. Le chercher avant de partager le résultat.
+- Vers FortiADC, le nom du certificat des serveurs n'est pas contrôlé, et c'est signalé.
+- Rien n'a encore été chargé sur un vrai BIG-IP ou FortiADC.
 
 ## Partager une conf sans la dévoiler
 

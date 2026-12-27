@@ -1,6 +1,6 @@
 use sw1tch::modele::RISQUE;
 use sw1tch::outils::{chiffres, cidr};
-use sw1tch::{cible, completer, convertir, detecter, serveur, LigneIface, Options};
+use sw1tch::{adc, cible, completer, convertir, detecter, serveur, LigneIface, Options};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -32,6 +32,10 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, en local.
       --prives                         masque aussi les adresses privées
       --table                          écrit aussi la table de correspondance, à NE PAS partager
 
+  sw1tch adc FICHIER --vers CIBLE      convertit une conf HAProxy vers f5 (BIG-IP LTM) ou fortiadc
+      --sortie DOSSIER                 où écrire le résultat (dossier courant par défaut)
+      --ecraser                        remplace les fichiers déjà présents
+
   Code de retour : 0 terminé, 1 erreur, 2 accès élargi, blocage perdu, port cible absent
                    ou donné deux fois, version de FortiOS non recommandée (à lire avant tout import).";
 
@@ -51,6 +55,7 @@ fn lancer(args: &[String]) -> Result<u8, String> {
     match args.first().map(String::as_str) {
         Some("convertir") => ligne_de_commande(&args[1..]),
         Some("masquer") => masquer(&args[1..]),
+        Some("adc") => repartiteur(&args[1..]),
         Some("--aide" | "-h" | "--help" | "/?") => {
             println!("{AIDE}");
             Ok(0)
@@ -303,4 +308,43 @@ fn masquer(args: &[String]) -> Result<u8, String> {
     }
     println!("Relire les copies avant de les partager.");
     Ok(0)
+}
+
+/// `sw1tch adc` : répartiteurs de charge.
+fn repartiteur(args: &[String]) -> Result<u8, String> {
+    let (mut cible, mut sortie, mut ecraser, mut fichier, mut it) = (None, PathBuf::from("."), false, None, args.iter());
+    while let Some(a) = it.next() {
+        let mut v = || it.next().cloned().ok_or(format!("{a} attend une valeur"));
+        match a.as_str() {
+            "--vers" => cible = Some(adc::Cible::lire(&v()?).ok_or("--vers attend f5 ou fortiadc")?),
+            "--sortie" => sortie = v()?.into(),
+            "--ecraser" => ecraser = true,
+            x if x.starts_with("--") => return Err(format!("option inconnue « {x} ». Voir sw1tch --aide")),
+            x if fichier.is_none() => fichier = Some(PathBuf::from(x)),
+            _ => return Err("un seul fichier à la fois. Voir sw1tch --aide".into()),
+        }
+    }
+    let fichier = fichier.ok_or("aucun fichier à convertir. Voir sw1tch --aide")?;
+    let r = adc::convertir(&lire(&fichier)?, cible.ok_or("--vers est obligatoire : f5 ou fortiadc")?)?;
+    let ecrits = [(sortie.join(r.fichier.nom), r.fichier.texte.clone()), (sortie.join("rapport-migration.csv"), r.rapport())];
+    if let Some((f, _)) = ecrits.iter().find(|(f, _)| !ecraser && f.exists()) {
+        return Err(format!("{} existe déjà. Choisir un autre dossier avec --sortie, ou ajouter --ecraser", f.display()));
+    }
+    std::fs::create_dir_all(&sortie).map_err(|e| format!("{} : {e}", sortie.display()))?;
+    for (f, t) in &ecrits {
+        std::fs::write(f, t).map_err(|e| format!("{} : {e}", f.display()))?;
+        println!("Écrit : {}", f.display());
+    }
+    println!("{} service(s) et {} pool(s) repris, {} point(s) à vérifier.", r.adc.services.len(), r.adc.pools.len(), r.a_verifier());
+    let l = r.a_regler();
+    if l.is_empty() {
+        println!("À relire, puis à essayer sur un équipement de test.");
+        return Ok(0);
+    }
+    let [bloques, elargis, autres] = r.bilan();
+    eprintln!("ATTENTION, avant la mise en production : {bloques} trafic(s) bloqué(s), {elargis} accès élargi(s), {autres} autre(s) point(s). Détail en tête du rapport :");
+    for (lieu, nom, m) in &l {
+        eprintln!("  {lieu}{}{nom} : {m}", if nom.is_empty() { "" } else { ", " });
+    }
+    Ok(2)
 }

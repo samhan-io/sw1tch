@@ -28,11 +28,17 @@ Stormshield ⇄ FortiGate, dans les deux sens.
 | Tunnels IPsec site à site | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
 | BGP et OSPF en IPv4 | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés |
 
+Répartiteurs de charge, en ligne de commande.
+
+| Fonction | Avancement | Il manque |
+|---|---|---|
+| HAProxy → F5 LTM et FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement, et l'interface. Les pages protégées par mot de passe sont bloquées, à refaire à la main |
+
 ## En cours
 
 | Fonction | Avancement | Contenu |
 |---|---|---|
-| HAProxy → F5 LTM et FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Première conversion hors pare-feu. |
+| SD-WAN | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Vraie conversion entre Stormshield et FortiGate. Aujourd'hui, une bonne partie est à refaire à la main. |
 
 ## En attente d'un fichier de test
 
