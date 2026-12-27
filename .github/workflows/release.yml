@@ -1,9 +1,11 @@
 name: Release
 
-# Un tag vX.Y.Z prépare une release en brouillon. La publication reste manuelle.
+# Un tag vX.Y.Z prépare une release en brouillon, avec Windows, Linux et macOS ensemble : s'il en manque un, rien n'est créé.
+# La publication reste manuelle. Lancé à la main, tout est fabriqué et vérifié, sans release.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,17 +13,25 @@ permissions:
 jobs:
   version:
     runs-on: ubuntu-latest
+    outputs:
+      nom: ${{ steps.lire.outputs.nom }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Le tag doit correspondre à la version de Cargo.toml
+      - name: Le tag, Cargo.toml et NOUVEAUTES.md doivent donner la même version
+        id: lire
         run: |
           version=$(sed -n '/^\[package\]/,/^\[[a-z]/ s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::Le tag $GITHUB_REF_NAME ne correspond pas à la version $version de Cargo.toml."
             exit 1
           fi
+          if ! grep -qE "^## ${version//./\\.}( |\$)" NOUVEAUTES.md; then
+            echo "::error::NOUVEAUTES.md n'a pas de partie « ## $version »."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then echo "nom=v$version"; else echo "nom=v$version-essai"; fi >> "$GITHUB_OUTPUT"
 
   compilation:
     needs: version
@@ -41,6 +51,7 @@ jobs:
     env:
       CIBLE: ${{ matrix.cible }}
       NOM: ${{ matrix.nom }}
+      VERSION: ${{ needs.version.outputs.nom }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,9 +76,11 @@ jobs:
           file "target/$CIBLE/release/sw1tch" | grep -Eq 'static(ally|-pie) linked'
       - name: Préparer l'archive
         run: |
-          dossier="sw1tch-$GITHUB_REF_NAME-$NOM"
+          dossier="sw1tch-$VERSION-$NOM"
           mkdir -p "$dossier" dist
-          cp README.md LICENSE "$dossier/"
+          cp README.md NOUVEAUTES.md LICENSE "$dossier/"
+          cp docs/installer.md "$dossier/INSTALLER.md"
+          cp -r exemples "$dossier/"
           if [ "$RUNNER_OS" = Windows ]; then
             cp "target/$CIBLE/release/sw1tch.exe" "$dossier/"
             7z a -tzip "dist/$dossier.zip" "$dossier"
@@ -75,28 +88,74 @@ jobs:
             cp "target/$CIBLE/release/sw1tch" "$dossier/"
             tar -czf "dist/$dossier.tar.gz" "$dossier"
           fi
+      - name: Essayer le programme de l'archive
+        run: |
+          mkdir essai && cd essai
+          if [ "$RUNNER_OS" = Windows ]; then 7z x ../dist/*.zip > /dev/null; else tar -xzf ../dist/*.tar.gz; fi
+          cd "sw1tch-$VERSION-$NOM"
+          if [ "$NOM" = macos-x64 ] && ! arch -x86_64 /usr/bin/true 2> /dev/null; then
+            echo "::warning::Programme pour Mac Intel non essayé : cette machine ne sait pas le lancer."
+            file sw1tch | grep -q x86_64
+            exit 0
+          fi
+          ./sw1tch --version | grep -Fx "sw1tch $(echo "$VERSION" | sed 's/^v//; s/-essai$//')"
+          # Code 2 : converti, avec des points à régler. C'est normal sur les exemples.
+          lancer() { ./sw1tch "$@" > /dev/null || [ $? -eq 2 ]; }
+          lancer convertir exemples/stormshield.txt --sortie s1
+          lancer convertir exemples/fortigate.txt --sortie s2
+          lancer adc exemples/nginx.conf --vers f5 --sortie s3
+          for d in s1 s2 s3; do test -n "$(ls "$d")"; done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ matrix.nom }}
           path: dist/*
           if-no-files-found: error
 
-  brouillon:
-    needs: compilation
+  sommes:
+    needs: [version, compilation]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.nom }}
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           path: dist
           merge-multiple: true
-      - name: Sommes SHA-256
+      - name: Les quatre archives, puis leurs sommes SHA-256
         run: |
           cd dist
+          for a in windows-x64.zip linux-x64.tar.gz macos-arm64.tar.gz macos-x64.tar.gz; do
+            test -s "sw1tch-$VERSION-$a" || { echo "::error::Il manque $a."; exit 1; }
+          done
           sha256sum sw1tch-* > SHA256SUMS
-          cat SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: SHA256SUMS
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+
+  brouillon:
+    if: github.ref_type == 'tag'
+    needs: [version, sommes]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: dist
+          merge-multiple: true
       - name: Créer la release en brouillon
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "sw1tch $GITHUB_REF_NAME" --generate-notes
+          VERSION: ${{ needs.version.outputs.nom }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          awk -v v="${VERSION#v}" '/^## /{p = ($2 == v); next} p' NOUVEAUTES.md > notes.md
+          test -s notes.md
+          gh release create "$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "sw1tch $VERSION" --notes-file notes.md

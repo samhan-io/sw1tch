@@ -6,7 +6,7 @@ sw1tch est un seul programme. Il n'y a pas d'installeur : on le décompresse et 
 
 ## Choisir le fichier
 
-Les fichiers sont sur la page [Releases](https://github.com/samhan-io/sw1tch/releases). Si la page est vide, aucune version n'est encore publiée : [compiler soi-même](../README.md#compiler-et-tester).
+Les fichiers sont sur la page [Releases](https://github.com/samhan-io/sw1tch/releases). Si la page est vide, aucune version n'est encore publiée : [compiler soi-même](https://github.com/samhan-io/sw1tch#compiler-et-tester).
 
 `X.Y.Z` est le numéro de version.
 
@@ -18,6 +18,8 @@ Les fichiers sont sur la page [Releases](https://github.com/samhan-io/sw1tch/rel
 | macOS, processeur Intel | `sw1tch-vX.Y.Z-macos-x64.tar.gz` |
 
 Télécharger aussi le fichier `SHA256SUMS`, dans le même dossier.
+
+Chaque version sort en même temps pour les trois systèmes. Ce qui change est dans [NOUVEAUTES.md](https://github.com/samhan-io/sw1tch/blob/main/NOUVEAUTES.md).
 
 ## Vérifier la somme SHA-256
 
