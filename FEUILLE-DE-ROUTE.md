@@ -26,12 +26,12 @@ Stormshield ⇄ FortiGate, dans les deux sens.
 | Interfaces, VLAN et agrégats | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
 | Zones, ponts, PPPoE, DHCP, liens redondants | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. VRF, VRRP, Wi-Fi, EMAC VLAN et QinQ sont seulement signalés dans le rapport |
 | Tunnels IPsec site à site | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
+| BGP et OSPF en IPv4 | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés |
 
 ## En cours
 
 | Fonction | Avancement | Contenu |
 |---|---|---|
-| BGP et OSPF | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Dans les deux sens, Stormshield ⇄ FortiGate. |
 | HAProxy → F5 LTM et FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Première conversion hors pare-feu. |
 
 ## En attente d'un fichier de test

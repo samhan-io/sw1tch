@@ -220,12 +220,35 @@ fn routes_de(ir: &Ir, t: &Tunnel, distant: &[Iv]) -> Vec<Iv> {
 pub fn exceptions(ir: &Ir, t: &Tunnel) -> Vec<Iv> {
     exceptions_de(ir, t, &t.reseaux(true))
 }
+/// Réseaux joints par un tunnel, actif ou à rallumer : une route « blackhole » Stormshield les couperait.
+pub fn a_ne_pas_couper(ir: &Ir) -> Vec<Iv> {
+    merge(&ir.tunnels.iter().filter(|t| !t.arret).flat_map(|t| {
+        let (vers, distant) = (merge(&routes_vers(ir, t)), t.reseaux(true));
+        let tout = distant.is_empty() || distant == [TOUT];
+        match (vers.is_empty(), tout) {
+            (_, true) if vers.is_empty() || crate::routage::apprend_par(ir, &t.nom) => [vers, crate::routage::appris(ir, &t.nom)].concat(),
+            (true, false) => distant,
+            (_, true) => vers,
+            (false, false) => inter(&vers, &distant),
+        }
+    }).collect::<Vec<_>>())
+}
 /// Réseaux qu'aucun tunnel actif ne porte plus sur Stormshield : à y bloquer, pour que rien ne parte en clair.
 pub fn a_bloquer(ir: &Ir) -> Vec<Iv> {
     let actifs: Vec<Iv> = ir.tunnels.iter().filter(|t| !t.coupe()).flat_map(|t| routes_par(ir, t)).collect();
     let mut o = vec![];
     for t in ir.tunnels.iter().filter(|t| t.coupe() && !t.arret) {
-        let (vers, lus) = (merge(&routes_vers(ir, t)), t.reseaux(true));
+        let (mut vers, lus) = (merge(&routes_vers(ir, t)), t.reseaux(true));
+        // Une route vers le seul voisin BGP ne dit pas ce que ce voisin annonce.
+        if crate::routage::apprend_par(ir, &t.nom) && (lus.is_empty() || lus == [TOUT]) {
+            vers = merge(&[vers, crate::routage::appris(ir, &t.nom)].concat());
+            let exc = exceptions_de(ir, t, &vers);
+            o.extend(if vers.is_empty() || vers == [TOUT] { vec![] } else if exc.is_empty() { vers } else { inter(&vers, &invert(&exc)) });
+            continue;
+        }
+        if vers.is_empty() {
+            vers = crate::routage::appris(ir, &t.nom);
+        }
         // Phase 2 illisible ou « tout » : les routes disent ce qui passait par ce tunnel.
         let l = if lus.is_empty() || lus == [TOUT] { vers } else { lus };
         if !l.is_empty() && l != [TOUT] {
@@ -233,6 +256,47 @@ pub fn a_bloquer(ir: &Ir) -> Vec<Iv> {
         }
     }
     if actifs.is_empty() { merge(&o) } else { inter(&o, &invert(&merge(&actifs))) }
+}
+/// Tunnels coupés dont les réseaux, appris par routage dynamique, ne sont pas connus d'avance :
+/// rien ne peut les bloquer par leur adresse, et la route par défaut les enverrait en clair.
+#[derive(Default)]
+pub struct Fuites {
+    pub tunnels: Vec<String>,
+    /// Règles qui menaient à ces tunnels et en même temps à une autre interface : à fermer.
+    pub fermer: HashSet<usize>,
+    /// Règles vers Internet seul, laissées ouvertes : elles laisseraient sortir ce trafic.
+    pub restent: Vec<usize>,
+}
+pub fn fuites(ir: &Ir) -> Fuites {
+    let l: Vec<&Tunnel> = ir.tunnels.iter().filter(|t| {
+        let lus = t.reseaux(true);
+        t.coupe() && !t.arret && (lus.is_empty() || lus == [TOUT]) && crate::routage::inconnus(ir, &t.nom)
+    }).collect();
+    let mut o = Fuites { tunnels: l.iter().map(|t| t.nom.clone()).collect(), ..Default::default() };
+    if l.is_empty() {
+        return o;
+    }
+    let connus = ir.ifaces.values().filter(|i| i.genre != TypeIf::Tunnel).flat_map(|i| i.ip.iter().chain(&i.secondaires).copied()).chain(ir.routes.iter().filter(|r| r.on && r.len > 0).map(|r| (r.net, r.len)));
+    let connus: Vec<Iv> = connus.map(|(a, n)| (net_start(a, n), net_start(a, n) + taille(n) - 1)).chain(a_bloquer(ir)).collect();
+    let inconnu = invert(&merge(&connus));
+    let locaux = merge(&l.iter().flat_map(|t| { let v = t.reseaux(false); if v.is_empty() { vec![TOUT] } else { v } }).collect::<Vec<_>>());
+    let r = Resolveur::new(ir);
+    let touche = |c: Cote, v: &[Iv]| !c.op.is_empty() || !inter(&c.iv, v).is_empty();
+    for (k, x) in ir.rules.iter().enumerate().filter(|(_, x)| x.on && x.pass && !x.vide) {
+        // Ce qui arrive d'un tunnel ou d'Internet n'est pas du trafic interne qui part en clair.
+        if !x.sif.is_empty() && x.sif.iter().all(|i| ir.tunnel(i).is_some() || ir.est_wan(i)) {
+            continue;
+        }
+        if !touche(r.cote(&x.src, x.src_neg), &locaux) || !touche(r.cote(&x.dst, x.dst_neg), &inconnu) {
+            continue;
+        }
+        if x.dif.is_empty() || x.dif.iter().any(|i| o.tunnels.contains(i)) {
+            o.fermer.insert(k);
+        } else if x.dif.iter().any(|i| ir.est_wan(i)) {
+            o.restent.push(k);
+        }
+    }
+    o
 }
 fn exceptions_de(ir: &Ir, t: &Tunnel, distant: &[Iv]) -> Vec<Iv> {
     let mut table: Vec<(i64, i64, bool)> = ir.ifaces.values().flat_map(|i| i.ip.into_iter().chain(i.secondaires.iter().copied())).map(|(a, l)| (net_start(a, l), l, false)).collect();
@@ -698,6 +762,7 @@ pub fn stormshield(ir: &Ir, slot: i64, points: &mut Vec<Point>) -> (Fichier, Vec
     let [mut objets, mut profils, mut pairs, mut cles]: [Vec<String>; 4] = Default::default();
     let mut lignes: Vec<(i64, String)> = vec![];
     let mut traces = vec![];
+    let fuites = fuites(ir);
     let (mut noms, mut vus) = (Nommeur::new(24, true), HashSet::new());
     let mut objet = |v: Iv| {
         let ip = |x: i64| n2ip(x).replace('.', "_");
@@ -795,7 +860,11 @@ pub fn stormshield(ir: &Ir, slot: i64, points: &mut Vec<Point>) -> (Fichier, Vec
                 suivi.flag("info", format!("{nb} lignes de politique IPsec, une par couple de réseaux."));
             }
         }
-        traces.push(trace(&suivi, format!("Correspondant {n}")));
+        let mut x = trace(&suivi, format!("Correspondant {n}"));
+        if fuites.tunnels.contains(&t.nom) && !fuites.restent.is_empty() {
+            x.effet = "Trafic en clair possible";
+        }
+        traces.push(x);
     }
     let mut o = objets;
     if !pairs.is_empty() {

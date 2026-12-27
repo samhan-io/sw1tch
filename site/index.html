@@ -330,12 +330,12 @@ tbody td{border-left:4px solid var(--line)}
 <li><strong>Interfaces, VLAN et agrégats</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement.</span></li>
 <li><strong>Zones, ponts, PPPoE, DHCP, liens redondants</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. VRF, VRRP, Wi-Fi, EMAC VLAN et QinQ sont seulement signalés.</span></li>
 <li><strong>Tunnels IPsec site à site</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement.</span></li>
+<li><strong>BGP et OSPF en IPv4</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés.</span></li>
 </ul>
 </div>
 <div class="groupe">
 <h3>En cours</h3>
 <ul class="rm">
-<li><strong>BGP et OSPF</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi">Dans les deux sens, Stormshield ⇄ FortiGate.</span></li>
 <li><strong>HAProxy → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi">Première conversion hors pare-feu.</span></li>
 <li><strong>Masquage d'une conf</strong><span class="av mute">sans jauge</span><span class="quoi">Remplacer adresses, noms et secrets avant de partager un fichier. Disponible en ligne de commande, à ajouter dans l'interface.</span></li>
 <li><strong>Installation simple</strong><span class="av mute">sans jauge</span><span class="quoi">Fichiers prêts pour Windows, Linux et macOS, avec leur empreinte SHA-256.</span></li>
@@ -403,7 +403,7 @@ tbody td{border-left:4px solid var(--line)}
 <h2>À savoir avant d'importer</h2>
 <p class="lead"><strong>Bêta.</strong> Testée sur des confs fictives, jamais sur un équipement réel. Tout relire, et passer par un équipement de test avant la production.</p>
 <ul class="limites">
-<li>Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), utilisateurs, plannings, profils de sécurité, IPv6, routage dynamique, serveurs DHCP.</li>
+<li>Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), utilisateurs, plannings, profils de sécurité, IPv6, RIP et IS-IS.</li>
 <li>À refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN.</li>
 <li>Le port physique n'est jamais deviné : indiquez son nom sur la cible.</li>
 <li>Les commandes d'interfaces et les tunnels n'ont pas été essayés sur un équipement réel. Vérifier l'adresse des ports avant l'import pour ne pas perdre l'accès.</li>

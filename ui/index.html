@@ -191,6 +191,7 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
             <label id="vwrap" hidden>VDOM <select id="vdom"></select></label>
             <label class="fos" hidden>FortiOS visé <input id="fos" type="text" placeholder="7.6"></label>
             <label class="fos">Modèle cible <input id="mod" type="text"></label>
+            <label id="vsns" class="fos" hidden>SNS visé <input id="sns" type="text" placeholder="4.8"></label>
             <label id="swrap" hidden>Politique n° <input id="slot" type="number" min="1" max="10" value="9"></label>
           </div>
           <p class="note" id="hint"></p>
@@ -506,7 +507,7 @@ function touched() { turn++; if (res && !stale) { stale = true; msg(PERIME, 'war
 function setDir(d, keep) {
   dir = d; for (const k of ['sns', 'fgt']) $('d-' + k).setAttribute('aria-pressed', k === d);
   $('t-in').textContent = 'Conf ' + V[d]; $('hint').textContent = HINT[d]; $('sens').textContent = `${V[d]} → ${V[autre(d)]}`;
-  $('swrap').hidden = d === 'sns'; $('fos').parentNode.hidden = d !== 'sns'; $('vwrap').hidden = true;
+  $('swrap').hidden = d === 'sns'; $('fos').parentNode.hidden = d !== 'sns'; $('vsns').hidden = d === 'sns'; $('vwrap').hidden = true;
   $('mod').placeholder = d === 'sns' ? '100F' : '';
   if (!keep) { cible = null; $('mod').value = ''; $('in').value = ''; $('noms').textContent = ''; setRows([]); } clear();
 }
@@ -526,7 +527,7 @@ async function run() {
   }
   const me = ++turn; let j; msg('Conversion en cours…');
   const envoi = ifs.map(r => ({ src: r.src.trim(), dst: r.dst.trim(), ip: r.ip.trim(), wan: r.wan })).filter(r => r.src);
-  try { j = await api('/api/convertir', { text, dir, ifaces: envoi, vdom: $('vdom').value, slot: +$('slot').value || 9, keep: $('keep').checked, fortios: $('fos').value.trim(), model: $('mod').value.trim(), target: cible ? cible.text : '' }); }
+  try { j = await api('/api/convertir', { text, dir, ifaces: envoi, vdom: $('vdom').value, slot: +$('slot').value || 9, keep: $('keep').checked, fortios: $('fos').value.trim(), model: $('mod').value.trim(), sns: $('sns').value.trim(), target: cible ? cible.text : '' }); }
   catch (e) { if (me === turn) { clear(); msg('La conversion a échoué : ' + e.message, 'bad'); } return; }
   // Une saisie ou une autre conversion est passée entre-temps : ce résultat est périmé.
   if (me !== turn) { if ($('msg').textContent === 'Conversion en cours…') msg(PERIME, 'warn'); return; }
@@ -568,7 +569,7 @@ async function textes(files) {
 $('d-sns').onclick = () => dir !== 'sns' && setDir('sns'); $('d-fgt').onclick = () => dir !== 'fgt' && setDir('fgt');
 $('sample').onclick = async () => { try { const s = await api('/api/exemple/' + dir); setRows(s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; await convertir(); } catch (e) { msg(e.message, 'bad'); } };
 $('go').onclick = convertir; $('in').oninput = () => { $('noms').textContent = $('noms').title = ''; touched(); };
-$('slot').onchange = $('fos').onchange = $('mod').onchange = $('keep').onchange = $('vdom').onchange = reconvertir;
+$('slot').onchange = $('fos').onchange = $('mod').onchange = $('sns').onchange = $('keep').onchange = $('vdom').onchange = reconvertir;
 $('pick').onclick = () => $('file').click(); $('file').onchange = e => { read([...e.target.files]); e.target.value = ''; };
 // Les fichiers peuvent être déposés n'importe où dans la page.
 const fichiers = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');

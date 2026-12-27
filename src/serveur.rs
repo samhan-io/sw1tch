@@ -142,6 +142,7 @@ fn conversion(q: &J) -> Result<J, String> {
         fortios: q.get("fortios").texte().into(),
         modele: q.get("model").texte().into(),
         cible: Some(q.get("target").texte()).filter(|t| !t.is_empty()).map(|t| cible::lire(t, fgt)).transpose()?,
+        sns: q.get("sns").texte().into(),
     };
     let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
     Ok(J::O(vec![("dir", nom(fgt)), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))

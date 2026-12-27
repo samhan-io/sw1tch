@@ -17,7 +17,7 @@ Première conversion disponible : règles, interfaces et tunnels IPsec de pare-f
 | Conversion | Avancement | État |
 |---|---|---|
 | Stormshield ⇄ FortiGate : règles, NAT, interfaces, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
-| Stormshield ⇄ FortiGate : BGP et OSPF | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | En cours |
+| Stormshield ⇄ FortiGate : BGP et OSPF | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | HAProxy → F5 LTM, FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | En cours |
 | SonicWall, Sophos, Palo Alto, OPNsense, pfSense | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
 | nginx, Apache → F5 LTM, FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Prévu |
@@ -97,6 +97,18 @@ Correspondant, version IKE, propositions, groupes DH, PFS, durées de vie, ident
 - Il n'est pas créé si le correspondant n'a pas d'adresse fixe, ou si un réglage indispensable manque.
 - Côté Stormshield, les tunnels se lisent depuis des commandes `CONFIG IPSEC …`. Les fichiers VPN d'une sauvegarde ne sont pas lus.
 
+## Routage dynamique : BGP et OSPF
+
+BGP et OSPF en IPv4 passent dans un fichier à part, à importer en dernier : `stormshield-bird.conf` (à coller dans l'écran du routage dynamique) ou `fortigate-routage.conf`. Côté Stormshield, donner le `bird.conf` avec les autres fichiers. L'option `--sns` choisit la syntaxe : BIRD v1 avant SNS 4.8.1, v2 ensuite.
+
+- **Une session n'annonce et n'accepte jamais plus de routes que l'original.** Un réglage ou un filtre qui n'est pas compris donne un voisin éteint, qui refuse tout, avec la raison dans le rapport.
+- Aucun mot de passe n'est recopié : le voisin sort éteint jusqu'à la ressaisie.
+- Stormshield n'autorise ni BGP ni OSPF par une règle implicite : `stormshield-routage-regles.txt` ouvre ces flux, voisin par voisin.
+- Une route statique de secours (distance plus grande) n'est pas reprise vers Stormshield, où elle passerait devant, sauf si BGP ou OSPF sort éteint : elle reste alors la seule route. C'est signalé.
+- Un point du rapport qui commence par « RISQUE » (trafic en clair, réseau isolé mélangé, blocage perdu) fait rendre le code 2 à la commande.
+- Non repris : agrégats, liens virtuels, groupes de voisins, chemins multiples, confédérations, BGP ou OSPF dans un tunnel vers Stormshield.
+- Rien de tout cela n'a été essayé sur un équipement ni relu par BIRD : utiliser « Vérifier la configuration » avant d'appliquer.
+
 ## Avant la mise en production
 
 Aucune règle n'est désactivée par la conversion. Une règle qui autorise un flux, mais dont l'adresse, le service ou une condition ne se traduit pas, reste active avec `any` à la place : le flux passe, **mais l'accès est plus large que l'original**.
@@ -117,7 +129,7 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : l'accès de
 
 ## Limites connues
 
-- Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), utilisateurs, plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), routage dynamique.
+- Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), utilisateurs, plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), RIP, IS-IS et routage dynamique en IPv6.
 - Interfaces à refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ), règles SD-WAN. Chacune est nommée dans le rapport. Un LACP statique n'a pas d'équivalent Stormshield.
 - VRF : un tunnel d'une VRF n'est pas créé, et ses réseaux sont bloqués sur la cible. Les routes d'une VRF ou d'une zone SD-WAN ne sont pas écrites, mais elles servent encore à protéger les tunnels coupés.
 - Pont avec un port externe : règles et routes visent le pont entier. « internet » y devient « tout sauf les réseaux internes ».

@@ -316,6 +316,8 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
         return ir;
     }
     let texte = texte.strip_prefix('\u{feff}').unwrap_or(texte);
+    let (texte, bird) = crate::routage_bird::separer(texte);
+    let texte = texte.as_str();
     for (n, a) in usuels() {
         ir.svc.set(n, Svc { auto: true, ..Svc::new(n, a, "") });
     }
@@ -531,6 +533,12 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
         }
     }
     routes.iter().for_each(|o| ir.voir_iface(champ(o, "interface")));
+    // BIRD cite les noms système : les montrer pour que l'utilisateur donne leur équivalent.
+    for n in crate::routage_bird::interfaces_citees(&bird) {
+        if !ir.ifaces.values().any(|i| i.name.eq_ignore_ascii_case(&n) || i.alias.eq_ignore_ascii_case(&n)) {
+            ir.voir_iface(&n);
+        }
+    }
     ir.voir_porteurs();
     for i in ir.ifaces.values_mut().filter(|i| i.alias.is_empty()) {
         i.alias = crate::ecrit_ifs::port_sns(&i.name).unwrap_or_default();
@@ -556,7 +564,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
         let gw = if passe.is_empty() || bh { None } else { ip2n(passe).or_else(|| ir.addr.get(passe).and_then(Addr::ip).filter(|(a, b)| a == b).map(|x| x.0)) };
         match l {
             Some((net, len)) if passe.is_empty() || bh || gw.is_some() => ir.routes.push(Route {
-                on: champ(o, "state") != "0", net, len, gw, ifc: if bh { String::new() } else { ifc.into() }, comment: champ(o, "comment").into(), blackhole: bh,
+                on: champ(o, "state") != "0", net, len, gw, ifc: if bh { String::new() } else { ifc.into() }, comment: champ(o, "comment").into(), blackhole: bh, distance: 10,
             }),
             _ => ir.point("manual", format!("Route {dest}"), "Destination ou passerelle non résolue (groupe, routeur ou objet absent)."),
         }
@@ -567,6 +575,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     }
     ipsec.tunnels(&mut ir);
     services.finir(&mut ir);
+    crate::routage_bird::lire(&mut ir, &bird);
     for o in &regles {
         regle(&mut ir, o);
     }

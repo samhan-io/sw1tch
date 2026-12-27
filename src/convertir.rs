@@ -6,7 +6,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, modeles, reseau, vpn};
+use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, modeles, reseau, routage, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -22,10 +22,12 @@ pub struct Options {
     pub modele: String,
     /// Conf de l'équipement cible, pour contrôler le choix des ports. Elle passe avant le modèle.
     pub cible: Option<Cible>,
+    /// Version de SNS visée : elle décide de la syntaxe de BIRD. Vide : récente.
+    pub sns: String,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { ifaces: vec![], vdom: String::new(), slot: 9, garder: false, fortios: String::new(), modele: String::new(), cible: None }
+        Options { ifaces: vec![], vdom: String::new(), slot: 9, garder: false, fortios: String::new(), modele: String::new(), cible: None, sns: String::new() }
     }
 }
 #[derive(Clone, Debug, Default)]
@@ -69,6 +71,9 @@ pub fn detecter(t: &str) -> Option<bool> {
     };
     if t.lines().any(section) {
         return Some(true);
+    }
+    if crate::routage_bird::est_bird(t) {
+        return Some(false);
     }
     let bas = t.to_lowercase();
     let sns = bas.contains("type_slot") || bas.contains("srctarget")
@@ -117,6 +122,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     ecrit_ifs::nommer(&mut ir, !de_fgt);
     reseau::absentes(&mut ir, !de_fgt);
     vpn::juger(&mut ir, !de_fgt);
+    routage::juger(&mut ir, &opt.sns);
     let mut s = if de_fgt { ecrit_sns::ecrire(&ir, opt.garder, opt.slot.clamp(1, 10)) } else { ecrit_fgt::ecrire(&ir, opt.garder) };
     s.fichiers.push(if de_fgt { ecrit_ifs::stormshield(&ir, &mut s.points) } else { ecrit_ifs::fortigate(&ir, &mut s.points) });
     s.fichiers.extend(if de_fgt { reseau::stormshield(&ir, &s.fichiers[0].texte, &mut s.points) } else { reseau::fortigate(&ir, &mut s.points) });
@@ -125,6 +131,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         s.fichiers.push(f);
         s.trace.extend(t);
     }
+    s.fichiers.extend(routage::ecrire(&ir, &opt.sns, opt.slot.clamp(1, 10), &mut s.points));
     let mut hors_branche = false;
     if !de_fgt {
         let (p, h) = fortios::garde(&opt.fortios, &opt.modele);
@@ -201,6 +208,10 @@ impl Resultat {
     pub fn blocages_perdus(&self) -> usize {
         self.trace.iter().filter(|t| t.a_regler() && t.effet.starts_with("Blocage")).count()
     }
+    /// Points du rapport où du trafic pourrait passer en clair ou sans contrôle.
+    pub fn risques(&self) -> impl Iterator<Item = &Point> {
+        self.ir.issues.iter().filter(|p| p.msg.starts_with(RISQUE))
+    }
     /// Écarts non expliqués, hors accès élargis.
     pub fn ecarts(&self) -> usize {
         self.verif.as_ref().map_or(0, |v| v.diffs.iter().filter(|d| !d.elargi && !d.attendu).count() + v.nat_diffs.iter().filter(|d| !d.attendu).count())
@@ -211,7 +222,7 @@ impl Resultat {
     }
     pub fn vide(&self) -> bool {
         let s = &self.stats;
-        s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0
+        s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0 && !self.ir.dynamique.present()
     }
     /// Rapport CSV, lisible dans un tableur.
     pub fn rapport(&self) -> String {

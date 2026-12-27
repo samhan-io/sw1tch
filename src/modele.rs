@@ -7,6 +7,8 @@ use std::rc::Rc;
 
 pub const PLACE_A: &str = "A_COMPLETER";
 pub const PLACE_S: &str = "A_COMPLETER_SVC";
+/// Début d'un point du rapport qui annonce un accès ouvert, un blocage perdu ou du trafic en clair : la commande rend alors 2.
+pub const RISQUE: &str = "RISQUE : ";
 
 pub fn proto(n: &str) -> Option<i64> {
     Some(match n {
@@ -201,6 +203,8 @@ pub struct Route {
     pub ifc: String,
     pub comment: String,
     pub blackhole: bool,
+    /// Distance administrative de FortiGate : la plus petite gagne. Sans effet côté Stormshield.
+    pub distance: i64,
 }
 
 /// Gravité : `manual` (à régler avant la mise en production), `verify` ou `info`.
@@ -311,6 +315,8 @@ pub struct Ir {
     pub groupes: Vec<(&'static str, String, Vec<String>)>,
     /// Ports de l'équipement cible, s'il est connu : nom en minuscules, puis nom système.
     pub ports_cible: std::collections::HashMap<String, String>,
+    /// BGP et OSPF lus dans la conf.
+    pub dynamique: crate::routage::Dynamique,
 }
 
 /// Ligne du tableau des interfaces saisi par l'utilisateur.

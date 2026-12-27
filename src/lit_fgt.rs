@@ -385,6 +385,7 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
         ir.sgrp.set(&e.nom, Groupe { members: e.liste("member"), comment: e.ou("comment", "") });
     }
 
+    let mut priorites = vec![];
     for e in sec("router static") {
         let mut c = cidr(&e.ou("dst", "0.0.0.0 0.0.0.0"));
         if e.plein("dstaddr") {
@@ -394,17 +395,23 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
             ir.point("manual", format!("Route {}", e.nom), "Destination de route non prise en charge.");
             continue;
         };
-        let r = Route { on: !e.est("status", "disable"), net: net_start(ip, l), len: l, gw: ip2n(&e.ou("gateway", "")), ifc: e.ou("device", ""), comment: e.ou("comment", ""), blackhole: e.est("blackhole", "enable") };
+        let mut r = Route { on: !e.est("status", "disable"), net: net_start(ip, l), len: l, gw: ip2n(&e.ou("gateway", "")), ifc: e.ou("device", ""), comment: e.ou("comment", ""), blackhole: e.est("blackhole", "enable"), distance: num(&e.ou("distance", "")).unwrap_or(10) };
         if reseau::route_ecartee(&mut ir, e, &r, &zones) {
             continue;
+        }
+        if r.on && r.distance >= 255 {
+            r.on = false;
+            ir.point("verify", format!("Route {}/{}", n2ip(r.net), r.len), "Distance 255 : FortiGate n'utilise jamais cette route. Elle est écrite éteinte.");
         }
         if r.on && r.len == 0 {
             if let Some(i) = ir.ifaces.get_mut(&r.ifc) {
                 i.wan = true;
             }
         }
+        priorites.push((r.distance, num(&e.ou("priority", "")).unwrap_or(1).max(1)));
         ir.routes.push(r);
     }
+    ecarter_secours(&mut ir, &priorites);
     for e in sec("vpn ipsec phase1-interface") {
         let mut t = tunnel(&ir, e, &sec("vpn ipsec phase2-interface"));
         if !t.ifc.is_empty() && !ir.ifaces.has(&t.ifc) {
@@ -422,6 +429,7 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
     // Hors tunnel, une route de VRF ne dit rien du trafic de la table commune.
     let perdues = std::mem::take(&mut ir.routes_perdues);
     ir.routes_perdues = perdues.into_iter().filter(|r| ir.ifaces.get(&r.ifc).is_none_or(|i| i.vrf == 0) || ir.tunnel(&r.ifc).is_some()).collect();
+    crate::routage_fgt::lire(&mut ir, &t, &secs);
     deduire_cote(&mut ir, &sec("system interface"));
     if secs.iter().any(|c| c.0 == "system settings" && t.n[c.1].est("central-nat", "enable")) {
         ir.point("manual", "NAT central", "Le mode central-nat est actif : la table central-snat-map et les VIP ne sont pas reprises automatiquement.");
@@ -434,6 +442,27 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
     exceptions_utiles(&mut ir);
     non_repris(&mut ir, &t, &secs);
     ir
+}
+
+/// Deux routes vers le même réseau : FortiGate garde la plus petite distance, puis la plus petite priorité.
+/// Stormshield n'a ni l'une ni l'autre, une route de secours y passerait donc devant ou à égalité.
+fn ecarter_secours(ir: &mut Ir, rang: &[(i64, i64)]) {
+    let mut garde = vec![true; ir.routes.len()];
+    let mut points = vec![];
+    for (i, r) in ir.routes.iter().enumerate().filter(|(_, r)| r.on && !r.blackhole) {
+        let memes = || ir.routes.iter().enumerate().filter(|(j, x)| *j != i && x.on && (x.net, x.len) == (r.net, r.len));
+        let lieu = format!("Route {}/{}", n2ip(r.net), r.len);
+        if memes().any(|(j, _)| rang[j] < rang[i]) {
+            garde[i] = false;
+            let tunnel = if ir.ifaces.get(&r.ifc).is_none() && !r.ifc.is_empty() { " Si elle passait par un tunnel IPsec, vérifier que ce tunnel ne prend pas ce trafic en permanence : Stormshield le consulte avant les routes." } else { "" };
+            points.push(point("manual", lieu, format!("Route de secours (distance {}, priorité {}) par {} non reprise : sur Stormshield elle ne resterait pas en attente. Refaire la bascule avec un objet routeur.{tunnel}", r.distance, rang[i].1, r.gw.map_or(clean(&r.ifc), n2ip))));
+        } else if r.len > 0 && memes().any(|(j, x)| j < i && !x.blackhole && rang[j] == rang[i]) {
+            points.push(point("verify", lieu, "Plusieurs routes de même distance vers ce réseau : partage de charge à refaire avec un objet routeur."));
+        }
+    }
+    ir.issues.extend(points);
+    let mut g = garde.into_iter();
+    ir.routes.retain(|_| g.next().unwrap());
 }
 
 /// Sans rôle dans la conf, une interface n'est tenue pour interne que si son adresse est privée.
@@ -470,6 +499,7 @@ fn interface(t: &Arbre, e: &Noeud) -> Iface {
         let n = &t.n[c.1];
         !n.ou("ip6-address", "").is_empty() && n.ou("ip6-address", "") != "::/0" || n.est("ip6-mode", "dhcp")
     });
+    i.vrf = num(&e.ou("vrf", "0")).unwrap_or(0);
     if e.est("mtu-override", "enable") {
         i.mtu = num(&e.ou("mtu", ""));
     }
@@ -896,15 +926,16 @@ fn exceptions_utiles(ir: &mut Ir) {
 }
 
 fn non_repris(ir: &mut Ir, t: &Arbre, secs: &[&(String, usize)]) {
-    const CONNUS: [&str; 20] = [
+    const CONNUS: [&str; 27] = [
+        "router bgp", "router ospf", "router prefix-list", "router access-list", "router route-map", "router aspath-list", "router community-list",
         "vpn ipsec phase1-interface", "vpn ipsec phase2-interface",
         "system dhcp server", "system sdwan", "system switch-interface", "system virtual-switch", "wireless-controller vap", "firewall multicast-policy",
         "system interface", "system zone", "firewall address", "firewall addrgrp", "firewall vip", "firewall vipgrp", "firewall ippool",
         "firewall service custom", "firewall service group", "firewall service category", "router static", "firewall policy",
     ];
-    const LIBELLES: [(&str, &str); 18] = [
-        ("vpn ipsec phase1", "Tunnels IPsec par politique"), ("vpn ssl settings", "VPN SSL"), ("router bgp", "BGP"),
-        ("router ospf", "OSPF"), ("router policy", "Routage par politique"), ("user local", "Utilisateurs locaux"),
+    const LIBELLES: [(&str, &str); 16] = [
+        ("vpn ipsec phase1", "Tunnels IPsec par politique"), ("vpn ssl settings", "VPN SSL"),
+        ("router policy", "Routage par politique"), ("user local", "Utilisateurs locaux"),
         ("user group", "Groupes d'utilisateurs"), ("user ldap", "Serveurs LDAP"), ("user radius", "Serveurs RADIUS"), ("firewall local-in-policy", "Règles local-in"),
         ("firewall schedule recurring", "Plannings récurrents"), ("firewall schedule onetime", "Plannings ponctuels"), ("firewall address6", "Objets IPv6"),
         ("firewall shaping-policy", "Règles de QoS"), ("firewall DoS-policy", "Règles DoS"), ("system ha", "Haute disponibilité"),

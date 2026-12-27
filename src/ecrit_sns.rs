@@ -295,6 +295,11 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         regles.push(format!("CONFIG FILTER RULE INSERT index={slot} type=filter state=on action=block loglevel=log srctarget=any srcif=any dsttarget={} dstif=any dstport=any comment=\"Tunnel IPsec coupe : a retirer une fois le tunnel actif\"", borne(&bloques)));
         points.push(point("verify", "Tunnels IPsec", "Règle 1 ajoutée : elle bloque les réseaux des tunnels non créés ou désactivés, pour que rien ne parte en clair. La retirer une fois ces tunnels actifs."));
     }
+    let fuites = crate::vpn::fuites(ir);
+    if !fuites.tunnels.is_empty() {
+        let suite = if fuites.restent.is_empty() { String::new() } else { format!(" Règles vers Internet qui le laisseraient sortir : {}.", premiers(&fuites.restent.iter().map(|&k| ir.rules[k].id.clone()).collect::<Vec<_>>(), 12)) };
+        points.push(point("manual", "Tunnels IPsec", format!("{RISQUE}réseaux inconnus derrière {} : ils étaient appris par routage dynamique (BGP ou OSPF). Tant que le tunnel n'est pas monté, leur trafic suit la route par défaut et partirait en clair.{suite} Relever ces réseaux avec « get router info routing-table all », puis les bloquer en tête de la politique.", fuites.tunnels.iter().map(|n| format!("« {} »", clean(n))).collect::<Vec<_>>().join(", "))));
+    }
     // Ce que les tunnels actifs transportent : une règle vers une autre interface ne doit pas l'ouvrir.
     let portes = merge(&ir.tunnels.iter().filter(|t| !t.coupe()).flat_map(|t| crate::vpn::routes_par(ir, t)).collect::<Vec<_>>());
     let sans_route = crate::vpn::sans_route_lue(ir);
@@ -308,6 +313,10 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         if ir.nats.iter().any(|n| n.regle == Some(rang) && !n.keep && !(tunnels(&n.sif).is_empty() && tunnels(&n.dif).is_empty())) {
             let seul = hors(&x.sif).is_empty() || hors(&x.dif).is_empty();
             marque(&mut flags, if seul { "manual" } else { "verify" }, "NAT à l'intérieur d'un tunnel IPsec : non repris, à refaire avec l'option de NAT avant chiffrement (beforevpn).");
+        }
+        if !vide && fuites.fermer.contains(&rang) {
+            marque(&mut flags, "manual", format!("Cette règle menait aussi à un tunnel IPsec coupé ({}), dont les réseaux sont inconnus : ouverte, elle laisserait leur trafic partir en clair. Mettre les destinations voulues.", premiers(&fuites.tunnels, 5)));
+            vide = true;
         }
         // Une règle dont le tunnel est coupé reste active : la règle 1 bloque ses réseaux, rien ne part en clair.
         let mut coupee = false;
@@ -522,7 +531,7 @@ fn routes(ir: &Ir, points: &mut Vec<Point>) -> String {
         }
         n
     };
-    let defaut: Vec<&Route> = ir.routes.iter().filter(|r| r.len == 0 && r.on).collect();
+    let defaut: Vec<&Route> = ir.routes.iter().filter(|r| r.len == 0 && r.on && crate::routage::secours(ir, r).is_none()).collect();
     if defaut.len() > 1 {
         points.push(point("verify", "Routes", format!("{} routes par défaut : seule la première est reprise, créer un objet routeur pour le multi-WAN.", defaut.len())));
     }
@@ -532,8 +541,48 @@ fn routes(ir: &Ir, points: &mut Vec<Point>) -> String {
             None => points.push(point("verify", "Routes", "Route par défaut sans passerelle (DHCP/PPPoE ou tunnel) : à configurer.")),
         }
     }
+    let attente = |points: &mut Vec<Point>, r: &Route| {
+        if let Some(p) = crate::routage::en_attente(ir, r) {
+            points.push(point("manual", format!("Route {}/{}", n2ip(r.net), r.len), format!("Route de secours (distance {}) écrite, car {p} sort éteint et rien d'autre ne joint ce réseau. Avant de rallumer {p}, la retirer ici et dans le filtre « vers_noyau » du fichier BIRD : elle passerait avant la route apprise.", r.distance)));
+        }
+    };
+    defaut.iter().take(1).for_each(|r| attente(points, r));
+    if let Some((r, p)) = ir.routes.iter().filter(|r| r.len == 0).find_map(|r| Some((r, crate::routage::secours(ir, r)?))) {
+        points.push(point("manual", "Routes", format!("Route par défaut de secours (distance {}) : sur Stormshield elle passerait avant la route {p}. Non reprise.", r.distance)));
+    }
     let mut reseaux = HashSet::new();
+    let tunnels = crate::vpn::a_ne_pas_couper(ir);
+    // Une route « blackhole » garde un réseau de tunnel quand le tunnel tombe ; ici elle le couperait en permanence.
+    let mut liste: Vec<Route> = vec![];
     for r in ir.routes.iter().filter(|r| r.len > 0) {
+        let v = (r.net, r.net + taille(r.len) - 1);
+        let lieu = format!("Route {}/{}", n2ip(r.net), r.len);
+        // Un réseau de tunnel a déjà sa propre garde, plus bas.
+        let garde = r.blackhole && crate::vpn::inter(&[v], &tunnels) == [v];
+        if let Some(p) = crate::routage::secours(ir, r).filter(|_| !garde) {
+            points.push(if r.blackhole {
+                point("manual", lieu, format!("{RISQUE}route « blackhole » de secours (distance {}) non reprise : sur Stormshield elle passerait avant la route {p} et couperait ce réseau. Si {p} tombe, ce trafic suit la route par défaut, en clair : ajouter une règle qui le bloque vers Internet.", r.distance))
+            } else {
+                point("manual", lieu, format!("Route de secours (distance {}) : sur Stormshield elle passerait avant la route {p}. Non reprise.", r.distance))
+            });
+            continue;
+        }
+        attente(points, r);
+        if !r.blackhole || !r.on || crate::vpn::inter(&[v], &tunnels).is_empty() {
+            liste.push(r.clone());
+            continue;
+        }
+        let reste: Vec<(i64, i64)> = crate::vpn::inter(&[v], &invert(&tunnels)).into_iter().flat_map(crate::vpn::reseaux).collect();
+        if reste.is_empty() {
+            points.push(point("verify", lieu, "Route « blackhole » de garde d'un réseau de tunnel non reprise : sur Stormshield elle couperait le tunnel. Vérifier que ce trafic ne part pas en clair si le tunnel est désactivé."));
+        } else if reste.len() > 64 {
+            points.push(point("manual", lieu, "Route « blackhole » non reprise : elle contient trop de réseaux de tunnels pour être découpée. La refaire à la main."));
+        } else {
+            points.push(point("verify", lieu, format!("Route « blackhole » découpée en {} routes, pour laisser passer les réseaux joints par un tunnel.", reste.len())));
+            liste.extend(reste.into_iter().map(|(net, len)| Route { net, len, ..r.clone() }));
+        }
+    }
+    for r in &liste {
         // Route de secours FortiGate (distance plus grande) : la distance n'existe pas ici, elle couperait le réseau.
         if r.blackhole && r.on && ir.routes.iter().any(|x| x.on && !x.blackhole && x.net == r.net && x.len == r.len) {
             points.push(point("verify", format!("Route {}/{}", n2ip(r.net), r.len), "Route « blackhole » de secours non reprise : vérifier ce que devient ce trafic si le chemin principal tombe."));

@@ -1,3 +1,4 @@
+use sw1tch::modele::RISQUE;
 use sw1tch::outils::{chiffres, cidr};
 use sw1tch::{cible, completer, convertir, detecter, serveur, LigneIface, Options};
 use std::io::Write;
@@ -21,6 +22,8 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, en local.
       --fortios VERSION                version du FortiGate visé, 7.6 par exemple (celle recommandée par défaut)
       --modele NOM                     modèle de l'équipement visé, 100F par exemple : contrôle les noms
                                        de ports s'il est connu et que --cible est absent
+      --sns VERSION                    version du Stormshield visé, 4.3 par exemple : syntaxe de BIRD
+                                       (4.8.1 et plus par défaut)
       --garder                         garde les objets inutilisés
       --ecraser                        remplace les fichiers déjà présents
 
@@ -139,6 +142,10 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
             "--politique" => opt.slot = Some(v()?).filter(|x| chiffres(x)).and_then(|x| x.parse().ok()).filter(|n| (1..=10).contains(n)).ok_or("--politique attend un nombre de 1 à 10")?,
             "--fortios" => opt.fortios = v()?,
             "--modele" => opt.modele = v()?,
+            "--sns" => {
+                opt.sns = v()?;
+                sw1tch::routage::bird_v1(&opt.sns).ok_or("--sns attend une version, 4.3 ou 4.8.1 par exemple")?;
+            }
             "--garder" => opt.garder = true,
             "--ecraser" => ecraser = true,
             x if x.starts_with("--") => return Err(format!("option inconnue « {x} ». Voir sw1tch --aide")),
@@ -208,7 +215,11 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     if r.ouvertes() > 0 {
         eprintln!("ATTENTION : {} règle(s) laissée(s) active(s) avec un accès élargi (« any » ou condition perdue). À restreindre avant la mise en production.", r.ouvertes());
     }
-    if r.hors_branche || r.blocages_perdus() + r.ouvertes() + r.ports_fautifs() > 0 {
+    if r.risques().count() > 0 {
+        eprintln!("ATTENTION : à régler avant tout import, sinon du trafic peut passer en clair ou sans contrôle :");
+        r.risques().for_each(|p| eprintln!("  {} : {}", p.lieu, p.msg.trim_start_matches(RISQUE)));
+    }
+    if r.hors_branche || r.blocages_perdus() + r.ouvertes() + r.ports_fautifs() + r.risques().count() > 0 {
         return Ok(2);
     }
     println!("À relire, puis à essayer sur un équipement de test.");
