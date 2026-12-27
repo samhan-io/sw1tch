@@ -1,0 +1,28 @@
+# Limites connues
+
+!!! warning
+
+    Testé sur des confs fictives seulement, jamais sur un équipement réel.
+
+## Non converti
+
+| Domaine | Éléments |
+|---|---|
+| VPN | VPN SSL (pas encore converti), postes nomades, tunnels par politique ou routés |
+| Sécurité | Plannings, profils de sécurité |
+| Réseau | IPv6, RIP, IS-IS, routage dynamique IPv6 |
+| Interfaces | Tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, QinQ, administration vers Stormshield |
+| Load balancer | F5 APM (pas encore converti), contenu servi sur place, authentification |
+
+## À savoir
+
+- Une interface absente ou non créée est nommée sur chaque règle qui la cite : l'import de cette règle échouera tant que ce n'est pas corrigé.
+- Un port physique sans adresse, VLAN ni agrégat n'est pas repris, mais il est listé.
+- Pont avec un port externe : « internet » y devient « tout sauf les réseaux internes ».
+- DHCP : un seul réseau par interface côté FortiGate. Sans indication d'activité sur Stormshield, le serveur sort désactivé. Rien n'est distribué ni relayé côté externe.
+- Portail captif : non repris. Les règles restent actives sans authentification, et c'est signalé.
+- Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
+- Sauvegardes `.na` : illisibles.
+- La contre-vérification échantillonne ; elle ne prouve pas l'absence d'erreur.
+- Une conf FortiGate à plusieurs VDOM se convertit VDOM par VDOM.
+- SonicWall, Sophos, Palo Alto : non pris en charge. Il manque un fichier de test ([feuille de route](https://github.com/samhan-io/sw1tch/blob/main/FEUILLE-DE-ROUTE.md)).

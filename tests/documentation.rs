@@ -1,4 +1,4 @@
-//! Garde-fou : le site, le README et la feuille de route suivent ce que fait l'outil.
+//! Garde-fou : le site, le README, la feuille de route et le manuel suivent ce que fait l'outil.
 
 const LIB: &str = include_str!("../src/lib.rs");
 const MAIN: &str = include_str!("../src/main.rs");
@@ -6,7 +6,7 @@ const SITE: &str = include_str!("../site/index.html");
 const README: &str = include_str!("../README.md");
 const FEUILLE: &str = include_str!("../FEUILLE-DE-ROUTE.md");
 
-/// Fonctions visibles de l'utilisateur : module, puis mots à trouver dans les trois documents.
+/// Fonctions visibles de l'utilisateur : module, puis mots à trouver dans les quatre documents.
 const VISIBLES: &[(&str, &[&str])] = &[
     ("adc", &["HAProxy", "nginx", "Apache", "F5 LTM", "FortiADC", "load balancer"]),
     ("lit_fgt", &["FortiGate"]),
@@ -24,8 +24,25 @@ const INTERNES: &[&str] = &[
     "reseau", "routage_bird", "routage_fgt", "serveur", "verif",
 ];
 
-fn documents() -> [(&'static str, String); 3] {
-    [("site/index.html", SITE.to_lowercase()), ("README.md", README.to_lowercase()), ("FEUILLE-DE-ROUTE.md", FEUILLE.to_lowercase())]
+/// Toutes les pages du manuel, bout à bout.
+fn manuel() -> String {
+    fn lire(d: &std::path::Path, o: &mut String) {
+        for e in std::fs::read_dir(d).expect("dossier manuel/pages").flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                lire(&p, o);
+            } else if p.extension().is_some_and(|x| x == "md") {
+                *o += &std::fs::read_to_string(&p).unwrap();
+                o.push('\n');
+            }
+        }
+    }
+    let mut o = String::new();
+    lire(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("manuel/pages"), &mut o);
+    o
+}
+fn documents() -> [(&'static str, String); 4] {
+    [("site/index.html", SITE.to_lowercase()), ("README.md", README.to_lowercase()), ("FEUILLE-DE-ROUTE.md", FEUILLE.to_lowercase()), ("Le manuel (manuel/pages)", manuel().to_lowercase())]
 }
 
 #[test]
@@ -58,5 +75,19 @@ fn chaque_commande_est_expliquee() {
     let aide = MAIN.split("const AIDE").nth(1).unwrap().split("\";").next().unwrap();
     for c in aide.lines().filter_map(|l| l.strip_prefix("  sw1tch ")).filter_map(|l| l.split_whitespace().next()).filter(|c| c.chars().all(|c| c.is_ascii_lowercase()) && *c != "ouvre") {
         assert!(README.contains(&format!("sw1tch {c}")) || README.contains(&format!("sw1tch.exe {c}")), "README.md n'explique pas la commande « sw1tch {c} ».");
+    }
+}
+
+/// Chaque commande et chaque option de l'aide a son explication dans le manuel.
+#[test]
+fn le_manuel_explique_chaque_option() {
+    let (aide, manuel) = (MAIN.split("const AIDE").nth(1).unwrap().split("\";").next().unwrap(), manuel());
+    for l in aide.lines() {
+        if let Some(c) = l.strip_prefix("  sw1tch ").and_then(|l| l.split_whitespace().next()).filter(|c| *c != "ouvre") {
+            assert!(manuel.contains(&format!("sw1tch {c}")), "Le manuel n'explique pas la commande « sw1tch {c} ».");
+        }
+        for o in l.split_whitespace().filter(|o| o.starts_with("--")) {
+            assert!(manuel.contains(&format!("`{o}")), "Le manuel n'explique pas l'option « {o} ».");
+        }
     }
 }

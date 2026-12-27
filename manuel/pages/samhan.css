@@ -1,0 +1,6 @@
+/* Charte Samhan : bleu nuit et turquoise. */
+[data-md-color-primary=custom] { --md-primary-fg-color: #09233b; --md-primary-fg-color--light: #14395c; --md-primary-fg-color--dark: #061828; --md-primary-bg-color: #fff; --md-primary-bg-color--light: #ffffffb3; }
+[data-md-color-scheme=default] { --md-typeset-a-color: #08716e; --md-accent-fg-color: #08716e; }
+[data-md-color-scheme=slate] { --md-typeset-a-color: #60d8d2; --md-accent-fg-color: #8fe6e1; --md-hue: 210; }
+.md-header__button.md-logo img, .md-header__button.md-logo svg { height: 1.1rem; }
+.md-typeset table:not([class]) { font-size: .7rem; }

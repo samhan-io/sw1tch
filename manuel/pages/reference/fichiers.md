@@ -1,0 +1,45 @@
+# Fichiers produits
+
+Un fichier n'est écrit que s'il a un contenu. Le rapport `rapport-migration.csv` est toujours produit.
+
+## Vers FortiGate
+
+| Ordre | Fichier | Contenu |
+|---|---|---|
+| 1 | `fortigate-interfaces.conf` | Interfaces |
+| 2 | `fortigate-reseau.conf` | DHCP, objets routeurs, multicast |
+| 2 | `fortigate-utilisateurs.conf` | Utilisateurs et annuaires |
+| 2 | `fortigate-vpn.conf` | IPsec |
+| 3 | `fortigate-routes.conf` | Routes |
+| 3 | `fortigate-regles.conf` | Objets et règles |
+| 4 | `fortigate-routage.conf` | BGP et OSPF |
+
+## Vers Stormshield
+
+| Ordre | Fichier | Contenu |
+|---|---|---|
+| 1 | `stormshield-interfaces.txt` | Interfaces |
+| 2 | `stormshield-reseau.txt` | DHCP |
+| 2 | `stormshield-utilisateurs.txt` | Utilisateurs et annuaires |
+| 2 | `stormshield-vpn.txt` | IPsec |
+| 3 | `stormshield-routes.txt` | Routes |
+| 3 | `stormshield-regles.txt` | Objets et règles |
+| 4 | `stormshield-bird.conf` | BGP et OSPF |
+| 4 | `stormshield-routage-regles.txt` | Règles pour BGP et OSPF |
+| — | `stormshield-objets.csv` | Les objets, en CSV |
+
+L'ordre : interfaces d'abord ; utilisateurs avant les règles ; VPN avant les routes et les règles ; routage dynamique en dernier. Chaque écran de fichier de l'interface rappelle les précautions sous « Avant d'appliquer ».
+
+## Load balancers
+
+| Fichier | Contenu |
+|---|---|
+| `f5-ltm.conf` | Conf F5 LTM |
+| `fortiadc.conf` | Conf FortiADC |
+
+## Masquage
+
+| Fichier | Contenu |
+|---|---|
+| `masque-1.txt`, `masque-2.conf`… | Copies, sous un nom neutre |
+| `table-A-NE-PAS-PARTAGER.csv` | Correspondance, avec `--table` |

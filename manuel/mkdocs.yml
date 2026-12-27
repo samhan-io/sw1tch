@@ -1,0 +1,90 @@
+site_name: Manuel de sw1tch
+site_url: https://samhan-io.github.io/sw1tch/manuel/
+site_description: Convertir une conf de pare-feu ou de load balancer avec sw1tch, en local.
+site_author: Thomas SAUTIER
+copyright: "Un projet de Thomas SAUTIER <a href=\"https://github.com/samhan-io\">@Samhan</a>. GPLv3."
+docs_dir: pages
+site_dir: ../site/manuel
+strict: true
+theme:
+  name: material
+  language: fr
+  font: false # aucune police chargée depuis un autre site
+  logo: images/samhan.svg
+  favicon: images/samhan.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: { icon: material/weather-night, name: Passer en mode sombre }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: { icon: material/weather-sunny, name: Passer en mode clair }
+  features: [navigation.sections, navigation.top, navigation.footer, navigation.indexes, toc.follow, search.highlight, search.suggest, content.code.copy]
+extra_css: [samhan.css]
+extra:
+  generator: false
+  homepage: https://samhan-io.github.io/sw1tch/ # lien du logo
+plugins:
+  - search:
+      lang: fr
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed: { alternate_style: true }
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+nav:
+  - Accueil: index.md
+  - Commencer:
+      - Présentation: commencer/presentation.md
+      - Installer sur Windows: commencer/windows.md
+      - Installer sur Linux: commencer/linux.md
+      - Installer sur macOS: commencer/macos.md
+      - Première conversion: commencer/premiere-conversion.md
+      - Lire le résultat: commencer/resultat.md
+  - Pare-feu:
+      - Stormshield vers FortiGate: pare-feu/stormshield-fortigate.md
+      - FortiGate vers Stormshield: pare-feu/fortigate-stormshield.md
+      - pfSense et OPNsense vers FortiGate: pare-feu/pfsense-opnsense.md
+      - Interfaces et ports de la cible: pare-feu/interfaces.md
+      - NAT: pare-feu/nat.md
+      - IPsec: pare-feu/ipsec.md
+      - BGP et OSPF: pare-feu/bgp-ospf.md
+      - SD-WAN: pare-feu/sd-wan.md
+      - Utilisateurs, LDAP et RADIUS: pare-feu/utilisateurs.md
+      - Version de FortiOS visée: pare-feu/fortios.md
+  - Load balancers:
+      - HAProxy: load-balancers/haproxy.md
+      - nginx: load-balancers/nginx.md
+      - Apache: load-balancers/apache.md
+      - Vers F5 LTM: load-balancers/f5-ltm.md
+      - Vers FortiADC: load-balancers/fortiadc.md
+  - Partager une conf:
+      - Masquer une conf: partager/masquer.md
+  - Référence:
+      - Ligne de commande: reference/ligne-de-commande.md
+      - Fichiers produits: reference/fichiers.md
+      - Rapport CSV: reference/rapport-csv.md
+      - Règle « any » et accès élargi: reference/acces-elargi.md
+      - Limites connues: reference/limites.md
+  - Aide:
+      - Dépannage: aide/depannage.md
+      - Questions fréquentes: aide/faq.md
+      - Obtenir de l'aide: aide/obtenir-de-l-aide.md
+      - Compiler depuis les sources: aide/compiler.md
+      - Participer: aide/participer.md
+  - Site et démo: https://samhan-io.github.io/sw1tch/
+  - Code source: https://github.com/samhan-io/sw1tch

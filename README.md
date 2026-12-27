@@ -7,7 +7,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 - **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN (sans tunnels ni routage dynamique depuis pfSense et OPNsense).
 - **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 
-**[Essayer la démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo)** : la vraie interface, sur une conf d'exemple.
+**[Essayer la démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo)** : la vraie interface, sur une conf d'exemple. **[Lire le manuel](https://samhan-io.github.io/sw1tch/manuel/)** : pas à pas et référence.
 
 > **Version bêta.** Testée sur des confs fictives, jamais sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
 
@@ -37,7 +37,7 @@ Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai s
 ## Utilisation
 
 1. Compiler sw1tch (voir plus bas), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
-2. Ouvrir ses fichiers, coller une conf, ou cliquer sur « Exemple ».
+2. Ouvrir ses fichiers, coller une conf, ou cliquer sur « Charger l'exemple ».
 3. Compléter le tableau des interfaces (nom cible des ports physiques, adresse et côté WAN), puis convertir à nouveau. Pour choisir les ports dans une liste, charger la conf de l'équipement cible, ou choisir son modèle.
 4. Relire les règles « À vérifier » et « À la main », puis télécharger le résultat.
 

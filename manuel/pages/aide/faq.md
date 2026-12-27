@@ -1,0 +1,33 @@
+# Questions fréquentes
+
+## Ma conf est-elle envoyée quelque part ?
+
+Non. L'interface ne parle qu'à sw1tch, sur 127.0.0.1. Il n'y a aucun appel réseau.
+
+## L'outil applique-t-il la conf ?
+
+Non. Il produit des fichiers à relire et à importer.
+
+## Puis-je mettre le résultat en production ?
+
+Pas sans relecture ni essai sur un équipement de test. L'outil est en bêta, jamais essayé sur un équipement réel.
+
+## Pourquoi une règle est-elle en `any` ?
+
+Elle ne se traduisait pas fidèlement. Voir [Règle « any »](../reference/acces-elargi.md).
+
+## Où sont mes mots de passe et clés ?
+
+Jamais recopiés. Leur place est vide, à saisir avant l'import.
+
+## Comment savoir si un accès a été élargi ?
+
+Écran « À régler », rapport CSV, ou code de retour 2.
+
+## Puis-je essayer sans installer ?
+
+Une [démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo) convertit une conf d'exemple.
+
+## Quand le VPN SSL sera-t-il converti ?
+
+Pas encore converti. Aucune date n'est promise.
