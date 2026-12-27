@@ -30,6 +30,7 @@ pub mod reseau;
 pub mod routage;
 pub mod routage_bird;
 pub mod routage_fgt;
+pub mod sdwan;
 pub mod serveur;
 pub mod verif;
 pub mod vpn;

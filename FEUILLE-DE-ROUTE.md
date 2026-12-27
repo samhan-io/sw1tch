@@ -27,6 +27,7 @@ Stormshield ⇄ FortiGate, dans les deux sens.
 | Zones, ponts, PPPoE, DHCP, liens redondants | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. VRF, VRRP, Wi-Fi, EMAC VLAN et QinQ sont seulement signalés dans le rapport |
 | Tunnels IPsec site à site | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
 | BGP et OSPF en IPv4 | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés |
+| SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main |
 
 Load balancers, en ligne de commande.
 
@@ -38,8 +39,7 @@ Load balancers, en ligne de commande.
 
 | Fonction | Avancement | Contenu |
 |---|---|---|
-| SD-WAN | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Vraie conversion entre Stormshield et FortiGate. Aujourd'hui, une bonne partie est à refaire à la main. |
-| Ports des modèles FortiGate F et G | 66 modèles sur 113 | **À corriger : 47 modèles sans noms de ports confirmés.** sw1tch ne propose pas leurs ports. Liste et façon d'aider : [ticket&nbsp;8](https://github.com/samhan-io/sw1tch/issues/8). |
+| Ports des modèles FortiGate F et G | 71 modèles sur 113 | **À corriger : 42 modèles sans noms de ports confirmés.** sw1tch ne propose pas leurs ports. Liste et façon d'aider : [ticket&nbsp;8](https://github.com/samhan-io/sw1tch/issues/8). |
 
 ## En attente d'un fichier de test
 

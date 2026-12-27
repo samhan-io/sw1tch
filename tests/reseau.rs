@@ -341,28 +341,28 @@ const SDWAN: &str = "config system sdwan\nset status enable\nconfig zone\nedit v
 fn sdwan_en_objet_routeur_et_regles_par_interface() {
     let route = "config router static\nedit 1\nset sdwan-zone virtual-wan-link\nnext\nend\n";
     let r = section(&(SDWAN.to_string() + route + &politique("port2", "virtual-wan-link")));
-    contient(fichier(&r, "reseau"), &[
+    contient(fichier(&r, "conf"), &[
         "CONFIG OBJECT ROUTER NEW name=SDWAN_virtual-wan-link monitor=icmp loadbalancing=srchash onfailpolicy=block",
-        "type=principalgateway host=NET_203_0_113_1 check=NET_192_0_2_53 weight=3", "host=NET_10_0_3_254",
+        "type=principalgateway host=NET_203_0_113_1 check=NET_192_0_2_53 weight=1", "host=NET_10_0_3_254",
     ]);
     contient(fichier(&r, "conf"), &["dstif=out", "dstif=dmz1"]);
-    absent(fichier(&r, "conf"), &["dstif=any", "virtual-wan-link"]);
-    signale(&r, "manual", &["SD-WAN virtual-wan-link", "pas encore utilisé"]);
+    absent(fichier(&r, "conf"), &["dstif=any", "dstif=virtual-wan-link"]);
+    signale(&r, "verify", &["SD-WAN virtual-wan-link", "Poids", "parts égales"]);
     signale(&r, "manual", &["Règle SD-WAN voix", "sla"]);
     signale(&r, "verify", &["Sonde SD-WAN dns"]);
-    signale(&r, "manual", &["Route 1", "0.0.0.0/0", "virtual-wan-link"]);
+    signale(&r, "verify", &["Route 1", "0.0.0.0/0", "virtual-wan-link", "devient la route par défaut"]);
+    contient(fichier(&r, "routes"), &["DEFAULTROUTE SET type=ipv4 name=SDWAN_virtual-wan-link"]);
 }
 #[test]
 fn sdwan_sans_passerelle_non_cree() {
     let r = section(&SDWAN.replace("set gateway 10.0.3.254\n", ""));
-    absent(fichier(&r, "reseau"), &["ROUTER"]);
+    absent(fichier(&r, "conf"), &["ROUTER"]);
     signale(&r, "manual", &["SD-WAN virtual-wan-link", "non créé", "port3"]);
 }
 #[test]
 fn objet_routeur_stormshield_nomme() {
     let r = vers_fgt("CONFIG OBJECT ROUTER NEW name=multi loadbalancing=connhash\nCONFIG OBJECT ROUTER GATEWAY ADD name=multi type=backupgateway host=gw2\n");
-    signale(&r, "manual", &["Objet routeur multi", "SD-WAN"]);
-    signale(&r, "info", &["multi", "gw2", "backupgateway"]);
+    signale(&r, "info", &["Objet routeur multi", "Utilisé par aucune règle"]);
 }
 
 /* ---------- Wi-Fi et multicast ---------- */
@@ -534,10 +534,10 @@ fn adresse_dynamique_du_pare_feu_jamais_any() {
 #[test]
 fn sonde_sdwan_limitee_aux_liens_de_la_zone() {
     let conf = |membres: &str| SDWAN.replace("edit dns\n", &format!("edit autre\nset server \"10.99.0.1\"\nset members 9\nnext\nedit dns\nset members {membres}\n"));
-    contient(fichier(&section(&conf("1 2")), "reseau"), &["monitor=icmp", "check=NET_192_0_2_53"]);
+    contient(fichier(&section(&conf("1 2")), "conf"), &["monitor=icmp", "check=NET_192_0_2_53"]);
     let r = section(&conf("1"));
-    contient(fichier(&r, "reseau"), &["OBJECT ROUTER NEW"]);
-    absent(fichier(&r, "reseau"), &["monitor=", "check=", "10.99.0.1"]);
+    contient(fichier(&r, "conf"), &["OBJECT ROUTER NEW"]);
+    absent(fichier(&r, "conf"), &["monitor=", "check=", "10.99.0.1"]);
     signale(&r, "verify", &["SD-WAN virtual-wan-link", "Aucune sonde"]);
 }
 const SECOND_RESEAU: &str = "CONFIG NETWORK INTERFACE ADDRESS ADD ifname=ethernet1 address=10.0.8.1 mask=255.255.255.0\nCONFIG OBJECT HOST NEW name=pl2 begin=10.0.8.100 end=10.0.8.200\nCONFIG OBJECT HOST NEW name=pl1 begin=10.0.2.100 end=10.0.2.200\nCONFIG DHCP RANGE ADD name=pl2\nCONFIG DHCP RANGE ADD name=pl1\nCONFIG DHCP STATE On\n";

@@ -426,6 +426,32 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
             marque(&mut flags, "verify", "Négation sur plusieurs objets : vérifier la règle, ou regrouper les objets.");
         }
         let premier = regles.len() + 1;
+        let titre = if x.name.is_empty() { String::new() } else { format!(" rulename={}", com(&x.name)) };
+        // Trafic dont le SD-WAN choisissait le lien : mêmes accès que la règle, avec un objet routeur en plus.
+        let sortes: Vec<String> = if dif.is_empty() { vec!["any".into()] } else { uniq(dif.iter().filter(|n| ir.tunnel(n).is_none()).map(|n| ir.map_if(n))) };
+        for c in x.chemins.iter().filter(|c| !c.total && !vide) {
+            // Une entrée réduite à rien n'est pas « toutes les interfaces » : cette part ne s'écrit pas.
+            let entrees: Vec<String> = if c.sif.is_empty() { sif.clone() } else { c.sif.iter().filter(|i| sif.is_empty() || sif.contains(i)).cloned().collect() };
+            if entrees.is_empty() && !(c.sif.is_empty() && sif.is_empty()) {
+                continue;
+            }
+            for (s, ts) in cotes(ir, &entrees) {
+                let bloque = c.routeur.is_empty();
+                let wans: Vec<String> = uniq(crate::sdwan::sorties_wan(ir, &ir.sdwan.membres, &dif).iter().map(|w| ir.map_if(w)));
+                for d in if bloque { &wans } else { &sortes } {
+                    for f in sv.familles(&r, &c.svc) {
+                        let (src, dst) = (cible(&mut na, &c.src.0, c.src.1), cible(&mut na, &c.dst.0, c.dst.1));
+                        regles.push(format!(
+                            "CONFIG FILTER RULE INSERT index={slot} type=filter state={} action={} loglevel={} srctarget={src} srcif={}{} dsttarget={dst} dstif={}{} dstport={}{}{titre} comment={}",
+                            if x.on { "on" } else { "off" }, if bloque { "block" } else { "pass" }, if x.log || bloque { "log" } else { "none" }, q(&s), if ts.is_empty() { "" } else { " via=ipsec" }, q(d), f.proto(), f.port.as_deref().unwrap_or("any"),
+                            if bloque { String::new() } else { format!(" route={}", c.routeur) },
+                            com(&format!("{}FGT politique {} ({})", if man || bloque { "[A VERIFIER] " } else { "" }, x.id, if bloque { c.motif } else { "choix du lien" })),
+                        ));
+                    }
+                }
+            }
+        }
+        let par_routeur = x.chemins.iter().find(|c| c.total).map_or(String::new(), |c| format!(" route={}", c.routeur));
         let seule = [(None, None)];
         for (s, ts) in cotes(ir, &sif) {
             for ((d, td), (ls, ld)) in cotes(ir, &dif).into_iter().flat_map(|c| { let l = if c.1.is_empty() { &seule[..] } else { &sorties[..] }; l.iter().map(move |x| (c.clone(), x)) }) {
@@ -440,12 +466,11 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
                         (None, Some(t)) if td.is_empty() => t.clone(),
                         _ => cible(&mut na, &x.dst, x.dst_neg),
                     };
-                    let titre = if x.name.is_empty() { String::new() } else { format!(" rulename={}", com(&x.name)) };
                     let suite = if x.comment.is_empty() { String::new() } else { format!(" - {}", x.comment) };
                     regles.push(format!(
-                        "CONFIG FILTER RULE INSERT index={slot} type=filter state={} action={} loglevel={} srctarget={src} srcif={}{} dsttarget={dst} dstif={}{} dstport={}{titre} comment={}",
+                        "CONFIG FILTER RULE INSERT index={slot} type=filter state={} action={} loglevel={} srctarget={src} srcif={}{} dsttarget={dst} dstif={}{} dstport={}{}{titre} comment={}",
                         if x.on { "on" } else { "off" }, if x.pass { "pass" } else { "block" }, if x.log { "log" } else { "none" },
-                        q(&s), if ts.is_empty() { "" } else { " via=ipsec" }, q(&d), f.proto(), f.port.as_deref().unwrap_or("any"),
+                        q(&s), if ts.is_empty() { "" } else { " via=ipsec" }, q(&d), f.proto(), f.port.as_deref().unwrap_or("any"), if td.is_empty() && !vide { par_routeur.as_str() } else { "" },
                         com(&format!("{}FGT politique {}{suite}", if man { "[A VERIFIER] " } else { "" }, x.id)),
                     ));
                 }
@@ -509,7 +534,11 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         csv.push(format!("service,{PLACE_S},tcp,1,,\"Service provisoire : a remplacer\""));
     }
     let routes = routes(ir, &mut points);
-    let conf = [cli, sv.cli, vec!["CONFIG OBJECT ACTIVATE".into()], regles, nats, vec!["CONFIG FILTER ACTIVATE".into()]].concat().join("\n") + "\n";
+    let routeurs = crate::sdwan::ecrire_sns(ir, |n| na.get(n, n), |n| sv.noms.get(&format!("@sonde:{n}"), n));
+    if !routeurs.is_empty() {
+        points.push(point("info", "SD-WAN", "Objets routeur écrits dans le fichier des objets et règles, absents du fichier CSV : importer ce fichier avant celui des routes."));
+    }
+    let conf = [cli, sv.cli, routeurs, vec!["CONFIG OBJECT ACTIVATE".into()], regles, nats, vec!["CONFIG FILTER ACTIVATE".into()]].concat().join("\n") + "\n";
     Sortie {
         fichiers: vec![
             Fichier { id: "conf", nom: "stormshield-regles.txt", label: "Objets et règles", texte: conf },
@@ -532,10 +561,12 @@ fn routes(ir: &Ir, points: &mut Vec<Point>) -> String {
         n
     };
     let defaut: Vec<&Route> = ir.routes.iter().filter(|r| r.len == 0 && r.on && crate::routage::secours(ir, r).is_none()).collect();
-    if defaut.len() > 1 {
+    if let Some(n) = &ir.sdwan.defaut {
+        l.push(format!("CONFIG NETWORK DEFAULTROUTE SET type=ipv4 name={n}"));
+    } else if defaut.len() > 1 {
         points.push(point("verify", "Routes", format!("{} routes par défaut : seule la première est reprise, créer un objet routeur pour le multi-WAN.", defaut.len())));
     }
-    if let Some(d) = defaut.first() {
+    if let Some(d) = defaut.first().filter(|_| ir.sdwan.defaut.is_none()) {
         match d.gw.filter(|&g| g != 0) {
             Some(g) => l.push(format!("CONFIG NETWORK DEFAULTROUTE SET type=ipv4 name={}", hote(&mut objets, g))),
             None => points.push(point("verify", "Routes", "Route par défaut sans passerelle (DHCP/PPPoE ou tunnel) : à configurer.")),
@@ -612,6 +643,14 @@ fn routes(ir: &Ir, points: &mut Vec<Point>) -> String {
             }
         }
         l.push(s + &format!(" state={} comment={}", u8::from(r.on), com(&r.comment)));
+    }
+    for (r, n) in &ir.sdwan.statiques {
+        let ip = n2ip(r.net);
+        let o = format!("RT_{}_{}", ip.replace('.', "_"), r.len);
+        if reseaux.insert(o.clone()) {
+            objets.push(if r.len == 32 { format!("CONFIG OBJECT HOST NEW name={o} ip={ip} resolve=static") } else { format!("CONFIG OBJECT NETWORK NEW name={o} ip={ip} mask={}", n2ip(len2mask(r.len))) });
+        }
+        l.push(format!("CONFIG NETWORK ROUTE ADD remote={o} gateway={n} state=1 comment={}", com(&r.comment)));
     }
     if !objets.is_empty() {
         objets.push("CONFIG OBJECT ACTIVATE".into());

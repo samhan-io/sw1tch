@@ -224,12 +224,20 @@ pub fn verifier(src: &Ir, texte: &str, vers_fgt: bool, tbl: &[LigneIface]) -> Ve
         .chain(src.tunnels.iter().flat_map(|t| [true, false].into_iter().flat_map(|d| t.reseaux(d))).filter(|v| *v != (0, MAX)).flat_map(crate::vpn::reseaux)).collect();
     let noms: Vec<String> = src.ifaces.keys().cloned().collect();
     let wans = src.wans();
+    let sorties = src.sdwan.plan.as_ref().map_or(vec![], |p| p.sorties());
     const PORTS: [(i64, i64); 8] = [(6, 80), (6, 443), (6, 22), (17, 53), (1, 8), (6, 3389), (17, 40000), (47, 0)];
     let par = (6000 / a.rules.len().max(1)).clamp(6, 60);
     let mut h = Hasard(7.0);
     let mut o = Verif { aveugle: !src.ifaces.values().any(|i| i.ip.is_some()), ..Default::default() };
     let (mut ecarts, mut ecarts_nat): (Carte<Ecart>, Carte<Ecart>) = (Carte::new(), Carte::new());
-    for c in a.rules.iter().chain(a.nats.iter().filter(|x| x.r.on && !x.r.keep)) {
+    // Les lignes écrites sont visées aussi : une ligne ajoutée, plus étroite que la règle lue, échapperait sinon au tirage.
+    let ecrites = (3000 / b.rules.len().max(1)).clamp(6, 40);
+    let origine = |l: &[String]| -> Vec<String> {
+        l.iter().flat_map(|i| if i == "@ipsec" { src.tunnels.iter().map(|t| t.nom.clone()).collect() } else { retour.iter().filter(|t| t.src == *i).map(|t| t.dst.clone()).collect::<Vec<_>>() }).collect()
+    };
+    let lues = a.rules.iter().chain(a.nats.iter().filter(|x| x.r.on && !x.r.keep)).map(|c| (c, par, c.r.sif.clone(), c.r.dif.clone()));
+    let relues = b.rules.iter().filter(|c| c.r.on && c.r.pass).map(|c| (c, ecrites, origine(&c.r.sif), origine(&c.r.dif)));
+    for (c, par, sif, dif) in lues.chain(relues) {
         for i in 0..par {
             let s = if i % 5 == 3 { h.voisin(&c.s) } else { None }.or_else(|| h.bout(&c.s, &nets));
             let d = if i % 5 == 4 { h.voisin(&c.d) } else { None }.or_else(|| h.bout(&c.d, &nets));
@@ -248,11 +256,14 @@ pub fn verifier(src: &Ir, texte: &str, vers_fgt: bool, tbl: &[LigneIface]) -> Ve
                     if let Some(i) = rt.iface(*n, *n) {
                         return Some(i);
                     }
+                    if let Some(i) = h.un(&sorties) {
+                        return Some(i);
+                    }
                 }
                 let de_regle = if h.n(3) != 0 { h.un(l) } else { None };
                 de_regle.or_else(|| if matches!(x, Bout::Nom(_)) { h.un(&wans) } else { None }).or_else(|| h.un(&noms))
             };
-            let (si, di) = (iface(&s, &c.r.sif), iface(&d, &c.r.dif));
+            let (si, di) = (iface(&s, &sif), iface(&d, &dif));
             // Un tunnel ne transporte que ses propres réseaux.
             let (entre, sort) = (transporte(&si, &s, &d), transporte(&di, &d, &s));
             if entre.is_some_and(|x| !x.1) || sort.is_some_and(|x| !x.0) {

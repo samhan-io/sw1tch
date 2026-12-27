@@ -566,6 +566,10 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
             Some((net, len)) if passe.is_empty() || bh || gw.is_some() => ir.routes.push(Route {
                 on: champ(o, "state") != "0", net, len, gw, ifc: if bh { String::new() } else { ifc.into() }, comment: champ(o, "comment").into(), blackhole: bh, distance: 10,
             }),
+            Some((net, len)) if services.routeurs.connait(passe) => {
+                let r = Route { on: champ(o, "state") != "0", net, len, gw: None, ifc: String::new(), comment: champ(o, "comment").into(), blackhole: false, distance: 10 };
+                crate::sdwan::voie_sns(&mut ir, dest, r, passe);
+            }
             _ => ir.point("manual", format!("Route {dest}"), "Destination ou passerelle non résolue (groupe, routeur ou objet absent)."),
         }
     }
@@ -1077,7 +1081,7 @@ fn regle(ir: &mut Ir, o: &Champs) {
         r.flag(if large { "manual" } else { "verify" }, format!("Critère non repris : protocole applicatif « {} », à reproduire avec le contrôle applicatif.{}", v("proto"), if large { "" } else { " Sans lui, tout protocole passe sur ces ports." }));
     }
     if pose("route") {
-        r.flag("verify", format!("Routage par politique vers « {} » à recréer (router policy).", v("route")));
+        r.route = Some(v("route").into());
     }
     let utm: Vec<&str> = ["antivirus", "sandboxing", "antispam", "ftpfiltering"].into_iter().filter(|k| v(k) == "on")
         .chain(["urlfiltering", "mailfiltering", "sslfiltering"].into_iter().filter(|k| !v(k).is_empty())).collect();

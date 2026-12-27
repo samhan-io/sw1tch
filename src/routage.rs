@@ -468,15 +468,19 @@ pub fn juger(ir: &mut Ir, sns: &str) {
 
 /// Vrai pour BIRD v1, seul moteur avant SNS 4.8.1. `None` : version illisible.
 pub fn bird_v1(version: &str) -> Option<bool> {
-    let v = version.trim();
-    if v.is_empty() {
+    if version.trim().is_empty() {
         return Some(false);
     }
+    Some(version_sns(version)? < (4, 8, 1))
+}
+/// Numéro de version ; sans troisième nombre, la première version publiée de la branche.
+pub fn version_sns(version: &str) -> Option<(i64, i64, i64)> {
+    let v = version.trim();
     let v = v.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == ' ');
     let l: Vec<i64> = v.split('.').map(|x| num(&x.chars().take_while(char::is_ascii_digit).collect::<String>())).collect::<Option<_>>()?;
     let (a, b) = (*l.first()?, *l.get(1)?);
     // « 4.8 » seul : la branche 4.8 publiée commence à 4.8.1.
-    Some((a, b, l.get(2).copied().unwrap_or(1)) < (4, 8, 1))
+    Some((a, b, l.get(2).copied().unwrap_or(1)))
 }
 
 /// Fichiers de routage dynamique. Rien si la conf lue n'en a pas.

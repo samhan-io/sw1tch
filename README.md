@@ -20,7 +20,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 | Conversion | Avancement | État |
 |---|---|---|
 | Stormshield ⇄ FortiGate : règles, NAT, interfaces, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
-| Stormshield ⇄ FortiGate : BGP et OSPF | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
+| Stormshield ⇄ FortiGate : BGP, OSPF et SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 | SonicWall, Sophos, Palo Alto, OPNsense, pfSense | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
 | nginx, Apache → F5 LTM, FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Prévu |
@@ -68,7 +68,8 @@ Aussi repris, avec un point à vérifier dans le rapport :
 - PPPoE, sans identifiant ni mot de passe : les ressaisir. Stormshield utilise un modem à part, les règles sont corrigées ;
 - commutateurs FortiGate et ponts Stormshield ;
 - serveurs et relais DHCP, avec les réservations, dans un fichier « Services réseau » à importer après les interfaces ;
-- vers Stormshield : zones remplacées par leurs interfaces (jamais par `any`), SD-WAN en objet routeur à activer soi-même, routes multicast écrites arrêtées ;
+- vers Stormshield : zones remplacées par leurs interfaces (jamais par `any`), SD-WAN en objets routeur (route par défaut, routes statiques et `route=` dans les règles de filtrage), routes multicast écrites arrêtées ;
+- vers FortiGate : objets routeur en SD-WAN (`config system sdwan`), avec une zone par lien pour que chaque politique garde ses interfaces ;
 - vers FortiGate : `allowaccess`, seulement si une règle ouvrait déjà ce service à tous depuis une interface interne. Il n'est pas écrit si l'interface peut être externe : adresse publique ou dynamique, route par défaut, côté absent de la conf, pont avec un port externe. Il ne l'est pas non plus si un blocage placé avant le contredit ou ne se lit pas.
 
 Le port physique n'est jamais deviné : indiquer son équivalent dans « Nom cible » (`port1`, `wan1`… côté FortiGate ; `out`, `in`, `dmz1`… côté Stormshield). Sans cela, le VLAN ou l'agrégat qu'il porte n'est pas créé, et la raison est donnée. Un nom refusé par la cible est changé, dans les règles aussi.
@@ -84,7 +85,7 @@ Charger la conf de l'équipement cible, même presque vide (écran « Interfaces
 - Règles et objets de la cible ne sont ni convertis ni recopiés. Le fichier reste sur le PC et n'est pas enregistré. Une conf du même produit que la source est refusée.
 - Côté Stormshield, « Nom cible » attend le nom d'usage (`in`, `dmz1`), que citent les règles. Les commandes d'interfaces utilisent le nom système (`ethernet1`), retrouvé dans la conf cible.
 
-Sans conf cible, choisir le modèle (`--modele`) donne une liste tirée de la documentation des constructeurs, relevée le 27/12/2026 : 66 modèles FortiGate F et G sur 113, et le SN2000. **Les 47 autres FortiGate n'ont que des informations partielles** : ils restent en saisie libre, et sont [à confirmer](https://github.com/samhan-io/sw1tch/issues/8). Pour les autres Stormshield, seuls quelques noms d'usage sont publiés, à vérifier sur l'équipement : le numéro `ethernetN` suit alors une règle générale, signalée dans le rapport. Les regroupements d'usine sont mal documentés : vérifier que les ports choisis sont libres. La conf cible, plus sûre, passe toujours avant le modèle.
+Sans conf cible, choisir le modèle (`--modele`) donne une liste tirée de la documentation des constructeurs, relevée le 27/12/2026 : 71 modèles FortiGate F et G sur 113, et le SN2000. **Les 42 autres FortiGate n'ont que des informations partielles** : ils restent en saisie libre, et sont [à confirmer](https://github.com/samhan-io/sw1tch/issues/8). Pour les autres Stormshield, seuls quelques noms d'usage sont publiés, à vérifier sur l'équipement : le numéro `ethernetN` suit alors une règle générale, signalée dans le rapport. Les regroupements d'usine sont mal documentés : vérifier que les ports choisis sont libres. La conf cible, plus sûre, passe toujours avant le modèle.
 
 ## Tunnels IPsec site à site
 
@@ -133,8 +134,9 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : l'accès de
 ## Limites connues
 
 - Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), utilisateurs, plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), RIP, IS-IS et routage dynamique en IPv6.
-- Interfaces à refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ), règles SD-WAN. Chacune est nommée dans le rapport. Un LACP statique n'a pas d'équivalent Stormshield.
-- VRF : un tunnel d'une VRF n'est pas créé, et ses réseaux sont bloqués sur la cible. Les routes d'une VRF ou d'une zone SD-WAN ne sont pas écrites, mais elles servent encore à protéger les tunnels coupés.
+- Interfaces à refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ). Chacune est nommée dans le rapport. Un LACP statique n'a pas d'équivalent Stormshield.
+- VRF : un tunnel d'une VRF n'est pas créé, et ses réseaux sont bloqués sur la cible. Les routes d'une VRF, ou d'une zone SD-WAN sans équivalent, ne sont pas écrites, mais elles servent encore à protéger les tunnels coupés.
+- SD-WAN : liens, secours, poids, sondes ping et TCP, seuils de latence, de gigue et de perte, et règles par source, destination et service sont repris dans les deux sens. Restent à la main, et nommés dans le rapport : choix du meilleur lien ou selon le débit, Internet Service, champ DSCP, utilisateurs, et tout lien qui est un tunnel IPsec, car Stormshield choisit un tunnel d'après les adresses. Sans répartition, Stormshield n'utilise qu'un lien et un seul secours : à partir de trois liens, le rapport nomme ceux qui ne servent jamais. Deux liens de même passerelle sont refusés. Les sondes et les seuils demandent SNS 4.3.0 ou plus récent. L'ordre exact entre route statique et choix du lien reste à tester sur l'équipement.
 - Pont avec un port externe : règles et routes visent le pont entier. « internet » y devient « tout sauf les réseaux internes ».
 - Une règle vers l'adresse dynamique du pare-feu (PPPoE, DHCP) reste active vers `A_COMPLETER`, jamais vers `any`.
 - DHCP : un seul réseau par interface côté FortiGate, le second est signalé. Si la conf Stormshield ne dit pas que le serveur est actif, il sort désactivé. Rien n'est distribué ni relayé côté externe.

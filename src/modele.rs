@@ -259,6 +259,10 @@ pub struct Regle {
     pub via_ipsec: bool,
     /// NAT appliqué avant chiffrement (`beforevpn=on`).
     pub avant_vpn: bool,
+    /// Stormshield : objet routeur imposé par la règle (`route=`).
+    pub route: Option<String>,
+    /// Vers Stormshield : parts de la règle qui passent par un objet routeur.
+    pub chemins: Vec<crate::sdwan::Chemin>,
 }
 impl Default for Regle {
     fn default() -> Self {
@@ -266,7 +270,7 @@ impl Default for Regle {
         Regle {
             id: String::new(), name: String::new(), on: true, pass: true, reset: false, src: any(), dst: any(), svc: any(),
             src_neg: false, dst_neg: false, sif: vec![], dif: vec![], log: false, comment: String::new(), flags: vec![], vide: false, effet: "", origine: String::new(),
-            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None, via_ipsec: false, avant_vpn: false,
+            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None, via_ipsec: false, avant_vpn: false, route: None, chemins: vec![],
         }
     }
 }
@@ -305,7 +309,8 @@ pub struct Ir {
     /// La conf lue a aussi des tunnels pour postes nomades.
     pub nomades: bool,
     pub dhcp: Vec<crate::reseau::Dhcp>,
-    pub routeurs: Vec<crate::reseau::Routeur>,
+    pub routeurs: Vec<crate::sdwan::Routeur>,
+    pub sdwan: crate::sdwan::Sdwan,
     pub multicast: Vec<crate::reseau::Multi>,
     /// Adresses MAC des objets machine Stormshield, pour les réservations DHCP.
     pub macs: Carte<String>,
@@ -846,6 +851,13 @@ pub fn utilises(ir: &Ir, tout: bool) -> (Ens, Ens) {
             rec(&ir.sgrp, &mut s, n);
         }
     }
+    for c in ir.rules.iter().flat_map(|r| &r.chemins) {
+        c.src.0.iter().chain(&c.dst.0).for_each(|n| rec(&ir.agrp, &mut a, n));
+        c.svc.iter().for_each(|n| rec(&ir.sgrp, &mut s, n));
+    }
+    ir.sdwan.extras.iter().for_each(|n| {
+        a.add(n);
+    });
     if tout {
         ir.addr.keys().filter(|n| !implicite(n)).for_each(|n| {
             a.add(n);

@@ -219,7 +219,7 @@ fn cites(ir: &Ir) -> HashSet<String> {
     }
     ir.routes_lues().for_each(|r| voir(&r.ifc));
     ir.tunnels.iter().for_each(|t| voir(&t.ifc));
-    ir.routeurs.iter().flat_map(|r| &r.membres).for_each(|m| voir(&m.0));
+    ir.sdwan.membres.iter().for_each(|m| voir(&m.ifc));
     o
 }
 /// Port physique de la source, ou nom vu dans une règle, qui doit exister sur la cible.

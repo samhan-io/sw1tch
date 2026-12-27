@@ -23,15 +23,6 @@ pub struct Dhcp {
     pub reserves: Vec<(i64, String, String)>,
     pub notes: Vec<String>,
 }
-/// Zone SD-WAN, écrite comme objet routeur.
-#[derive(Clone, Debug, Default)]
-pub struct Routeur {
-    pub nom: String,
-    /// Interface, passerelle et poids.
-    pub membres: Vec<(String, Option<i64>, i64)>,
-    pub mode: String,
-    pub sonde: Option<i64>,
-}
 #[derive(Clone, Debug, Default)]
 pub struct Multi {
     pub id: String,
@@ -55,13 +46,13 @@ impl<'a> Fgt<'a> {
         self.corps(p).iter().flat_map(|n| &n.edits).map(|&e| &self.t.n[e]).collect()
     }
 }
-fn sous<'a>(t: &'a Arbre, n: &Noeud, p: &str) -> Vec<&'a Noeud> {
+pub(crate) fn sous<'a>(t: &'a Arbre, n: &Noeud, p: &str) -> Vec<&'a Noeud> {
     n.cfg.iter().filter(|c| c.0 == p).flat_map(|c| &t.n[c.1].edits).map(|&e| &t.n[e]).collect()
 }
-fn adresse(e: &Noeud, k: &str) -> Option<i64> {
+pub(crate) fn adresse(e: &Noeud, k: &str) -> Option<i64> {
     ip2n(&e.ou(k, "")).filter(|&a| a != 0)
 }
-fn ou_rien(l: &[String]) -> String {
+pub(crate) fn ou_rien(l: &[String]) -> String {
     if l.is_empty() { "aucune".into() } else { l.join(", ") }
 }
 
@@ -210,31 +201,11 @@ pub(crate) fn zones_fgt(ir: &mut Ir, f: &Fgt) -> HashMap<String, Vec<String>> {
                     i.wan = true;
                 }
             }
-            // Seule une sonde ping vers une adresse a un équivalent. Elle doit surveiller tous les liens de la zone :
-            // celle d'une autre zone couperait des liens qui marchent.
-            let couvre = |h: &Noeud| {
-                let suivis = h.liste("members");
-                suivis.is_empty() || suivis.iter().any(|m| m == "0") || l.iter().all(|m| suivis.contains(&m.nom))
-            };
-            let sondes = sous(f.t, n, "health-check");
-            let sonde = sondes.iter().filter(|h| h.ou("protocol", "ping") == "ping" && couvre(h)).find_map(|h| h.liste("server").first().and_then(|s| ip2n(s)));
-            if sonde.is_none() && !sondes.is_empty() {
-                ir.point("verify", format!("SD-WAN {x}"), "Aucune sonde ping ne surveille tous les liens de cette zone : objet routeur écrit sans test de disponibilité.");
-            }
-            for m in l.iter().filter(|m| ["cost", "priority"].iter().any(|k| m.plein(k) && !m.est(k, "0") && !m.est(k, "1"))) {
-                ir.point("verify", format!("SD-WAN {x}"), format!("Coût ou priorité du lien « {} » non repris.", m.ou("interface", "")));
-            }
-            ir.routeurs.push(Routeur { nom: x, membres: l.iter().map(|m| (m.ou("interface", ""), adresse(m, "gateway"), num(&m.ou("weight", "1")).unwrap_or(1).max(1))).collect(), mode: n.ou("load-balance-mode", "source-ip-based"), sonde });
         }
         if !actif {
             continue;
         }
-        for h in sous(f.t, n, "health-check") {
-            ir.point("verify", format!("Sonde SD-WAN {}", h.nom), format!("Test {} vers {} : seuils et délais non repris, à régler dans l'objet routeur (secondes au lieu de millisecondes).", h.ou("protocol", "ping"), h.ou("server", "?")));
-        }
-        for r in sous(f.t, n, "service") {
-            ir.point("manual", format!("Règle SD-WAN {}", if r.plein("name") { r.ou("name", "") } else { r.nom.clone() }), format!("Choix du lien non repris (mode {}, de {} vers {}) : à refaire avec l'objet routeur dans la règle de filtrage.", r.ou("mode", "manual"), ou_rien(&r.liste("src")), ou_rien(&r.liste("dst"))));
-        }
+        crate::sdwan::lire_fgt(ir, f.t, n);
         let autres: Vec<String> = n.cfg.iter().map(|c| c.0.clone()).filter(|c| !["zone", "members", "health-check", "service"].contains(&c.as_str())).collect();
         if !autres.is_empty() {
             ir.point("manual", "SD-WAN", format!("Blocs non repris : {}.", autres.join(", ")));
@@ -257,8 +228,13 @@ pub(crate) fn route_ecartee(ir: &mut Ir, e: &Noeud, r: &Route, zones: &HashMap<S
             zone.push("virtual-wan-link".into());
         }
         let l = uniq(zone.iter().filter_map(|z| zones.get(z)).flatten().cloned());
-        ir.routes_perdues.extend(l.into_iter().map(|ifc| Route { ifc, gw: None, ..r.clone() }));
-        format!("Vers {dest}, par la zone SD-WAN « {} » : non reprise. Mettre l'objet routeur correspondant comme passerelle.", zone.join(", "))
+        if l.is_empty() {
+            format!("Vers {dest}, par la zone SD-WAN « {} », sans lien actif : non reprise.", zone.join(", "))
+        } else {
+            ir.routes_perdues.extend(l.into_iter().map(|ifc| Route { ifc, gw: None, ..r.clone() }));
+            crate::sdwan::voie_fgt(ir, e, r, zone);
+            return true;
+        }
     } else {
         return false;
     };
@@ -483,7 +459,7 @@ fn remplacer_iface(ir: &mut Ir, de: &str, vers: &str) {
     ir.routes.iter_mut().chain(&mut ir.routes_perdues).for_each(|r| change(&mut r.ifc));
     ir.tunnels.iter_mut().for_each(|t| change(&mut t.ifc));
     ir.multicast.iter_mut().for_each(|m| { change(&mut m.de); change(&mut m.vers); });
-    ir.routeurs.iter_mut().flat_map(|r| r.membres.iter_mut()).for_each(|m| change(&mut m.0));
+    ir.sdwan.renommer(change);
 }
 
 /* ---------- lecture Stormshield ---------- */
@@ -503,6 +479,7 @@ pub struct Sns {
     serveur: String,
     relayees: Vec<String>,
     admins: Vec<String>,
+    pub routeurs: crate::sdwan::Lus,
 }
 impl Sns {
     /// Vrai si la commande est traitée ou signalée ici.
@@ -513,8 +490,13 @@ impl Sns {
             "DHCP HOST ADD" => self.hotes.push(o.clone()),
             "DHCP RELAY SERVER" => self.serveur = val(o, "name").into(),
             "DHCP RELAY INTERFACE ADD" => self.relayees.push(val(o, "name").into()),
-            "OBJECT ROUTER NEW" => ir.point("manual", format!("Objet routeur {}", val(o, "name")), "Répartition ou secours entre passerelles non repris : à refaire avec le SD-WAN du FortiGate."),
-            "OBJECT ROUTER GATEWAY ADD" => ir.point("info", format!("Objet routeur {}", val(o, "name")), format!("Passerelle à reprendre à la main : {} ({}).", clean(val(o, "host")), clean(val(o, "type")))),
+            "OBJECT ROUTER NEW" => self.routeurs.nouveau(o),
+            "OBJECT ROUTER GATEWAY ADD" => {
+                if !self.routeurs.passerelle(o) {
+                    ir.point("manual", format!("Objet routeur {}", val(o, "name")), format!("Passerelle « {} » d'un objet routeur absent du fichier : non reprise.", clean(val(o, "host"))));
+                }
+            }
+            _ if h.starts_with("OBJECT ROUTER ") && !["SHOW", "LIST", "CHECK"].iter().any(|x| h.ends_with(x)) => ir.point("manual", format!("Objet routeur {}", val(o, "name")), "Modification après création non prise en compte : comparer cet objet à l'original."),
             "MULTICASTROUTING STATIC ROUTE ADD" => ir.point("manual", "Routage multicast", format!("Route non reprise : {} de {} vers {}. À refaire avec une politique multicast.", clean(val(o, "mgroup")), clean(val(o, "srcif")), clean(val(o, "dstif")))),
             "SSH UPDATE" => ir.point("verify", "Accès SSH", format!("Réglage global du SSH non repris (port {}, état {}).", if val(o, "port").is_empty() { "non précisé" } else { val(o, "port") }, if val(o, "state").is_empty() { "non précisé" } else { val(o, "state") })),
             _ => {
@@ -537,7 +519,8 @@ impl Sns {
     }
 
     /// À lancer une fois objets, routes et interfaces lus.
-    pub fn finir(self, ir: &mut Ir) {
+    pub fn finir(mut self, ir: &mut Ir) {
+        std::mem::take(&mut self.routeurs).finir(ir);
         let hote = |ir: &Ir, n: &str| ip2n(n).or_else(|| ir.addr.get(n).and_then(Addr::ip).filter(|v| v.0 == v.1).map(|v| v.0));
         let trouve = |ir: &Ir, v: Iv| ir.ifaces.values().find_map(|i| Some((i.name.clone(), reseau_de(i, v)?)));
         for o in &self.plages {
@@ -1057,33 +1040,6 @@ pub fn stormshield(ir: &Ir, regles: &str, points: &mut Vec<Point>) -> Option<Fic
         if !l.is_empty() {
             points.push(point("verify", "Relais DHCP", "Serveur et relais DHCP sont utilisés ensemble : non vérifié sur Stormshield, contrôler que les deux peuvent être actifs."));
         }
-    }
-
-    for r in &ir.routeurs {
-        let lieu = format!("SD-WAN {}", r.nom);
-        let ifs = r.membres.iter().map(|m| m.0.clone()).collect::<Vec<_>>().join(", ");
-        let perdus: Vec<String> = r.membres.iter().filter(|m| m.1.is_none() || !reprises.contains(&m.0)).map(|m| m.0.clone()).collect();
-        if !perdus.is_empty() {
-            points.push(point("manual", lieu, format!("Objet routeur non créé (liens : {ifs}) : passerelle inconnue ou interface non reprise pour {}.", perdus.join(", "))));
-            continue;
-        }
-        let n = tronque(&format!("SDWAN_{}", crate::ecrit_ifs::nom_sur(&r.nom)), 60);
-        let mode = match r.mode.as_str() {
-            "source-ip-based" => "srchash",
-            "source-dest-ip-based" => "connhash",
-            x => {
-                points.push(point("verify", lieu.clone(), format!("Répartition « {} » sans équivalent : remplacée par une répartition par connexion.", clean(x))));
-                "connhash"
-            }
-        };
-        let sonde = r.sonde.map(|a| obj.hote(a));
-        // Si tous les liens tombent, bloquer plutôt que de laisser partir le trafic par une autre route.
-        c.push(format!("CONFIG OBJECT ROUTER NEW name={n}{} loadbalancing={mode} onfailpolicy=block", if sonde.is_some() { " monitor=icmp" } else { "" }));
-        for (_, g, poids) in &r.membres {
-            let g = obj.hote(g.unwrap_or_default());
-            c.push(format!("CONFIG OBJECT ROUTER GATEWAY ADD name={n} type=principalgateway host={g}{} weight={poids}", sonde.as_ref().map_or(String::new(), |s| format!(" check={s}"))));
-        }
-        points.push(point("manual", lieu, format!("Objet routeur « {n} » créé (liens : {ifs}), mais pas encore utilisé : le mettre comme passerelle par défaut ou dans les règles voulues. Trafic bloqué si tous les liens tombent.")));
     }
 
     for m in &ir.multicast {

@@ -13,6 +13,7 @@ const VISIBLES: &[(&str, &[&str])] = &[
     ("lit_sns", &["Stormshield"]),
     ("masque", &["masqu"]),
     ("routage", &["BGP", "OSPF"]),
+    ("sdwan", &["SD-WAN"]),
     ("vpn", &["IPsec"]),
 ];
 /// Rouages : rien à annoncer.

@@ -466,6 +466,8 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
         (n, m)
     }).collect();
 
+    // Un lien SD-WAN ne se cite pas dans une politique : sa zone le remplace.
+    let zone = |n: &str| ir.sdwan.plan.as_ref().and_then(|p| p.zone(n));
     let mut trace = vec![];
     let mut politiques = vec![];
     for (k, p) in pol.iter().enumerate() {
@@ -491,7 +493,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             }
             cites(&o)
         };
-        let ifs = |l: &[String]| if l.is_empty() { "\"any\"".into() } else { cites(&uniq(l.iter().map(|n| ir.map_if(n)))) };
+        let ifs = |l: &[String]| if l.is_empty() { "\"any\"".into() } else { cites(&uniq(l.iter().map(|n| zone(n).map_or_else(|| ir.map_if(n), |z| z.0.to_string())))) };
         let voulu = [x.name.clone(), tronque(&clean(&x.comment), 28)].into_iter().find(|s| !s.is_empty()).unwrap_or(format!("Regle_{}", x.id));
         let mut l = vec![
             format!("name {}", q(&nr.get(&format!("p{k}"), &voulu))),
@@ -585,8 +587,10 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     }).filter(|x| !x.1.is_empty()).map(|(n, m)| (n, vec![format!("member {}", cites(&m))])).collect();
     bloc(&mut out, "firewall service group", g);
     bloc(&mut out, "firewall ippool", pools.values().map(|(n, v)| (q(n), vec![format!("startip {}", n2ip(v.0)), format!("endip {}", n2ip(v.1))])).collect());
+    out.extend(crate::sdwan::ecrire_fgt(ir, |n| a_nom(&mut na, n)));
+    let mut liens_vip: Vec<String> = vec![];
     bloc(&mut out, "firewall vip", vips.iter().map(|v| {
-        let ext = if let [i] = v.sif.as_slice() { q(&ir.map_if(i)) } else { "\"any\"".into() };
+        let ext = if let [i] = v.sif.as_slice() { if zone(i).is_some() { liens_vip.push(v.nom.clone()); "\"any\"".into() } else { q(&ir.map_if(i)) } } else { "\"any\"".into() };
         let mut l = vec![format!("extip {}", plage(v.ext)), format!("mappedip {}", q(&plage(v.map))), format!("extintf {ext}")];
         if let Some((e, m)) = v.ports {
             l.extend(["portforward enable".into(), format!("protocol {}", pname(e.p).unwrap_or("")), format!("extport {}", e.ports()), format!("mappedport {}", m.ports())]);
@@ -594,10 +598,26 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
         (q(&v.nom), l)
     }).collect());
     bloc(&mut out, "firewall policy", politiques);
+    if !liens_vip.is_empty() {
+        points.push(point("verify", "SD-WAN", format!("VIP écrites sur toutes les interfaces, car un lien SD-WAN ne s'y cite pas de façon documentée : {}. Les politiques gardent la limite à la zone du lien.", premiers(&liens_vip, 12))));
+    }
 
     let mut routes = vec![];
     // « edit 0 » : numéro libre, pour ne pas écraser les routes des tunnels.
-    let l = ir.routes.iter().filter(|x| x.len == 0 || x.gw.is_some() || !x.ifc.is_empty() || x.blackhole).map(|x| {
+    let mut l = ir.routes.iter().filter(|x| x.len == 0 || x.gw.is_some() || !x.ifc.is_empty() || x.blackhole).filter(|x| {
+        // La route par défaut passe par les zones SD-WAN.
+        let defaut = x.on && x.len == 0 && ir.sdwan.plan.as_ref().is_some_and(|p| p.defaut);
+        if let Some((z, g)) = ir.route_if(x).filter(|_| !defaut).and_then(|i| zone(&i)) {
+            if x.gw.is_some_and(|a| a != 0 && Some(a) != g) {
+                let plan = ir.sdwan.plan.as_ref();
+                let couvre = |net: i64, len: i64| len < x.len && net_start(net, len) == net_start(x.net, len);
+                let ouverte = x.on && (plan.is_some_and(|p| p.defaut || p.routes.iter().any(|r| couvre(r.0.net, r.0.len))) || ir.routes.iter().any(|r| r.on && !r.blackhole && couvre(r.net, r.len)));
+                points.push(point("manual", format!("Route {}/{}", n2ip(x.net), x.len), format!("{}Passerelle {} différente de celle du lien SD-WAN « {z} » : non reprise.{}", if ouverte { RISQUE } else { "" }, x.gw.map_or(String::new(), n2ip), if ouverte { " Ce trafic suivrait une route plus large, par une autre passerelle. Le bloquer, ou refaire cette route avant la mise en service." } else { "" })));
+                return false;
+            }
+        }
+        !defaut
+    }).collect::<Vec<_>>().into_iter().map(|x| {
         let i = ir.route_if(x);
         if i.is_none() && !x.blackhole {
             points.push(point("verify", format!("Route {}/{}", n2ip(x.net), x.len), "Interface de sortie inconnue : compléter « device »."));
@@ -606,15 +626,27 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
         if x.blackhole {
             l.push("blackhole enable".into());
         } else {
-            l.extend(x.gw.filter(|&g| g != 0).map(|g| format!("gateway {}", n2ip(g))));
-            l.extend(i.map(|i| format!("device {}", q(&ir.map_if(&i)))));
+            match i.as_deref().and_then(zone) {
+                Some((z, _)) => l.push(format!("sdwan-zone {}", q(z))),
+                None => {
+                    l.extend(x.gw.filter(|&g| g != 0).map(|g| format!("gateway {}", n2ip(g))));
+                    l.extend(i.map(|i| format!("device {}", q(&ir.map_if(&i)))));
+                }
+            }
         }
         if !x.on {
             l.push("status disable".into());
         }
         l.extend(commentaire("comment", &x.comment));
         ("0".to_string(), l)
-    }).collect();
+    }).collect::<Vec<_>>();
+    if let Some(p) = &ir.sdwan.plan {
+        let vers = |net: &str, z: &[String], c: &str| ("0".to_string(), [format!("dst {net}"), format!("sdwan-zone {}", cites(z)), "distance 1".into()].into_iter().chain(commentaire("comment", c)).collect::<Vec<_>>());
+        if p.defaut {
+            l.insert(0, vers("0.0.0.0 0.0.0.0", &p.zones(), "SD-WAN"));
+        }
+        l.extend(p.routes.iter().map(|(r, z)| vers(&format!("{} {}", n2ip(r.net), n2ip(len2mask(r.len))), z, &r.comment)));
+    }
     bloc(&mut routes, "router static", l);
     Sortie {
         fichiers: vec![

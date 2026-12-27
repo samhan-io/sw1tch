@@ -6,7 +6,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, modeles, reseau, routage, vpn};
+use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, modeles, reseau, routage, sdwan, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -123,6 +123,10 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     reseau::absentes(&mut ir, !de_fgt);
     vpn::juger(&mut ir, !de_fgt);
     routage::juger(&mut ir, &opt.sns);
+    if de_fgt { sdwan::juger_sns(&mut ir) } else { sdwan::juger_fgt(&mut ir) }
+    if de_fgt {
+        sdwan::juger_version(&mut ir, &opt.sns);
+    }
     let mut s = if de_fgt { ecrit_sns::ecrire(&ir, opt.garder, opt.slot.clamp(1, 10)) } else { ecrit_fgt::ecrire(&ir, opt.garder) };
     s.fichiers.push(if de_fgt { ecrit_ifs::stormshield(&ir, &mut s.points) } else { ecrit_ifs::fortigate(&ir, &mut s.points) });
     s.fichiers.extend(if de_fgt { reseau::stormshield(&ir, &s.fichiers[0].texte, &mut s.points) } else { reseau::fortigate(&ir, &mut s.points) });
