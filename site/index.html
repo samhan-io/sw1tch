@@ -150,15 +150,25 @@ figcaption{font-size:14px;color:var(--mute);margin-top:8px}
 .limites{columns:2;column-gap:40px;padding-left:20px;margin-top:24px}
 .limites li{break-inside:avoid;margin-bottom:12px}
 
-footer{padding:36px 0 44px;font-size:14px}
+.portes{list-style:none;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 40px;margin-top:32px}
+.portes li{border-top:2px solid var(--ink);padding-top:12px}
+.portes p{color:var(--mute);margin:6px 0 8px}
+.portes .em{margin-right:8px}
+/* Bleu nuit et turquoise de la charte Samhan. Le logo garde une marge libre d'un quart de sa hauteur. */
+footer.samhan{background:#09233b;--nav-acc:#60d8d2;--nav-mute:#bccbd9;padding:44px 0;font-size:14px}
+footer .signature{color:var(--nav-ink);margin-top:0;display:flex;align-items:center;gap:20px;font-size:30px;font-weight:600;letter-spacing:-.01em}
+.signature span{font-size:18px;font-weight:400;letter-spacing:0;color:var(--nav-mute)}
+.signature img{width:210px;margin:14px 0}
+footer .coeur{max-width:none}.coeur span{white-space:nowrap}
+footer .coeur{color:var(--nav-ink);font-size:17px}
 footer p{color:var(--nav-mute);max-width:70ch;margin-top:8px}
-footer .auteur{color:var(--nav-ink);font-size:18px;font-weight:600;margin-top:0}
 
 @media(max-width:860px){
 .faces{grid-template-columns:minmax(0,1fr)}
 .fil{border:0;border-top:1px solid var(--nav-line);border-bottom:1px solid var(--nav-line);height:52px}
 .fil svg{transform:rotate(90deg);width:30px;height:30px}
 .deux{grid-template-columns:minmax(0,1fr);gap:32px}
+.portes{grid-template-columns:minmax(0,1fr)}
 .ctrl{grid-template-columns:minmax(0,1fr)}.ctrl li+li{border-left:0;border-top:1px solid var(--line)}
 .limites,.cols{columns:1}
 .pas{grid-template-columns:minmax(0,1fr);gap:12px}
@@ -167,6 +177,7 @@ footer .auteur{color:var(--nav-ink);font-size:18px;font-weight:600;margin-top:0}
 .fournir{padding:18px 14px}
 }
 @media(max-width:620px){
+footer .signature{gap:12px;font-size:26px}.signature img{width:172px}
 .w{padding:0 16px}
 .hero{padding:36px 0 32px}
 section{padding:44px 0}
@@ -195,6 +206,7 @@ tbody td{border-left:4px solid var(--line)}
 <a href="#feuille-de-route">Feuille de route</a>
 <a href="#demarrer">Démarrer</a>
 <a href="#limites">Limites</a>
+<a href="#participer">Participer</a>
 <a href="https://github.com/samhan-io/sw1tch">GitHub</a>
 </nav>
 </div>
@@ -478,13 +490,27 @@ tbody td{border-left:4px solid var(--line)}
 </div>
 </section>
 
+<section id="participer">
+<div class="w">
+<h2>Open source : construisez-le avec nous</h2>
+<p class="lead">Le code est ouvert, sous licence GPLv3 : tout le monde peut le lire, l'essayer et l'améliorer. Pas besoin de savoir coder pour faire avancer le projet.</p>
+<ul class="portes">
+<li><h3><span class="em" aria-hidden="true">🧪</span>Essayer</h3><p>Une conversion chargée sur un équipement de test, même partielle, vaut de l'or : rien n'a encore été essayé en vrai.</p><a href="https://github.com/samhan-io/sw1tch/issues/1">Raconter un essai</a></li>
+<li><h3><span class="em" aria-hidden="true">📦</span>Fournir une maquette</h3><p>Un seul export de labo débloque un produit : pfSense, OPNsense, Palo Alto, SonicWall ou Sophos.</p><a href="#fournir">Voir comment faire</a></li>
+<li><h3><span class="em" aria-hidden="true">🐛</span>Signaler</h3><p>Une règle mal traduite, un message pas clair, une idée : ouvrez un ticket, sans aucune donnée réelle.</p><a href="https://github.com/samhan-io/sw1tch/issues/new/choose">Ouvrir un ticket</a></li>
+<li><h3><span class="em" aria-hidden="true">🦀</span>Coder</h3><p>Du Rust, sans aucune bibliothèque externe. Une correction avec son test est la bienvenue.</p><a href="https://github.com/samhan-io/sw1tch/blob/main/CONTRIBUTING.md">Lire le guide</a></li>
+</ul>
+</div>
+</section>
+
 </main>
 
-<footer class="sombre">
+<footer class="sombre samhan">
 <div class="w">
-<p class="auteur">Un projet de Thomas SAUTIER @Samhan</p>
-<p>Licence GPLv3. Projet indépendant, sans lien avec les éditeurs cités. Les noms cités sont des marques de leurs propriétaires.</p>
-<p><a href="https://github.com/samhan-io/sw1tch">github.com/samhan-io/sw1tch</a></p>
+<p class="signature">sw1tch <span>by</span> <a href="https://samhan.fr"><img src="samhan.svg" width="1000" height="260" alt="Samhan"></a></p>
+<p class="coeur">Fait avec <span role="img" aria-label="amour">❤️</span> à Nantes, en Rust <span aria-hidden="true">🦀</span>, pour celles et ceux qui changent de <span>pare-feu <span aria-hidden="true">🔥🧱</span></span></p>
+<p>Un projet de Thomas SAUTIER @Samhan. <a href="https://github.com/samhan-io/sw1tch">Le code est sur GitHub</a> <span aria-hidden="true">⭐</span> <a href="#participer">Participez</a> <span aria-hidden="true">🤝</span></p>
+<p>Licence GPLv3 pour le code ; le nom et le logo Samhan restent à leur propriétaire. Projet indépendant, sans lien avec les éditeurs cités. Les noms cités sont des marques de leurs propriétaires.</p>
 </div>
 </footer>
 

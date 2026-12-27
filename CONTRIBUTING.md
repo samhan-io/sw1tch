@@ -13,6 +13,8 @@ Un ticket est public. Ne jamais y joindre une conf complète, sauf l'export d'un
 
 ## Proposer une correction
 
+Copier le dépôt (*fork*), créer une branche, faire la modification, puis ouvrir une pull request qui dit ce qui change et pourquoi. Pour un gros changement, ouvrir d'abord un ticket. Le code proposé est publié sous la même licence que le projet, la GPLv3.
+
 - Pas de dépendance ni d'appel réseau.
 - En cas de doute sur une traduction, la règle reste active et elle est signalée, avec ce que cela élargit.
-- Ajouter un test dans `tests/conversion.rs` et vérifier que `cargo test` passe.
+- Ajouter un test dans `tests/` et vérifier que `cargo test` et `cargo clippy --all-targets -- -D warnings` passent.

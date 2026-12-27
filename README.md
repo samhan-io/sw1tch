@@ -183,8 +183,21 @@ Le programme se trouve ensuite dans `target/release/`. Sous Windows, si l'assemb
 
 Le plus utile : l'export d'une **maquette** SonicWall, Sophos, Palo Alto, OPNsense ou pfSense. Un seul fichier débloque un produit : voir la [feuille de route](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test). Les extraits de confs **anonymisés** aident aussi. Lire d'abord [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Participer
+
+sw1tch est open source, et toute aide compte, même sans coder :
+
+- 🧪 **Essayer** une conversion sur un équipement de test et [raconter le résultat](https://github.com/samhan-io/sw1tch/issues/1).
+- 📦 **Fournir une maquette** : un seul export de labo [débloque un produit](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test).
+- 🐛 **Signaler** une règle mal traduite ou proposer une idée, dans un [ticket](https://github.com/samhan-io/sw1tch/issues/new/choose), sans donnée réelle.
+- 🦀 **Coder** : lire [CONTRIBUTING.md](CONTRIBUTING.md), puis ouvrir une pull request.
+
 ## Licence
 
 Copyright © 2026 Thomas SAUTIER. [GPLv3](LICENSE) : utilisation, modification et partage libres, sans aucune garantie. Une version modifiée que l'on distribue doit rester sous GPLv3, avec son code source.
 
 Projet indépendant de Thomas SAUTIER [@Samhan](https://github.com/samhan-io), sans lien avec Stormshield ni Fortinet. Les noms cités sont des marques de leurs propriétaires.
+
+---
+
+**sw1tch by [Samhan](https://samhan.fr)**, fait avec ❤️ à Nantes.
