@@ -531,7 +531,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             l.push("status disable".into());
         }
         let com = if x.comment.is_empty() { String::new() } else { format!(" - {}", x.comment) };
-        l.extend(commentaire("comments", &format!("{}SNS regle {}{com}", if man { "[A VERIFIER] " } else { "" }, x.id)));
+        l.extend(commentaire("comments", &format!("{}{} regle {}{com}", if man { "[A VERIFIER] " } else { "" }, if ir.source.is_empty() { "SNS" } else { ir.source }, x.id)));
         politiques.push(((k + 1).to_string(), l));
         trace.push(Trace { de: x.id.clone(), nom: x.name.clone(), on: x.on, vers: format!("Politique {}", k + 1), flags: fl, off: man, pass: x.pass, effet: if p.vide { sans_effet(x.pass) } else if p.effet.is_empty() { "À compléter" } else { p.effet }, flux: Trace::flux(x) });
     }

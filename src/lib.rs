@@ -20,6 +20,7 @@ pub mod exemples;
 pub mod fortios;
 pub mod json;
 pub mod lit_fgt;
+pub mod lit_pf;
 pub mod lit_sns;
 pub mod masque;
 pub(crate) mod masque_listes;
@@ -35,6 +36,7 @@ pub mod serveur;
 pub mod utilisateurs;
 pub mod verif;
 pub mod vpn;
+pub(crate) mod xml;
 
 pub use convertir::{completer, convertir, detecter, Options, Resultat};
 pub use modele::{LigneIface, Marque};

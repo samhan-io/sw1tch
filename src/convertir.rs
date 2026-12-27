@@ -6,7 +6,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, modeles, reseau, routage, sdwan, utilisateurs, vpn};
+use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_pf, lit_sns, modeles, reseau, routage, sdwan, utilisateurs, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -64,6 +64,10 @@ pub struct Resultat {
 
 /// `Some(true)` pour FortiGate, `Some(false)` pour Stormshield.
 pub fn detecter(t: &str) -> Option<bool> {
+    // pfSense et OPNsense vont vers FortiGate, comme un Stormshield.
+    if lit_pf::produit(t).is_some() {
+        return Some(false);
+    }
     let section = |l: &str| {
         l.trim_start().strip_prefix("config ").is_some_and(|r| {
             ["system", "firewall", "vdom", "global", "router", "vpn", "user"].iter().any(|s| r.strip_prefix(s).is_some_and(|f| !f.chars().next().is_some_and(est_mot)))
@@ -83,10 +87,21 @@ pub fn detecter(t: &str) -> Option<bool> {
     sns.then_some(false)
 }
 
+/// Conf lue, dans le sens donné. Le tableau des interfaces d'un FortiGate s'applique après.
+fn lire(texte: &str, de_fgt: bool, vdom: &str, ifaces: &[LigneIface]) -> Ir {
+    if de_fgt {
+        lit_fgt::lire(texte, vdom)
+    } else if lit_pf::produit(texte).is_some() {
+        lit_pf::lire(texte, ifaces)
+    } else {
+        lit_sns::lire(texte, ifaces)
+    }
+}
+
 /// Complète les lignes de correspondance dont l'adresse ou le côté n'est pas précisé
 /// (`None`) avec ce que dit la conf : un oubli ne doit pas changer une interface.
 pub fn completer(texte: &str, de_fgt: bool, vdom: &str, lignes: &[(LigneIface, Option<bool>)]) -> Vec<LigneIface> {
-    let ir = if de_fgt { lit_fgt::lire(texte, vdom) } else { lit_sns::lire(texte, &[]) };
+    let ir = lire(texte, de_fgt, vdom, &[]);
     let mut o = vec![];
     for (l, wan) in lignes {
         let lue = ir.ifaces.get(&l.src);
@@ -97,7 +112,7 @@ pub fn completer(texte: &str, de_fgt: bool, vdom: &str, lignes: &[(LigneIface, O
 }
 
 pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
-    let mut ir = if de_fgt { lit_fgt::lire(texte, &opt.vdom) } else { lit_sns::lire(texte, &opt.ifaces) };
+    let mut ir = lire(texte, de_fgt, &opt.vdom, &opt.ifaces);
     if de_fgt {
         ir.appliquer_ifaces(&opt.ifaces);
     }

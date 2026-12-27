@@ -30,6 +30,12 @@ Stormshield ⇄ FortiGate, dans les deux sens.
 | BGP et OSPF en IPv4 | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés |
 | SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main |
 
+Vers FortiGate seulement.
+
+| Fonction | Avancement | Il manque |
+|---|---|---|
+| pfSense et OPNsense → FortiGate | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Lecture et conversion codées d'après le code source public, **à confirmer avec un vrai export** : la sauvegarde `config.xml`, sans cocher le chiffrement ([ticket&nbsp;6](https://github.com/samhan-io/sw1tch/issues/6) pour OPNsense, [ticket&nbsp;7](https://github.com/samhan-io/sw1tch/issues/7) pour pfSense). Tunnels IPsec, OpenVPN, WireGuard, DHCP et IPv6 sont seulement signalés |
+
 Load balancers, en ligne de commande.
 
 | Fonction | Avancement | Il manque |
@@ -52,8 +58,6 @@ Le format est étudié, mais la documentation ne dit pas tout. Sans un vrai expo
 | Sophos Firewall (XG, XGS) | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | L'export complet : *Backup & firmware > Import export*. C'est un `.tar` qui contient `Entities.xml`. | Une sauvegarde de *Backup & restore* (chiffrée). | [ticket&nbsp;3](https://github.com/samhan-io/sw1tch/issues/3) |
 | Sophos UTM 9 (SG) | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Le fichier `Entities.xml` produit par l'utilitaire de migration de Sophos. | Un fichier `.abf` ou `.ebf`. | [ticket&nbsp;4](https://github.com/samhan-io/sw1tch/issues/4) |
 | Palo Alto | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Le fichier `running-config.xml`. Si le pare-feu est géré par Panorama, aussi l'export *device state*, sinon des règles manquent. | Des captures d'écran. | [ticket&nbsp;5](https://github.com/samhan-io/sw1tch/issues/5) |
-| OPNsense | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | La sauvegarde `config.xml`, **sans** cocher le chiffrement. | Une sauvegarde chiffrée. | [ticket&nbsp;6](https://github.com/samhan-io/sw1tch/issues/6) |
-| pfSense | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | La sauvegarde `config.xml`, **sans** cocher le chiffrement. | Une sauvegarde chiffrée. | [ticket&nbsp;7](https://github.com/samhan-io/sw1tch/issues/7) |
 
 Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichier-de-test).
 

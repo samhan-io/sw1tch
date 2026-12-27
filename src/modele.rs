@@ -295,6 +295,8 @@ pub fn point(sev: &'static str, lieu: impl Into<String>, msg: impl Into<String>)
 #[derive(Clone, Debug, Default)]
 pub struct Ir {
     pub fgt: bool,
+    /// Produit lu, quand ce n'est ni un Stormshield ni un FortiGate : « pfSense » ou « OPNsense ».
+    pub source: &'static str,
     pub addr: Carte<Addr>,
     pub agrp: Carte<Groupe>,
     pub svc: Carte<Svc>,

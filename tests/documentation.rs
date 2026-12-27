@@ -10,6 +10,7 @@ const FEUILLE: &str = include_str!("../FEUILLE-DE-ROUTE.md");
 const VISIBLES: &[(&str, &[&str])] = &[
     ("adc", &["HAProxy", "F5 LTM", "FortiADC", "load balancer"]),
     ("lit_fgt", &["FortiGate"]),
+    ("lit_pf", &["pfSense", "OPNsense"]),
     ("lit_sns", &["Stormshield"]),
     ("masque", &["masqu"]),
     ("routage", &["BGP", "OSPF"]),

@@ -217,7 +217,7 @@ tbody td{border-left:4px solid var(--line)}
 <div class="w">
 <h1>Traduire un pare‑feu ou un load balancer, et dire tout ce qui ne passe pas.</h1>
 <div class="intro">
-<p>Pare-feu : Stormshield SNS et FortiGate, dans les deux sens. Load balancer : HAProxy vers F5 LTM et FortiADC. Tout se passe sur votre PC.</p>
+<p>Pare-feu : Stormshield SNS et FortiGate, dans les deux sens ; pfSense et OPNsense vers FortiGate. Load balancer : HAProxy vers F5 LTM et FortiADC. Tout se passe sur votre PC.</p>
 <div class="actions">
 <a class="btn pri" href="https://github.com/samhan-io/sw1tch">Voir sur GitHub</a>
 <a class="btn" href="#demo">Essayer la démo</a>
@@ -253,7 +253,7 @@ tbody td{border-left:4px solid var(--line)}
 </div>
 <p class="note"><strong>Disponible, dans les deux sens.</strong> Sortie réelle de sw1tch sur sa conf d'exemple, fictive.</p>
 </div>
-<div class="cas" id="cas2" role="group" aria-label="Lu : pfSense / OPNsense vers Visé : FortiGate">
+<div class="cas" id="cas2" role="group" aria-label="Lu : pfSense / OPNsense vers Écrit : FortiGate">
 <div class="trad">
 <div class="faces">
 <div class="face">
@@ -262,17 +262,17 @@ tbody td{border-left:4px solid var(--line)}
 </div>
 <div class="fil" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1 8h13M10 4l4 4-4 4"/></svg></div>
 <div class="face">
-<h2>Visé : FortiGate <span>aperçu</span></h2>
-<pre class="sortie"><span class="l d" data-s="1">config firewall policy</span><span class="l d i" data-s="1">edit 1</span><span class="l i" data-s="1">    set name "Intranet"</span><span class="l i" data-s="2">    set srcintf "lan"</span><span class="l i" data-s="2">    set dstintf "any"</span><span class="l i" data-s="1">    set action accept</span><span class="l i" data-s="3">    set srcaddr "POSTES"</span><span class="l i" data-s="3">    set dstaddr "SRV_WEB"</span><span class="l i" data-s="3">    set service "HTTPS"</span><span class="l i perdu" data-s="4">    set comments "<b>[A VERIFIER</b>]"</span><span class="l d i" data-s="1">next</span></pre>
+<h2>Écrit : FortiGate <span>extrait</span></h2>
+<pre class="sortie"><span class="l d" data-s="1">config firewall policy</span><span class="l d i" data-s="1">edit 1</span><span class="l i" data-s="1">    set name "Intranet"</span><span class="l i" data-s="2">    set srcintf "LAN"</span><span class="l i" data-s="2">    set dstintf "DMZ"</span><span class="l i" data-s="1">    set action accept</span><span class="l i" data-s="3">    set srcaddr "POSTES"</span><span class="l i" data-s="3">    set dstaddr "SRV_WEB"</span><span class="l i" data-s="3">    set service "tcp_443"</span><span class="l i perdu" data-s="4">    set comments "<b>[A VERIFIER</b>] pfSense regle 1 - Intranet"</span><span class="l d i" data-s="1">next</span></pre>
 </div>
 </div>
 <div class="rapport">
 <strong><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v12H2zM5.5 5.5l5 5M10.5 5.5l-5 5"/></svg>À la main</strong>
-<span>Règle « Intranet »</span>
-<span>ACCÈS ÉLARGI : condition sur le système du poste (Linux) non reprise.</span>
+<span>Règle 1, « Intranet »</span>
+<span>Critère non repris : système du poste (Linux). ACCÈS ÉLARGI : la règle reste active sans cette condition.</span>
 </div>
 </div>
-<p class="note"><strong>En préparation.</strong> Aperçu écrit à la main de ce qui est visé : sw1tch ne lit pas encore ces confs. <a href="#feuille-de-route">Voir la feuille de route</a></p>
+<p class="note"><strong>Disponible, en bêta.</strong> Sortie réelle de sw1tch sur une conf fictive. Lecture et conversion codées d'après le code source public, à confirmer avec un vrai export. <a href="#fournir">Fournir un fichier</a></p>
 </div>
 <div class="cas douce" id="cas3" role="group" aria-label="Lu : HAProxy vers Écrit : F5 BIG-IP LTM">
 <div class="trad">
@@ -390,7 +390,7 @@ tbody td{border-left:4px solid var(--line)}
 <section id="feuille-de-route">
 <div class="w">
 <h2>Feuille de route</h2>
-<p class="lead">Ce qui marche, ce qui arrive, et ce qui bloque. Mise à jour : 26/12/2026. L'ordre peut changer selon les fichiers reçus. Aucune date n'est promise.</p>
+<p class="lead">Ce qui marche, ce qui arrive, et ce qui bloque. Mise à jour : 27/12/2026. L'ordre peut changer selon les fichiers reçus. Aucune date n'est promise.</p>
 <p class="apres">Les étapes sont les mêmes pour tous les produits. Chaque case pleine est une étape terminée.</p>
 <ol class="pas">
 <li><b>Format étudié</b>On sait à quoi ressemble la conf et quels sont ses pièges.</li>
@@ -411,6 +411,7 @@ tbody td{border-left:4px solid var(--line)}
 <li><strong>Utilisateurs, groupes, LDAP et RADIUS</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. TACACS+, SAML, Kerberos, second facteur et agents SSO sont seulement signalés.</span></li>
 <li><strong>BGP et OSPF en IPv4</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés.</span></li>
 <li><strong>SD-WAN</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main.</span></li>
+<li><strong>pfSense et OPNsense → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Lecture et conversion codées d'après le code source public, à confirmer avec un vrai export. <b>Fichier utile :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. Tunnels IPsec, OpenVPN, WireGuard, DHCP et IPv6 sont seulement signalés.</span></li>
 <li><strong>HAProxy → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. Il manque : un essai sur un vrai équipement. Les pages protégées par mot de passe sont bloquées, à refaire à la main.</span></li>
 </ul>
 </div>
@@ -430,8 +431,6 @@ tbody td{border-left:4px solid var(--line)}
 <li><strong>Sophos Firewall (XG, XGS)</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> l'export complet : <i>Backup &amp; firmware &gt; Import export</i>. C'est un <code>.tar</code> qui contient <code>Entities.xml</code>. <span class="non">Ne convient pas : une sauvegarde de <i>Backup &amp; restore</i> (chiffrée).</span></span></li>
 <li><strong>Sophos UTM 9 (SG)</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> le fichier <code>Entities.xml</code> produit par l'utilitaire de migration de Sophos. <span class="non">Ne convient pas : un fichier <code>.abf</code> ou <code>.ebf</code>.</span></span></li>
 <li><strong>Palo Alto</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> le fichier <code>running-config.xml</code>. Si le pare-feu est géré par Panorama, aussi l'export <i>device state</i>, sinon des règles manquent. <span class="non">Ne convient pas : des captures d'écran.</span></span></li>
-<li><strong>OPNsense</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. <span class="non">Ne convient pas : une sauvegarde chiffrée.</span></span></li>
-<li><strong>pfSense</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. <span class="non">Ne convient pas : une sauvegarde chiffrée.</span></span></li>
 </ul>
 </div>
 <div class="groupe">
@@ -503,7 +502,7 @@ tbody td{border-left:4px solid var(--line)}
 <p class="lead">Le code est ouvert, sous licence GPLv3 : tout le monde peut le lire, l'essayer et l'améliorer. Pas besoin de savoir coder pour faire avancer le projet.</p>
 <ul class="portes">
 <li><h3><span class="em" aria-hidden="true">🧪</span>Essayer</h3><p>Une conversion chargée sur un équipement de test, même partielle, vaut de l'or : rien n'a encore été essayé en vrai.</p><a href="https://github.com/samhan-io/sw1tch/issues/1">Raconter un essai</a></li>
-<li><h3><span class="em" aria-hidden="true">📦</span>Fournir une maquette</h3><p>Un seul export de labo débloque un produit : pfSense, OPNsense, Palo Alto, SonicWall ou Sophos.</p><a href="#fournir">Voir comment faire</a></li>
+<li><h3><span class="em" aria-hidden="true">📦</span>Fournir une maquette</h3><p>Un seul export de labo débloque un produit : Palo Alto, SonicWall ou Sophos. Un export pfSense ou OPNsense confirmerait la conversion.</p><a href="#fournir">Voir comment faire</a></li>
 <li><h3><span class="em" aria-hidden="true">🐛</span>Signaler</h3><p>Une règle mal traduite, un message pas clair, une idée : ouvrez un ticket, sans aucune donnée réelle.</p><a href="https://github.com/samhan-io/sw1tch/issues/new/choose">Ouvrir un ticket</a></li>
 <li><h3><span class="em" aria-hidden="true">🦀</span>Coder</h3><p>Du Rust, sans aucune bibliothèque externe. Une correction avec son test est la bienvenue.</p><a href="https://github.com/samhan-io/sw1tch/blob/main/CONTRIBUTING.md">Lire le guide</a></li>
 </ul>

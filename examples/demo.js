@@ -2,20 +2,20 @@
 const AVIS = 'Démo : seule la conf d\'exemple est convertie ici. Pour essayer la vôtre, installer sw1tch sur votre PC.';
 window.reponseDemo = async (chemin, o) => {
   const q = o && o.body ? JSON.parse(o.body) : {};
-  const cle = chemin === '/api/convertir' ? chemin + '/' + dir : chemin === '/api/masquer' ? `${chemin}/${dir}/${!!q.prives}` : chemin === '/api/adc' ? `${chemin}/${q.target}` : chemin;
+  const cle = chemin === '/api/convertir' ? chemin + '/' + origine : chemin === '/api/masquer' ? `${chemin}/${dir}/${!!q.prives}` : chemin === '/api/adc' ? `${chemin}/${q.target}` : chemin;
   const j = Object.hasOwn(DEMO, cle) ? structuredClone(DEMO[cle]) : { erreur: AVIS };
   return { ok: !j.erreur, json: async () => j };
 };
 const vraiRun = run, vraiDessiner = dessiner;
 async function exemple() {
-  const s = structuredClone(DEMO['/api/exemple/' + dir]);
+  const s = structuredClone(DEMO['/api/exemple/' + origine]);
   $('keep').checked = false; $('slot').value = 9; for (const k of ['fos', 'mod', 'sns']) $(k).value = '';
   cible = null; setRows(s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple';
-  $('m-in').value = s.text; mchange(); mdire('');
+  $('m-in').value = DEMO['/api/exemple/' + dir].text; mchange(); mdire('');
   return vraiRun();
 }
 run = async () => {
-  const intact = !stale && !cible && $('in').value === DEMO['/api/exemple/' + dir].text && !$('keep').checked && +$('slot').value === 9 && ['fos', 'mod', 'sns'].every(k => !$(k).value.trim());
+  const intact = !stale && !cible && $('in').value === DEMO['/api/exemple/' + origine].text && !$('keep').checked && +$('slot').value === 9 && ['fos', 'mod', 'sns'].every(k => !$(k).value.trim());
   if (intact) return vraiRun();
   const ok = await exemple(); msg(AVIS, 'warn'); return ok;
 };
@@ -24,7 +24,7 @@ $('in').readOnly = $('m-in').readOnly = $('lb-in').readOnly = true; $('m-ajout')
 $('lb-pick').onclick = () => ldire(AVIS, 'warn');
 $('pick').onclick = () => msg(AVIS, 'warn'); $('m-pick').onclick = () => mdire(AVIS, 'warn');
 ondrop = e => { e.preventDefault(); document.body.classList.remove('depot'); msg(AVIS, 'warn'); };
-for (const d of ['sns', 'fgt']) $('d-' + d).onclick = async () => { if (dir === d) return; setDir(d); await exemple(); dessiner(); };
+for (const d in V) $('d-' + d).onclick = async () => { if (origine === d) return; setDir(d); await exemple(); dessiner(); };
 $('sample').onclick = async () => { await exemple(); dessiner(); };
 
 // Visite guidée : un écran après l'autre, dans l'ordre d'une conversion.

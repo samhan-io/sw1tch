@@ -81,6 +81,9 @@ pub fn masquer_lot(textes: &[String], prives: bool) -> (Vec<String>, Masque) {
         if t.trim().is_empty() {
             continue;
         }
+        if crate::lit_pf::produit(t).is_some() {
+            return refus(d, "sauvegarde pfSense ou OPNsense : le masquage de config.xml n'est pas encore possible");
+        }
         let f = match crate::detecter(t) {
             Some(f) => f,
             None if t.lines().any(|l| l.trim_start().starts_with("config ")) => true,

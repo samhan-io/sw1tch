@@ -103,8 +103,10 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
     }
     match (methode.as_str(), chemin.as_str()) {
         ("GET", "/") => Ok(Reponse(200, "text/html", PAGE.into())),
-        ("GET", "/api/exemple/sns") => Ok(json(exemple(false))),
-        ("GET", "/api/exemple/fgt") => Ok(json(exemple(true))),
+        ("GET", "/api/exemple/sns") => Ok(json(exemple(exemples::STORMSHIELD, exemples::ifaces(false)))),
+        ("GET", "/api/exemple/fgt") => Ok(json(exemple(exemples::FORTIGATE, exemples::ifaces(true)))),
+        ("GET", "/api/exemple/pfsense") => Ok(json(exemple(exemples::PFSENSE, exemples::ifaces_pf(false)))),
+        ("GET", "/api/exemple/opnsense") => Ok(json(exemple(exemples::OPNSENSE, exemples::ifaces_pf(true)))),
         ("GET", "/api/exemple/adc") => Ok(json(J::O(vec![("text", J::T(adc::EXEMPLE_HAPROXY.into()))]))),
         ("GET", "/api/modeles") => Ok(json(J::O(vec![("fgt", liste_modeles(true)), ("sns", liste_modeles(false))]))),
         ("POST", "/api/convertir" | "/api/cible" | "/api/masquer" | "/api/adc") => {
@@ -135,9 +137,9 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
 fn nom(fgt: bool) -> J {
     J::T(if fgt { "fgt" } else { "sns" }.into())
 }
-fn exemple(fgt: bool) -> J {
-    let l = exemples::ifaces(fgt).into_iter().map(|i| J::O(vec![("src", J::T(i.src)), ("dst", J::T(i.dst)), ("ip", J::T(i.ip)), ("wan", J::B(i.wan))])).collect();
-    J::O(vec![("text", J::T(if fgt { exemples::FORTIGATE } else { exemples::STORMSHIELD }.into())), ("ifaces", J::L(l))])
+fn exemple(texte: &str, ifaces: Vec<LigneIface>) -> J {
+    let l = ifaces.into_iter().map(|i| J::O(vec![("src", J::T(i.src)), ("dst", J::T(i.dst)), ("ip", J::T(i.ip)), ("wan", J::B(i.wan))])).collect();
+    J::O(vec![("text", J::T(texte.into())), ("ifaces", J::L(l))])
 }
 fn liste_modeles(fgt: bool) -> J {
     J::L(modeles::tous(fgt).into_iter().map(|m| J::O(vec![("ports", J::B(m.confirme)), ("name", J::T(m.nom)), ("range", J::T(m.gamme))])).collect())
@@ -166,7 +168,7 @@ fn conversion(q: &J) -> Result<J, String> {
         sns: q.get("sns").texte().into(),
     };
     let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
-    Ok(J::O(vec![("dir", nom(fgt)), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))
+    Ok(J::O(vec![("dir", nom(fgt)), ("source", J::T(crate::lit_pf::produit(texte).unwrap_or("").into())), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))
 }
 /// Conversion d'un load balancer. La source est reconnue par la bibliothèque.
 fn load_balancer(q: &J) -> Result<J, String> {

@@ -23,8 +23,9 @@ fn main() {
     std::thread::spawn(|| serveur::servir(l));
 
     let mut d = vec![format!("\"/api/modeles\":{}", demande(p, "GET", "/api/modeles", ""))];
-    for dir in ["sns", "fgt"] {
-        let brut = demande(p, "GET", &format!("/api/exemple/{dir}"), "");
+    for origine in ["sns", "fgt", "pfsense", "opnsense"] {
+        let dir = if origine == "fgt" { "fgt" } else { "sns" };
+        let brut = demande(p, "GET", &format!("/api/exemple/{origine}"), "");
         let ex = J::lire(&brut).unwrap();
         let texte = J::T(ex.get("text").texte().into()).ecrire();
         // Les interfaces de l'exemple passent telles quelles, comme depuis la page.
@@ -32,7 +33,11 @@ fn main() {
             J::O(vec![("src", J::T(i.get("src").texte().into())), ("dst", J::T(i.get("dst").texte().into())), ("ip", J::T(i.get("ip").texte().into())), ("wan", J::B(i.get("wan").vrai()))])
         }).collect()).ecrire();
         let conv = demande(p, "POST", "/api/convertir", &format!("{{\"text\":{texte},\"dir\":\"{dir}\",\"ifaces\":{ifaces},\"slot\":9}}"));
-        d.push(format!("\"/api/exemple/{dir}\":{brut},\"/api/convertir/{dir}\":{conv}"));
+        d.push(format!("\"/api/exemple/{origine}\":{brut},\"/api/convertir/{origine}\":{conv}"));
+        // Le masquage ne lit pas les fichiers XML.
+        if origine != dir {
+            continue;
+        }
         for prives in [false, true] {
             let m = demande(p, "POST", "/api/masquer", &format!("{{\"files\":[{{\"name\":\"\",\"text\":{texte}}}],\"prives\":{prives}}}"));
             d.push(format!("\"/api/masquer/{dir}/{prives}\":{m}"));

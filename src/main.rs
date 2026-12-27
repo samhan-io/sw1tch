@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, en local.
+const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, et pfSense ou OPNsense -> FortiGate, en local.
 
   sw1tch                               ouvre l'interface dans le navigateur
       --port N                         port local à utiliser (libre par défaut)
@@ -167,7 +167,7 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     if !opt.vdom.is_empty() && !vd.contains(&opt.vdom) {
         return Err(format!("VDOM « {} » absent. Présents : {}.", opt.vdom, if vd.is_empty() { "aucun".into() } else { vd.join(", ") }));
     }
-    let fgt = detecter(&texte).ok_or("ni conf FortiGate ni conf Stormshield reconnue")?;
+    let fgt = detecter(&texte).ok_or("ni conf FortiGate, ni conf Stormshield, ni sauvegarde pfSense ou OPNsense reconnue")?;
     opt.ifaces = completer(&texte, fgt, &opt.vdom, &lignes);
     if !cibles.is_empty() {
         opt.cible = Some(cible::lire(&cibles.join("\n"), fgt)?);

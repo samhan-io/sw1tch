@@ -1,0 +1,48 @@
+<?xml version="1.0"?>
+<pfsense>
+	<version>23.3</version>
+	<!-- Conf fictive, adresses de documentation. -->
+	<system>
+		<hostname>pare-feu</hostname>
+		<domain>example.com</domain>
+		<user><name>admin</name><bcrypt-hash>EMPREINTE-FICTIVE</bcrypt-hash></user>
+		<webgui><protocol>https</protocol><port></port></webgui>
+		<ssh><enable>enabled</enable></ssh>
+		<disablenatreflection>yes</disablenatreflection>
+	</system>
+	<interfaces>
+		<wan><enable></enable><if>igb0</if><descr><![CDATA[WAN]]></descr><ipaddr>203.0.113.2</ipaddr><subnet>29</subnet><gateway>WANGW</gateway><blockpriv></blockpriv></wan>
+		<lan><enable></enable><if>igb1</if><descr><![CDATA[LAN]]></descr><ipaddr>10.10.0.1</ipaddr><subnet>16</subnet></lan>
+		<opt1><enable></enable><if>igb2.20</if><descr><![CDATA[DMZ]]></descr><ipaddr>172.16.10.1</ipaddr><subnet>24</subnet></opt1>
+	</interfaces>
+	<vlans><vlan><if>igb2</if><tag>20</tag><vlanif>igb2.20</vlanif><descr><![CDATA[Serveurs]]></descr></vlan></vlans>
+	<virtualip><vip><mode>ipalias</mode><interface>wan</interface><subnet>203.0.113.4</subnet><subnet_bits>32</subnet_bits></vip></virtualip>
+	<gateways>
+		<gateway_item><interface>wan</interface><gateway>203.0.113.1</gateway><name>WANGW</name><ipprotocol>inet</ipprotocol></gateway_item>
+		<gateway_item><interface>lan</interface><gateway>10.10.0.254</gateway><name>COEUR</name><ipprotocol>inet</ipprotocol></gateway_item>
+		<defaultgw4>WANGW</defaultgw4>
+	</gateways>
+	<staticroutes><route><network>10.20.0.0/16</network><gateway>COEUR</gateway><descr><![CDATA[Agence]]></descr></route></staticroutes>
+	<aliases>
+		<alias><name>Serveur_web</name><type>host</type><address>172.16.10.10</address><descr><![CDATA[Site public]]></descr></alias>
+		<alias><name>Admins</name><type>host</type><address>10.10.0.5 10.10.0.6</address><descr></descr></alias>
+		<alias><name>Ports_web</name><type>port</type><address>80 443</address><descr></descr></alias>
+		<alias><name>Partenaires</name><type>urltable</type><url>https://listes.example.com/ip.txt</url><address>https://listes.example.com/ip.txt</address><descr></descr></alias>
+	</aliases>
+	<nat>
+		<outbound><mode>automatic</mode></outbound>
+		<rule>
+			<source><any></any></source><destination><address>203.0.113.4</address><port>443</port></destination>
+			<protocol>tcp</protocol><target>Serveur_web</target><local-port>8443</local-port><interface>wan</interface>
+			<descr><![CDATA[Site web]]></descr><associated-rule-id>nat_a1</associated-rule-id>
+		</rule>
+	</nat>
+	<filter>
+		<rule><type>pass</type><interface>wan</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><any></any></source><destination><address>Serveur_web</address><port>8443</port></destination><descr><![CDATA[NAT Site web]]></descr><associated-rule-id>nat_a1</associated-rule-id></rule>
+		<rule><type>pass</type><interface>lan</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><address>Admins</address></source><destination><network>opt1</network><port>22</port></destination><log></log><descr><![CDATA[Administration des serveurs]]></descr></rule>
+		<rule><type>block</type><interface>lan</interface><ipprotocol>inet</ipprotocol><source><network>lan</network></source><destination><network>opt1</network></destination><descr><![CDATA[LAN vers DMZ interdit]]></descr></rule>
+		<rule><type>pass</type><interface>lan</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><network>lan</network></source><destination><any></any><port>Ports_web</port></destination><descr><![CDATA[Navigation]]></descr></rule>
+		<rule><type>pass</type><interface>opt1</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol><source><address>Serveur_web</address></source><destination><address>Partenaires</address><port>443</port></destination><descr><![CDATA[Vers partenaires]]></descr></rule>
+	</filter>
+	<dhcpd><lan><enable></enable><range><from>10.10.1.10</from><to>10.10.1.200</to></range></lan></dhcpd>
+</pfsense>

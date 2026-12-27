@@ -4,14 +4,14 @@ Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
-- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens. Règles, NAT, interfaces, tunnels IPsec, BGP et OSPF.
+- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN (sans tunnels ni routage dynamique depuis pfSense et OPNsense).
 - **Load balancers** : **HAProxy → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 
 **[Essayer la démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo)** : la vraie interface, sur une conf d'exemple.
 
 > **Version bêta.** Testée sur des confs fictives, jamais sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
 
-*English: local, translates firewall configurations between Stormshield SNS and FortiGate, both ways, and load balancer configurations from HAProxy to F5 LTM and FortiADC. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
+*English: local, translates firewall configurations between Stormshield SNS and FortiGate, both ways, from pfSense and OPNsense to FortiGate, and load balancer configurations from HAProxy to F5 LTM and FortiADC. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
 
 ![Synthèse d'une conversion FortiGate vers Stormshield](docs/conversion.jpg)
 
@@ -21,8 +21,9 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 |---|---|---|
 | Stormshield ⇄ FortiGate : règles, NAT, interfaces, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : BGP, OSPF et SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
+| pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
-| SonicWall, Sophos, Palo Alto, OPNsense, pfSense | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
+| SonicWall, Sophos, Palo Alto | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
 | nginx, Apache → F5 LTM, FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Prévu |
 
 Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai sur un vrai équipement. Le détail, et comment débloquer un produit : [feuille de route](FEUILLE-DE-ROUTE.md).
@@ -52,6 +53,7 @@ Le sens est reconnu tout seul. Ajouter `--cible cible.conf` pour contrôler les 
 |---|---|---|
 | Stormshield → FortiGate | Objets et règles en CSV, commandes CLI `CONFIG …` | Script FortiOS |
 | FortiGate → Stormshield | Sauvegarde `.conf` ou `show full-configuration` | Commandes CLI, objets en CSV |
+| pfSense, OPNsense → FortiGate | Sauvegarde `config.xml`, non chiffrée | Script FortiOS |
 
 Les interfaces sortent dans un fichier à part : `fortigate-interfaces.conf` ou `stormshield-interfaces.txt`. L'importer avant les règles, après l'avoir relu. Les tunnels IPsec ont aussi leur fichier (`fortigate-vpn.conf` ou `stormshield-vpn.txt`), à importer après les interfaces, et avant les routes et les règles.
 
@@ -86,6 +88,23 @@ Charger la conf de l'équipement cible, même presque vide (écran « Interfaces
 - Côté Stormshield, « Nom cible » attend le nom d'usage (`in`, `dmz1`), que citent les règles. Les commandes d'interfaces utilisent le nom système (`ethernet1`), retrouvé dans la conf cible.
 
 Sans conf cible, choisir le modèle (`--modele`) donne une liste tirée de la documentation des constructeurs, relevée le 27/12/2026 : 71 modèles FortiGate F et G sur 113, et le SN2000. **Les 42 autres FortiGate n'ont que des informations partielles** : ils restent en saisie libre, et sont [à confirmer](https://github.com/samhan-io/sw1tch/issues/8). Pour les autres Stormshield, seuls quelques noms d'usage sont publiés, à vérifier sur l'équipement : le numéro `ethernetN` suit alors une règle générale, signalée dans le rapport. Les regroupements d'usine sont mal documentés : vérifier que les ports choisis sont libres. La conf cible, plus sûre, passe toujours avant le modèle.
+
+## pfSense et OPNsense vers FortiGate
+
+Donner la sauvegarde `config.xml`, faite sans cocher le chiffrement : le produit est reconnu tout seul. **Lecture et conversion codées d'après le code source public des deux produits, à confirmer avec un vrai export.**
+
+Repris : interfaces (VLAN, agrégats, ponts, PPPoE, adresses virtuelles), alias, règles d'interface, de groupe et flottantes, redirections de ports, NAT un pour un, NAT sortant, routes et passerelles. Pour OPNsense, les règles sont lues à l'ancien et au nouvel emplacement.
+
+- **Ordre.** Les règles flottantes passent en premier. Celles sans « quick », où la dernière l'emporte, sont écrites à la fin et à l'envers.
+- **NAT.** pf filtre après la redirection : les règles d'un serveur publié sont réécrites vers son adresse publique. Une règle de blocage est ajoutée si une règle plus large pouvait rattraper ces flux.
+- **Règles automatiques.** Le blocage des réseaux privés et l'accès d'administration gardé par le système sont écrits. La liste « bogons » n'est pas dans la sauvegarde : ce blocage est signalé comme absent.
+- **Règles sans effet à l'origine** (alias vide, interface éteinte) : non écrites, mais nommées dans le rapport.
+- **Blocage non compris** (nom absent de la sauvegarde, par exemple) : compté comme blocage perdu, code de retour 2. Une autorisation non comprise est écartée et signalée.
+- **Alias fournis par le produit** (`_private4_`, `__lan_network`…) : traduits. Ceux que le système remplit en marche (`bogons`, `sshlockout`…) sont signalés comme illisibles.
+- **Listes téléchargées, pays, système du poste, planning, port source, portail captif** : la règle reste active et l'élargissement est signalé.
+- **Passerelle imposée par une règle** : la règle est limitée à l'interface de cette passerelle. Le routage par politique reste à refaire.
+- **VPN.** Les tunnels IPsec, OpenVPN et WireGuard sont à refaire. Leurs réseaux sont bloqués pour que rien ne parte en clair.
+- Non repris, mais signalés : serveurs DHCP et DNS, IPv6, QoS, extensions. Ces fichiers ne vont pas vers Stormshield, et le masquage les refuse.
 
 ## Tunnels IPsec site à site
 
@@ -220,7 +239,7 @@ Le programme se trouve ensuite dans `target/release/`. Sous Windows, si l'assemb
 
 ## Aider le projet
 
-Le plus utile : l'export d'une **maquette** SonicWall, Sophos, Palo Alto, OPNsense ou pfSense. Un seul fichier débloque un produit : voir la [feuille de route](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test). Les extraits de confs **anonymisés** aident aussi. Lire d'abord [CONTRIBUTING.md](CONTRIBUTING.md).
+Le plus utile : l'export d'une **maquette** SonicWall, Sophos ou Palo Alto. Un seul fichier débloque un produit. Un `config.xml` de pfSense ou d'OPNsense confirmerait la conversion actuelle : voir la [feuille de route](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test). Les extraits de confs **anonymisés** aident aussi. Lire d'abord [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Participer
 

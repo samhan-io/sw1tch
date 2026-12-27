@@ -138,6 +138,21 @@ fn load_balancer() {
 
     let r = demande(p, &format!("GET /api/exemple/adc HTTP/1.1\r\n{ici}"), "");
     assert_eq!(corps(&r).get("text").texte(), ex);
+    // Chaque source du menu a son exemple, reconnu, et dont toutes les interfaces du tableau existent.
+    for (o, nom) in [("pfsense", "pfSense"), ("opnsense", "OPNsense")] {
+        let e = corps(&demande(p, &format!("GET /api/exemple/{o} HTTP/1.1\r\n{ici}"), ""));
+        let champ = |i: &J, k: &'static str| (k, J::T(i.get(k).texte().into()));
+        let l = e.get("ifaces").liste().iter().map(|i| J::O(vec![champ(i, "src"), champ(i, "dst"), champ(i, "ip"), ("wan", J::B(i.get("wan").vrai()))])).collect();
+        let r = demander("/api/convertir", vec![("text", J::T(e.get("text").texte().into())), ("dir", J::T("sns".into())), ("ifaces", J::L(l))]);
+        assert!(r.starts_with("HTTP/1.1 200 "), "{r}");
+        let j = corps(&r);
+        assert_eq!(j.get("source").texte(), nom);
+        let vues: Vec<(String, String)> = j.get("res").get("ifaces").liste().iter().map(|i| (i.get("src").texte().to_string(), i.get("dst").texte().to_string())).collect();
+        assert!(j.get("res").get("ifaces").liste().iter().all(|i| i.get("flags").liste().is_empty()), "{nom} : port cible à corriger dans l'exemple");
+        for i in e.get("ifaces").liste() {
+            assert!(vues.contains(&(i.get("src").texte().to_string(), i.get("dst").texte().to_string())), "{nom} : {vues:?}");
+        }
+    }
     for (cible, c) in [("f5", sw1tch::adc::Cible::F5), ("fortiadc", sw1tch::adc::Cible::FortiAdc)] {
         let r = lb(ex, cible);
         assert!(r.starts_with("HTTP/1.1 200 "), "{r}");
