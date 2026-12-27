@@ -14,6 +14,7 @@ const VISIBLES: &[(&str, &[&str])] = &[
     ("masque", &["masqu"]),
     ("routage", &["BGP", "OSPF"]),
     ("sdwan", &["SD-WAN"]),
+    ("utilisateurs", &["LDAP", "RADIUS", "utilisateurs", "groupes"]),
     ("vpn", &["IPsec"]),
 ];
 /// Rouages : rien à annoncer.
@@ -45,7 +46,7 @@ fn rien_de_disponible_dans_en_cours() {
     let site = SITE.split("<h3>En cours</h3>").nth(1).unwrap().split("<h3>").next().unwrap();
     let feuille = FEUILLE.split("## En cours").nth(1).unwrap().split("\n## ").next().unwrap();
     for (nom, texte) in [("site/index.html", site), ("FEUILLE-DE-ROUTE.md", feuille)] {
-        for mot in ["HAProxy", "BGP", "OSPF", "IPsec"] {
+        for mot in ["HAProxy", "BGP", "OSPF", "IPsec", "LDAP"] {
             assert!(!texte.contains(mot), "{nom} annonce encore « {mot} » en cours.");
         }
     }

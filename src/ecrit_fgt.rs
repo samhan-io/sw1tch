@@ -54,6 +54,13 @@ fn commentaire(k: &str, c: &str) -> Option<String> {
     let c = clean(c);
     (!c.is_empty()).then(|| format!("{k} {}", q(&tronque(&c, 250))))
 }
+/// Une seule ligne `groups` et une seule ligne `users` : la seconde remplacerait la première.
+pub(crate) fn condition(l: &[String]) -> Vec<String> {
+    ["groups ", "users "].iter().filter_map(|k| {
+        let v: Vec<&str> = l.iter().filter_map(|x| x.strip_prefix(k)).collect();
+        (!v.is_empty()).then(|| format!("{k}{}", v.join(" ")))
+    }).collect()
+}
 fn plage(v: Iv) -> String {
     if v.0 == v.1 { n2ip(v.0) } else { format!("{}-{}", n2ip(v.0), n2ip(v.1)) }
 }
@@ -507,6 +514,9 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             format!("service {}", cites(&services)),
         ];
         let mut si = |c: bool, t: &str| if c { l.push(t.into()) };
+        for c in x.qui.iter().flat_map(|q| condition(&q.cible)) {
+            si(true, &c);
+        }
         si(p.neg.0, "srcaddr-negate enable");
         si(p.neg.1 && !p.vide, "dstaddr-negate enable");
         si(x.log, "logtraffic all");

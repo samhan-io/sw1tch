@@ -26,6 +26,7 @@ Stormshield ⇄ FortiGate, dans les deux sens.
 | Interfaces, VLAN et agrégats | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
 | Zones, ponts, PPPoE, DHCP, liens redondants | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. VRF, VRRP, Wi-Fi, EMAC VLAN et QinQ sont seulement signalés dans le rapport |
 | Tunnels IPsec site à site | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement |
+| Utilisateurs, groupes, LDAP et RADIUS | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. TACACS+, SAML, Kerberos, second facteur et agents SSO sont seulement signalés |
 | BGP et OSPF en IPv4 | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés |
 | SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main |
 
@@ -62,7 +63,6 @@ Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichie
 |---|---|
 | nginx → F5 LTM et FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
 | Apache → F5 LTM et FortiADC | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
-| Annuaires et comptes : LDAP, RADIUS | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
 | Accès distant : VPN SSL FortiGate → F5 APM | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 |
 | Conf FortiGate à plusieurs VDOM, converties ensemble | ![0 sur 5](docs/jauges/0.svg)&nbsp;0/5 |
 

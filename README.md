@@ -101,6 +101,21 @@ Correspondant, version IKE, propositions, groupes DH, PFS, durées de vie, ident
 - Il n'est pas créé si le correspondant n'a pas d'adresse fixe, ou si un réglage indispensable manque.
 - Côté Stormshield, les tunnels se lisent depuis des commandes `CONFIG IPSEC …`. Les fichiers VPN d'une sauvegarde ne sont pas lus.
 
+## Utilisateurs, groupes et serveurs d'authentification
+
+Serveurs LDAP, Active Directory et RADIUS, utilisateurs locaux et groupes passent dans un fichier à part : `stormshield-utilisateurs.txt` ou `fortigate-utilisateurs.conf`. L'importer après les interfaces et avant les règles.
+
+- **Une règle garde sa condition entière, ou pas du tout.** Si tous ses utilisateurs et groupes ont un équivalent, elle reste limitée à eux et passe « à vérifier ». Sinon elle est ouverte à tous, comme les autres conditions perdues, avec « ACCÈS ÉLARGI » et la raison.
+- Un groupe vide, ou un annuaire désactivé, ne devient jamais « tout le monde » : la règle ne laisse rien passer.
+- Deux groupes ou deux comptes que la cible confondrait (même nom et DN différents, ou nom à la casse près vers Stormshield) ne sont pas repris.
+- **Aucun mot de passe, secret ou certificat n'est recopié.** Leur place reste vide en fin de ligne. Vers FortiGate, les utilisateurs locaux sortent désactivés. Vers Stormshield, le serveur RADIUS et la politique d'authentification sortent éteints.
+- Côté Stormshield, il faut aussi activer le portail captif ou l'agent SSO, et régler la politique d'authentification. Sans cela, les règles à utilisateur ne laissent passer personne.
+- **Déclarer un annuaire externe sur un Stormshield peut détruire son annuaire interne** : sauvegarder avant. C'est écrit en tête du fichier et signalé comme un risque (code de retour 2).
+- LDAP sans chiffrement est repris tel quel et signalé comme un risque. StartTLS devient LDAPS vers Stormshield.
+- Depuis un Stormshield, ajouter les commandes `CONFIG LDAP …` et `CONFIG AUTH …`, et la réponse de `USER GROUP LIST domainname=…` : elle donne le nom complet (DN) des groupes. Sans elle, il est tiré de `groupsdn` si la conf le donne, et signalé comme supposé. Sinon la condition n'est pas reprise.
+- Toujours depuis un Stormshield, mettre aussi dans le fichier tous les comptes internes et les membres des groupes. S'ils manquent, ou si une commande a pu les retirer, la condition n'est pas reprise. Les suppressions de comptes ne sont pas rejouées : donner plutôt la réponse de `USER GROUP SHOW`.
+- Non repris, et nommés dans le rapport : TACACS+, SAML, Kerberos, certificats, invités, groupes renvoyés par un serveur RADIUS, second facteur, blocage par utilisateur vers FortiGate. Les agents SSO (FSSO et celui de Stormshield) sont à réinstaller.
+
 ## Routage dynamique : BGP et OSPF
 
 BGP et OSPF en IPv4 passent dans un fichier à part, à importer en dernier : `stormshield-bird.conf` (à coller dans l'écran du routage dynamique) ou `fortigate-routage.conf`. Côté Stormshield, donner le `bird.conf` avec les autres fichiers. L'option `--sns` choisit la syntaxe : BIRD v1 avant SNS 4.8.1, v2 ensuite.
@@ -133,7 +148,7 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : l'accès de
 
 ## Limites connues
 
-- Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), utilisateurs, plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), RIP, IS-IS et routage dynamique en IPv6.
+- Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), RIP, IS-IS et routage dynamique en IPv6.
 - Interfaces à refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ). Chacune est nommée dans le rapport. Un LACP statique n'a pas d'équivalent Stormshield.
 - VRF : un tunnel d'une VRF n'est pas créé, et ses réseaux sont bloqués sur la cible. Les routes d'une VRF, ou d'une zone SD-WAN sans équivalent, ne sont pas écrites, mais elles servent encore à protéger les tunnels coupés.
 - SD-WAN : liens, secours, poids, sondes ping et TCP, seuils de latence, de gigue et de perte, et règles par source, destination et service sont repris dans les deux sens. Restent à la main, et nommés dans le rapport : choix du meilleur lien ou selon le débit, Internet Service, champ DSCP, utilisateurs, et tout lien qui est un tunnel IPsec, car Stormshield choisit un tunnel d'après les adresses. Sans répartition, Stormshield n'utilise qu'un lien et un seul secours : à partir de trois liens, le rapport nomme ceux qui ne servent jamais. Deux liens de même passerelle sont refusés. Les sondes et les seuils demandent SNS 4.3.0 ou plus récent. L'ordre exact entre route statique et choix du lien reste à tester sur l'équipement.
@@ -142,6 +157,7 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : l'accès de
 - DHCP : un seul réseau par interface côté FortiGate, le second est signalé. Si la conf Stormshield ne dit pas que le serveur est actif, il sort désactivé. Rien n'est distribué ni relayé côté externe.
 - Une interface absente de la conf, ou non créée, est nommée sur chaque règle qui la cite : l'import de cette règle échouera tant que ce n'est pas corrigé.
 - Un port physique sans adresse, qui ne porte ni VLAN ni agrégat, n'est pas repris, mais il est listé dans les points d'attention.
+- Les commandes des utilisateurs et des serveurs d'authentification viennent de la documentation officielle, mais n'ont pas été essayées sur un équipement réel. Tester une connexion par groupe.
 - Un portail captif n'est pas repris : les règles qui en dépendent restent actives sans authentification, et c'est signalé.
 - Les commandes d'interfaces viennent de la documentation officielle, mais n'ont pas été essayées sur un équipement réel. Avant import, vérifier l'adresse des ports existants pour ne pas perdre l'accès.
 - La conversion des tunnels n'a pas été essayée sur un équipement réel. Tester chaque tunnel, et vérifier que rien ne passe quand il est coupé.
@@ -185,6 +201,7 @@ Un mot n'est gardé que s'il figure dans une liste fermée de réglages et de va
 - La forme du réseau reste visible : nombre de règles, ports ouverts, services, taille des réseaux. Quelqu'un qui connaît déjà le réseau peut le reconnaître.
 - Le dernier nombre d'une adresse est gardé, et une partie du troisième dans un grand réseau.
 - Les plages publiques immenses (comme `11.0.0.0-172.15.255.255`) sont gardées si leurs bornes sont rondes, arrondies sinon. Le résultat de la conversion peut alors changer un peu, et c'est signalé.
+- Les commandes Stormshield des utilisateurs et des annuaires sont masquées presque en entier : dans la copie, une règle à utilisateur ressort en accès élargi.
 - Un problème dû à un nom précis (trop long, caractère spécial) disparaît avec ce nom : le décrire à part.
 - Un réglage ou une section que l'outil ne connaît pas perd son nom (`reglage_1`, `section_1`) et sa valeur. Pays, fuseau horaire et couleurs sont masqués aussi.
 - Avec `--prives`, une adresse privée peut rester telle quelle quand la forme du réseau l'impose. Leur nombre est affiché.

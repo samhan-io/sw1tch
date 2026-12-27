@@ -263,6 +263,8 @@ pub struct Regle {
     pub route: Option<String>,
     /// Vers Stormshield : parts de la règle qui passent par un objet routeur.
     pub chemins: Vec<crate::sdwan::Chemin>,
+    /// Condition sur l'utilisateur ou le groupe.
+    pub qui: Option<crate::utilisateurs::Qui>,
 }
 impl Default for Regle {
     fn default() -> Self {
@@ -270,7 +272,7 @@ impl Default for Regle {
         Regle {
             id: String::new(), name: String::new(), on: true, pass: true, reset: false, src: any(), dst: any(), svc: any(),
             src_neg: false, dst_neg: false, sif: vec![], dif: vec![], log: false, comment: String::new(), flags: vec![], vide: false, effet: "", origine: String::new(),
-            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None, via_ipsec: false, avant_vpn: false, route: None, chemins: vec![],
+            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None, via_ipsec: false, avant_vpn: false, route: None, chemins: vec![], qui: None,
         }
     }
 }
@@ -322,6 +324,8 @@ pub struct Ir {
     pub ports_cible: std::collections::HashMap<String, String>,
     /// BGP et OSPF lus dans la conf.
     pub dynamique: crate::routage::Dynamique,
+    /// Utilisateurs, groupes et serveurs d'authentification.
+    pub ident: crate::utilisateurs::Identites,
 }
 
 /// Ligne du tableau des interfaces saisi par l'utilisateur.

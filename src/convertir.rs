@@ -6,7 +6,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, modeles, reseau, routage, sdwan, vpn};
+use crate::{controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_sns, modeles, reseau, routage, sdwan, utilisateurs, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -66,7 +66,7 @@ pub struct Resultat {
 pub fn detecter(t: &str) -> Option<bool> {
     let section = |l: &str| {
         l.trim_start().strip_prefix("config ").is_some_and(|r| {
-            ["system", "firewall", "vdom", "global", "router", "vpn"].iter().any(|s| r.strip_prefix(s).is_some_and(|f| !f.chars().next().is_some_and(est_mot)))
+            ["system", "firewall", "vdom", "global", "router", "vpn", "user"].iter().any(|s| r.strip_prefix(s).is_some_and(|f| !f.chars().next().is_some_and(est_mot)))
         })
     };
     if t.lines().any(section) {
@@ -118,6 +118,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
     ir.ports_cible = cible.as_ref().map(Cible::physiques).unwrap_or_default();
     let lu = ir.clone();
     reseau::adapter(&mut ir);
+    utilisateurs::juger(&mut ir, !de_fgt);
     ir.completer();
     ecrit_ifs::nommer(&mut ir, !de_fgt);
     reseau::absentes(&mut ir, !de_fgt);
@@ -136,6 +137,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         s.trace.extend(t);
     }
     s.fichiers.extend(routage::ecrire(&ir, &opt.sns, opt.slot.clamp(1, 10), &mut s.points));
+    s.fichiers.extend(if de_fgt { utilisateurs::stormshield(&ir, &mut s.points) } else { utilisateurs::fortigate(&ir, &mut s.points) });
     let mut hors_branche = false;
     if !de_fgt {
         let (p, h) = fortios::garde(&opt.fortios, &opt.modele);
@@ -161,7 +163,8 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         v.nat_diffs.iter_mut().for_each(|d| d.attendu = s.trace.iter().any(|t| t.de == d.id && t.flags.iter().any(|f| f.sev != "info" && parle_nat(&f.msg))));
         v
     });
-    let croises = controle::controler(texte, &opt.vdom, &lu, &ir, &s.fichiers);
+    let mut croises = controle::controler(texte, &opt.vdom, &lu, &ir, &s.fichiers);
+    croises.extend(utilisateurs::controler(&ir, &s.fichiers));
     if !croises.is_empty() {
         verif.get_or_insert_default().diffs.extend(croises);
     }
@@ -226,7 +229,7 @@ impl Resultat {
     }
     pub fn vide(&self) -> bool {
         let s = &self.stats;
-        s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0 && !self.ir.dynamique.present()
+        s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0 && !self.ir.dynamique.present() && self.ir.ident.vide()
     }
     /// Rapport CSV, lisible dans un tableur.
     pub fn rapport(&self) -> String {

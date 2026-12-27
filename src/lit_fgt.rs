@@ -434,6 +434,7 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
     if secs.iter().any(|c| c.0 == "system settings" && t.n[c.1].est("central-nat", "enable")) {
         ir.point("manual", "NAT central", "Le mode central-nat est actif : la table central-snat-map et les VIP ne sont pas reprises automatiquement.");
     }
+    crate::utilisateurs::lire_fgt(&mut ir, &t, &secs);
     for e in sec("firewall policy") {
         politique(&mut ir, e, &zones, &mut vips, &vgrp, &pools);
     }
@@ -751,13 +752,14 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
         r.svc = vec!["any".into()];
     }
     for (k, l) in [
-        ("groups", "groupes d'utilisateurs"), ("users", "utilisateurs"), ("fsso-groups", "groupes FSSO"), ("internet-service-name", "Internet Service"),
+        ("internet-service-name", "Internet Service"),
         ("internet-service-id", "Internet Service"), ("internet-service-src-name", "Internet Service en source"), ("ztna-ems-tag", "tags ZTNA"),
     ] {
         if let Some(v) = e.sets.get(k) {
             r.flag("manual", format!("Critère non repris : {l} ({}).", premiers(v, 4)));
         }
     }
+    crate::utilisateurs::regle_fgt(ir, e, &mut r);
     if e.est("internet-service", "enable") || e.est("internet-service-src", "enable") {
         r.flag("manual", "Critère non repris : Internet Service.");
     }
@@ -926,17 +928,18 @@ fn exceptions_utiles(ir: &mut Ir) {
 }
 
 fn non_repris(ir: &mut Ir, t: &Arbre, secs: &[&(String, usize)]) {
-    const CONNUS: [&str; 27] = [
+    const CONNUS: [&str; 31] = [
+        "user local", "user group", "user ldap", "user radius",
         "router bgp", "router ospf", "router prefix-list", "router access-list", "router route-map", "router aspath-list", "router community-list",
         "vpn ipsec phase1-interface", "vpn ipsec phase2-interface",
         "system dhcp server", "system sdwan", "system switch-interface", "system virtual-switch", "wireless-controller vap", "firewall multicast-policy",
         "system interface", "system zone", "firewall address", "firewall addrgrp", "firewall vip", "firewall vipgrp", "firewall ippool",
         "firewall service custom", "firewall service group", "firewall service category", "router static", "firewall policy",
     ];
-    const LIBELLES: [(&str, &str); 16] = [
+    const LIBELLES: [(&str, &str); 12] = [
         ("vpn ipsec phase1", "Tunnels IPsec par politique"), ("vpn ssl settings", "VPN SSL"),
-        ("router policy", "Routage par politique"), ("user local", "Utilisateurs locaux"),
-        ("user group", "Groupes d'utilisateurs"), ("user ldap", "Serveurs LDAP"), ("user radius", "Serveurs RADIUS"), ("firewall local-in-policy", "Règles local-in"),
+        ("router policy", "Routage par politique"),
+        ("firewall local-in-policy", "Règles local-in"),
         ("firewall schedule recurring", "Plannings récurrents"), ("firewall schedule onetime", "Plannings ponctuels"), ("firewall address6", "Objets IPv6"),
         ("firewall shaping-policy", "Règles de QoS"), ("firewall DoS-policy", "Règles DoS"), ("system ha", "Haute disponibilité"),
         ("system admin", "Comptes administrateurs"), ("firewall central-snat-map", "Table SNAT centrale"),

@@ -17,7 +17,7 @@ pub fn auditer(ir: &Ir) -> Vec<Constat> {
     let r = Resolveur::new(ir);
     let mut f: Vec<Constat> = vec![];
     let mut dire = |genre, sev, id: &str, msg: String| f.push(Constat { genre, sev, id: id.into(), msg });
-    let m: Vec<_> = ir.rules.iter().filter(|x| x.on && !manuel(&x.flags)).map(|x| (x, r.cote(&x.src, x.src_neg), r.cote(&x.dst, x.dst_neg), r.svcs(&x.svc))).collect();
+    let m: Vec<_> = ir.rules.iter().filter(|x| x.on && x.qui.is_none() && !manuel(&x.flags)).map(|x| (x, r.cote(&x.src, x.src_neg), r.cote(&x.dst, x.dst_neg), r.svcs(&x.svc))).collect();
     for (j, (x, s, d, v)) in m.iter().enumerate() {
         let avant = m[..j].iter().find(|(y, ys, yd, yv)| if_cov(&y.sif, &x.sif) && if_cov(&y.dif, &x.dif) && s_cov(sl(yv), sl(v)) && covers(ys, s) && covers(yd, d));
         if let Some((y, ..)) = avant {

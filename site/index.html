@@ -381,6 +381,7 @@ tbody td{border-left:4px solid var(--line)}
 <li>Routes statiques</li>
 <li>VLAN, agrégats (LACP, redondant), loopbacks, avec leurs adresses</li>
 <li>Tunnels IPsec site à site, avec leurs réglages</li>
+<li>Utilisateurs, groupes, serveurs LDAP et RADIUS, sans aucun mot de passe</li>
 <li>Audit de la source : règles masquées ou redondantes, services exposés, objets inutilisés</li>
 </ul>
 </div>
@@ -407,6 +408,7 @@ tbody td{border-left:4px solid var(--line)}
 <li><strong>Interfaces, VLAN et agrégats</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement.</span></li>
 <li><strong>Zones, ponts, PPPoE, DHCP, liens redondants</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. VRF, VRRP, Wi-Fi, EMAC VLAN et QinQ sont seulement signalés.</span></li>
 <li><strong>Tunnels IPsec site à site</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement.</span></li>
+<li><strong>Utilisateurs, groupes, LDAP et RADIUS</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. TACACS+, SAML, Kerberos, second facteur et agents SSO sont seulement signalés.</span></li>
 <li><strong>BGP et OSPF en IPv4</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés.</span></li>
 <li><strong>SD-WAN</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main.</span></li>
 <li><strong>HAProxy → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. Il manque : un essai sur un vrai équipement. Les pages protégées par mot de passe sont bloquées, à refaire à la main.</span></li>
@@ -437,7 +439,6 @@ tbody td{border-left:4px solid var(--line)}
 <ul class="rm">
 <li><strong>nginx → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
 <li><strong>Apache → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
-<li><strong>Annuaires et comptes : LDAP, RADIUS</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
 <li><strong>Accès distant : VPN SSL FortiGate → F5 APM</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"></span></li>
 <li><strong>Conf FortiGate à plusieurs VDOM, converties ensemble</strong><span class="av"><span class="j" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>0 sur 5</span></span><span class="quoi"></span></li>
 <li><strong>Modifier dans l'outil</strong><span class="av mute">sans jauge</span><span class="quoi">Renommer en lot, fusionner les doublons, corriger une règle.</span></li>
@@ -482,12 +483,13 @@ tbody td{border-left:4px solid var(--line)}
 <h2>À savoir avant d'importer</h2>
 <p class="lead"><strong>Bêta.</strong> Testée sur des confs fictives, jamais sur un équipement réel. Tout relire, et passer par un équipement de test avant la production.</p>
 <ul class="limites">
-<li>Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), utilisateurs, plannings, profils de sécurité, IPv6, RIP et IS-IS.</li>
+<li>Non convertis : VPN SSL, VPN pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), plannings, profils de sécurité, IPv6, RIP et IS-IS.</li>
 <li>À refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN.</li>
 <li>Le port physique n'est jamais deviné : indiquez son nom sur la cible.</li>
 <li>Les commandes d'interfaces et les tunnels n'ont pas été essayés sur un équipement réel. Vérifier l'adresse des ports avant l'import pour ne pas perdre l'accès.</li>
 <li>Les sauvegardes Stormshield <code>.na</code> ne sont pas lisibles : exporter en CSV.</li>
 <li>Le format CSV des règles Stormshield a été reconstitué. Les colonnes inconnues sont signalées.</li>
+<li>Une règle liée à un utilisateur garde sa condition, ou est signalée en accès élargi. L'authentification est à finir à la main : secrets, portail captif, agents SSO.</li>
 <li>Les noms d'algorithmes IPsec Stormshield sont à contrôler après l'import.</li>
 <li>Vers FortiGate, la version visée est la version recommandée par le constructeur, selon une liste datée du 26/12/2026. Une autre branche est signalée.</li>
 </ul>

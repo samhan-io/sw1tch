@@ -326,6 +326,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     let (mut delim, mut ignorees, mut inconnues) = (',', 0, Ens::new());
     let mut ini: Vec<(String, Champs)> = vec![];
     let mut dans_ini = false;
+    let mut comptes = crate::utilisateurs::Lecture::default();
     for ligne in texte.split('\n') {
         let l = ligne.trim();
         if l.is_empty() {
@@ -333,7 +334,12 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
         }
         if let Some(c) = sans_prefixe(l, "CONFIG").filter(|c| c.starts_with(char::is_whitespace)) {
             cli.push(c.trim_start());
+            comptes.config(c.trim_start());
             entete = None;
+            continue;
+        }
+        if comptes.ligne(l) {
+            (entete, dans_ini) = (None, false);
             continue;
         }
         let objet = ["host", "range", "fqdn", "network", "service", "protocol", "group", "servicegroup", "router", "time"]
@@ -451,6 +457,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
             "NETWORK INTERFACE RENAME" if !v("ifname").is_empty() => {
                 section(&mut ini, v("ifname")).insert("name".into(), n.into());
             }
+            h if crate::utilisateurs::commande_connue(h) => {}
             h if services.commande(&mut ir, h, c, &o) => {}
             h if ["ACTIVATE", "ADDSEP", "FILTER EXPLICIT", "FILTER EXPORT"].iter().any(|x| h.contains(x)) => {}
             _ => ignorees_cli += 1,
@@ -579,6 +586,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     }
     ipsec.tunnels(&mut ir);
     services.finir(&mut ir);
+    comptes.finir(&mut ir);
     crate::routage_bird::lire(&mut ir, &bird);
     for o in &regles {
         regle(&mut ir, o);
@@ -1042,6 +1050,9 @@ fn regle(ir: &mut Ir, o: &Champs) {
         if pose("via") {
             r.flag("manual", format!("NAT limité à une provenance (via {}) : non repris, il s'appliquerait à tout le trafic.", v("via")));
         }
+        if !["", "any", "none"].contains(&v("srcuser").to_lowercase().as_str()) {
+            ir.point("verify", format!("Règle {}", r.id), format!("Translation limitée à un utilisateur ({}) : condition non reprise sur le NAT. Le filtrage, lui, la garde ou la signale.", v("srcuser")));
+        }
         ir.nats.push(r);
         return;
     }
@@ -1051,7 +1062,7 @@ fn regle(ir: &mut Ir, o: &Champs) {
         (r.pass, r.vide) = (act == "decrypt", act != "decrypt");
     }
     for (k, l) in [
-        ("srcuser", "utilisateur"), ("srcgeo", "géolocalisation source"), ("dstgeo", "géolocalisation destination"), ("srciprep", "réputation source"),
+        ("srcgeo", "géolocalisation source"), ("dstgeo", "géolocalisation destination"), ("srciprep", "réputation source"),
         ("dstiprep", "réputation destination"), ("srchostrep", "score de la machine source"), ("dsthostrep", "score de la machine destination"),
         ("tos", "champ DSCP"), ("fwservice", "redirection vers un service du pare-feu"), ("srcport", "port source"), ("etherproto", "protocole Ethernet"),
     ] {
@@ -1059,6 +1070,7 @@ fn regle(ir: &mut Ir, o: &Champs) {
             r.flag("manual", format!("Critère non repris : {l} ({}).", v(k)));
         }
     }
+    crate::utilisateurs::regle_sns(ir, o, &mut r);
     if pose("via") {
         let tunnels: Vec<String> = ir.tunnels.iter().map(|t| t.nom.clone()).collect();
         r.via_ipsec = v("via").eq_ignore_ascii_case("ipsec") && r.sif.is_empty();

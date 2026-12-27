@@ -453,12 +453,14 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         }
         let par_routeur = x.chemins.iter().find(|c| c.total).map_or(String::new(), |c| format!(" route={}", c.routeur));
         let seule = [(None, None)];
+        // Une seule identité par règle Stormshield : une ligne pour chacune.
+        let qui = x.qui.as_ref().map(|q| q.cible.clone()).filter(|l| !l.is_empty()).unwrap_or(vec![String::new()]);
         for (s, ts) in cotes(ir, &sif) {
             for ((d, td), (ls, ld)) in cotes(ir, &dif).into_iter().flat_map(|c| { let l = if c.1.is_empty() { &seule[..] } else { &sorties[..] }; l.iter().map(move |x| (c.clone(), x)) }) {
                 if sans_directe && td.is_empty() && !vide {
                     continue;
                 }
-                for f in &fam {
+                for (f, u) in fam.iter().flat_map(|f| qui.iter().map(move |u| (f, u))) {
                     let src = ls.as_ref().or(entree.as_ref().filter(|_| !ts.is_empty())).map_or_else(|| cible(&mut na, &x.src, x.src_neg), |b| borne(b));
                     let dst = match (ld, &directe) {
                         _ if vide => cible(&mut na, &[], false),
@@ -468,7 +470,7 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
                     };
                     let suite = if x.comment.is_empty() { String::new() } else { format!(" - {}", x.comment) };
                     regles.push(format!(
-                        "CONFIG FILTER RULE INSERT index={slot} type=filter state={} action={} loglevel={} srctarget={src} srcif={}{} dsttarget={dst} dstif={}{} dstport={}{}{titre} comment={}",
+                        "CONFIG FILTER RULE INSERT index={slot} type=filter state={} action={} loglevel={}{u} srctarget={src} srcif={}{} dsttarget={dst} dstif={}{} dstport={}{}{titre} comment={}",
                         if x.on { "on" } else { "off" }, if x.pass { "pass" } else { "block" }, if x.log { "log" } else { "none" },
                         q(&s), if ts.is_empty() { "" } else { " via=ipsec" }, q(&d), f.proto(), f.port.as_deref().unwrap_or("any"), if td.is_empty() && !vide { par_routeur.as_str() } else { "" },
                         com(&format!("{}FGT politique {}{suite}", if man { "[A VERIFIER] " } else { "" }, x.id)),

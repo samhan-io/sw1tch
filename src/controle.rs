@@ -9,7 +9,7 @@ use crate::reseau::{admin_refusee, externe};
 use crate::verif::Ecart;
 use std::collections::HashMap;
 
-fn ecart(id: impl Into<String>, ex: String) -> Ecart {
+pub(crate) fn ecart(id: impl Into<String>, ex: String) -> Ecart {
     Ecart { id: id.into(), de: "block".into(), vers: "pass".into(), count: 1, ex, elargi: true, attendu: false }
 }
 
