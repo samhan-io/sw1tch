@@ -46,7 +46,19 @@ h1{font-size:clamp(32px,4.6vw,54px);letter-spacing:-.022em;max-width:24ch}
 .btn:hover{text-decoration:underline}
 .beta{margin-top:18px;font-size:14px;border-left:4px solid #dfae5c;padding:2px 0 2px 12px}
 
-.trad{margin-top:24px;border:1px solid var(--nav-line);background:var(--nav2)}
+.choix{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px;font-size:14px}
+.choix[hidden]{display:none}
+.choix [aria-pressed=true]{background:var(--nav-acc);border-color:var(--nav-acc);color:#0d1526;font-weight:600}
+#rejouer{margin-left:auto}
+.cas{margin-top:14px}
+.scene.une{display:grid}
+.scene.une .cas{grid-area:1/1;min-width:0;display:flex;flex-direction:column}
+.scene.une .trad{flex:1;display:flex;flex-direction:column}
+.scene.une .faces{flex:1}
+.scene.une .cas:not(.ici){visibility:hidden}
+.note{margin-top:10px;font-size:13px;color:var(--nav-mute)}
+.note strong{color:var(--nav-ink)}
+.trad{border:1px solid var(--nav-line);background:var(--nav2)}
 .faces{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr)}
 .face h2{font-size:13px;font-weight:600;letter-spacing:0;padding:10px 16px;border-bottom:1px solid var(--nav-line);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .face h2 span{font-weight:400;color:var(--nav-mute)}
@@ -59,13 +71,14 @@ pre .d{color:var(--nav-mute)}
 .perdu b{color:var(--nav-bad);font-weight:700}
 .fil{display:flex;align-items:center;justify-content:center;border-left:1px solid var(--nav-line);border-right:1px solid var(--nav-line)}
 .fil svg{width:40px;height:40px;fill:none;stroke:var(--nav-acc);stroke-width:1.5}
+.douce .perdu.on,.douce.fini .perdu{background:#40351f;border-left-color:#dfae5c!important}
+.douce .perdu b,.douce .rapport strong{color:#dfae5c}
 .joue pre.sortie .l{opacity:0}
 .joue pre.sortie .l.vu{opacity:1}
 .joue .rapport{visibility:hidden}.joue .rapport.vu{visibility:visible}
 .rapport{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:4px 24px;padding:14px 16px;border-top:1px solid var(--nav-line);font-size:14px;align-items:baseline}
 .rapport strong{color:var(--nav-bad);display:flex;align-items:center;gap:6px;white-space:nowrap}
 .rapport strong svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5}
-.sous{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;margin-top:10px;font-size:13px;color:var(--nav-mute)}
 button{font:inherit;color:inherit;background:none;border:1px solid var(--nav-line);padding:5px 12px;cursor:pointer}
 button:hover{border-color:var(--nav-acc)}
 
@@ -165,7 +178,7 @@ tbody tr{border-bottom:1px solid var(--line)}
 tbody th,tbody td{border-bottom:0;padding:8px 12px}
 tbody td{border-left:4px solid var(--line)}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}pre .l{transition:none}#rejouer{display:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}pre .l{transition:none}}
 </style>
 </head>
 <body>
@@ -199,27 +212,76 @@ tbody td{border-left:4px solid var(--line)}
 </div>
 <p class="beta"><strong>Version bêta.</strong> Jamais testée sur un équipement réel : tout relire avant d'importer.</p>
 
-<div class="trad" id="trad">
+<div class="choix" role="group" aria-label="Conversion montrée" id="choix" hidden>
+<button type="button" aria-pressed="true" data-c="0">Stormshield → FortiGate</button>
+<button type="button" aria-pressed="false" data-c="1">pfSense / OPNsense → FortiGate</button>
+<button type="button" aria-pressed="false" data-c="2">HAProxy → F5 LTM</button>
+<button type="button" id="rejouer" hidden>Rejouer</button>
+</div>
+<div class="scene" id="scene">
+<div class="cas" id="cas1" role="group" aria-label="Lu : Stormshield vers Écrit : FortiGate">
+<div class="trad">
 <div class="faces">
 <div class="face">
-<h2>Lu : FortiGate <span>extrait de la conf d'exemple</span></h2>
-<pre><span class="l d" data-s="4">config firewall address</span><span class="l d i" data-s="4">edit "Pays-FR"</span><span class="l i perdu" data-s="4">    set type <b>geography</b></span><span class="l i perdu" data-s="4">    set country "FR"</span><span class="l d i">next</span><span class="l d">end</span><span class="l d">config firewall policy</span><span class="l d i">edit 5</span><span class="l i" data-s="1">    set name "Prestataire"</span><span class="l i" data-s="2">    set srcintf "wan1"</span><span class="l i" data-s="2">    set dstintf "dmz"</span><span class="l i" data-s="1">    set action accept</span><span class="l i perdu" data-s="4">    set srcaddr <b>"Pays-FR"</b></span><span class="l i" data-s="3">    set dstaddr "SRV-WEB"</span><span class="l i" data-s="3">    set service "SSH"</span><span class="l d i">next</span></pre>
+<h2>Lu : Stormshield <span>une règle CSV, découpée</span></h2>
+<pre><span class="l" data-s="3">host,srv_web,172.16.10.10,,static</span><span class="l" data-s="3">service,appli_metier,tcp,9000,9010</span><span class="l" data-s="1">filter,on,pass,,</span><span class="l i" data-s="2">any,in,</span><span class="l i" data-s="3">srv_web,,,</span><span class="l i" data-s="3">appli_metier,</span><span class="l i perdu" data-s="4"><b>stagiaire@example.com</b>,,,,,,,,</span><span class="l i" data-s="1">ERP stagiaire,</span></pre>
 </div>
 <div class="fil" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1 8h13M10 4l4 4-4 4"/></svg></div>
 <div class="face">
-<h2>Écrit : Stormshield <span>une commande, un paramètre par ligne</span></h2>
-<pre class="sortie"><span class="l d" data-s="1">CONFIG FILTER RULE INSERT</span><span class="l d i" data-s="1">index=9 type=filter state=on</span><span class="l i" data-s="1">rulename="Prestataire"</span><span class="l i" data-s="1">action=pass loglevel=none</span><span class="l i" data-s="2">srcif=wan1</span><span class="l i" data-s="2">dstif=dmz</span><span class="l i perdu" data-s="4">srctarget=<b>any</b></span><span class="l i" data-s="3">dsttarget=SRV-WEB</span><span class="l i" data-s="3">dstport=FGT_SSH</span><span class="l i perdu" data-s="4">comment="<b>[A VERIFIER]</b> FGT politique 5"</span></pre>
+<h2>Écrit : FortiGate <span>extrait</span></h2>
+<pre class="sortie"><span class="l d" data-s="1">config firewall policy</span><span class="l d i" data-s="1">edit 9</span><span class="l i" data-s="1">    set name "ERP stagiaire"</span><span class="l i" data-s="2">    set srcintf "in"</span><span class="l i" data-s="2">    set dstintf "any"</span><span class="l i" data-s="1">    set action accept</span><span class="l i perdu" data-s="4">    set srcaddr <b>"all"</b></span><span class="l i" data-s="3">    set dstaddr "srv_web"</span><span class="l i" data-s="3">    set service "appli_metier"</span><span class="l i perdu" data-s="4">    set comments "<b>[A VERIFIER</b>] SNS regle 9"</span><span class="l d i" data-s="1">next</span></pre>
 </div>
 </div>
 <div class="rapport">
-<strong><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v12H2zM5.5 5.5l5 5M10.500 5.5l-5 5"/></svg>À la main</strong>
-<span>Règle 5, « Prestataire »</span>
-<span>ACCÈS ÉLARGI : source en « any », faute de traduction. À restreindre.</span>
+<strong><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v12H2zM5.5 5.5l5 5M10.5 5.5l-5 5"/></svg>À la main</strong>
+<span>Règle 9, « ERP stagiaire »</span>
+<span>ACCÈS ÉLARGI : la règle reste active sans la condition sur l'utilisateur. À restreindre.</span>
 </div>
 </div>
-<div class="sous">
-<span>Sortie réelle de sw1tch sur sa conf d'exemple, fictive. La règle reste active, et le rapport le dit.</span>
-<button type="button" id="rejouer" hidden>Rejouer la traduction</button>
+<p class="note"><strong>Disponible, dans les deux sens.</strong> Sortie réelle de sw1tch sur sa conf d'exemple, fictive.</p>
+</div>
+<div class="cas" id="cas2" role="group" aria-label="Lu : pfSense / OPNsense vers Visé : FortiGate">
+<div class="trad">
+<div class="faces">
+<div class="face">
+<h2>Lu : pfSense / OPNsense <span>config.xml, extrait</span></h2>
+<pre><span class="l d" data-s="1">&lt;rule&gt;</span><span class="l i" data-s="1">&lt;type&gt;pass&lt;/type&gt;</span><span class="l i" data-s="2">&lt;interface&gt;lan&lt;/interface&gt;</span><span class="l i" data-s="3">&lt;protocol&gt;tcp&lt;/protocol&gt;</span><span class="l i" data-s="3">&lt;source&gt;&lt;address&gt;POSTES&lt;/address&gt;&lt;/source&gt;</span><span class="l i" data-s="3">&lt;destination&gt;</span><span class="l i" data-s="3">  &lt;address&gt;SRV_WEB&lt;/address&gt;</span><span class="l i" data-s="3">  &lt;port&gt;443&lt;/port&gt;</span><span class="l i" data-s="3">&lt;/destination&gt;</span><span class="l i perdu" data-s="4">&lt;os&gt;<b>Linux</b>&lt;/os&gt;</span><span class="l i" data-s="1">&lt;descr&gt;Intranet&lt;/descr&gt;</span><span class="l d" data-s="1">&lt;/rule&gt;</span></pre>
+</div>
+<div class="fil" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1 8h13M10 4l4 4-4 4"/></svg></div>
+<div class="face">
+<h2>Visé : FortiGate <span>aperçu</span></h2>
+<pre class="sortie"><span class="l d" data-s="1">config firewall policy</span><span class="l d i" data-s="1">edit 1</span><span class="l i" data-s="1">    set name "Intranet"</span><span class="l i" data-s="2">    set srcintf "lan"</span><span class="l i" data-s="2">    set dstintf "any"</span><span class="l i" data-s="1">    set action accept</span><span class="l i" data-s="3">    set srcaddr "POSTES"</span><span class="l i" data-s="3">    set dstaddr "SRV_WEB"</span><span class="l i" data-s="3">    set service "HTTPS"</span><span class="l i perdu" data-s="4">    set comments "<b>[A VERIFIER</b>]"</span><span class="l d i" data-s="1">next</span></pre>
+</div>
+</div>
+<div class="rapport">
+<strong><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v12H2zM5.5 5.5l5 5M10.5 5.5l-5 5"/></svg>À la main</strong>
+<span>Règle « Intranet »</span>
+<span>ACCÈS ÉLARGI : condition sur le système du poste (Linux) non reprise.</span>
+</div>
+</div>
+<p class="note"><strong>En préparation.</strong> Aperçu écrit à la main de ce qui est visé : sw1tch ne lit pas encore ces confs. <a href="#feuille-de-route">Voir la feuille de route</a></p>
+</div>
+<div class="cas douce" id="cas3" role="group" aria-label="Lu : HAProxy vers Écrit : F5 BIG-IP LTM">
+<div class="trad">
+<div class="faces">
+<div class="face">
+<h2>Lu : HAProxy <span>haproxy.cfg</span></h2>
+<pre><span class="l" data-s="1">frontend fe_https</span><span class="l i" data-s="1">bind 192.0.2.10:443 ssl</span><span class="l i perdu" data-s="4">  crt <b>www.example.com.pem</b></span><span class="l i" data-s="2">acl p_api path_beg /api/</span><span class="l i" data-s="2">use_backend be_api if p_api</span><span class="l i" data-s="3">default_backend be_web</span><span class="l" data-s="3">backend be_web</span><span class="l i" data-s="3">balance roundrobin</span><span class="l i" data-s="3">option httpchk GET /health</span><span class="l i" data-s="3">server web1 10.10.0.11:8080 check</span><span class="l i" data-s="3">server web2 10.10.0.12:8080 check</span></pre>
+</div>
+<div class="fil" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1 8h13M10 4l4 4-4 4"/></svg></div>
+<div class="face">
+<h2>Écrit : F5 BIG-IP LTM <span>extrait</span></h2>
+<pre class="sortie"><span class="l" data-s="1">ltm virtual /Common/vs_fe_https</span><span class="l i" data-s="1">destination /Common/192.0.2.10:443</span><span class="l" data-s="4">ltm profile client-ssl /Common/cssl_www.example.com</span><span class="l i perdu" data-s="4">cert /Common/<b>www.example.com.crt</b></span><span class="l" data-s="2">ltm policy /Common/pol_fe_https</span><span class="l i" data-s="2">http-uri path starts-with values { "/api/" }</span><span class="l i" data-s="2">forward select pool /Common/pool_be_api</span><span class="l" data-s="3">ltm pool /Common/pool_be_web</span><span class="l i" data-s="3">load-balancing-mode round-robin</span><span class="l i" data-s="3">monitor /Common/mon_be_web</span><span class="l i" data-s="3">/Common/10.10.0.11:8080</span><span class="l i" data-s="3">/Common/10.10.0.12:8080</span></pre>
+</div>
+</div>
+<div class="rapport">
+<strong><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l6.5 12h-13zM8 6.5v4M8 12v.5"/></svg>À vérifier</strong>
+<span>Certificat « www.example.com »</span>
+<span>À importer avant la conf, avec sa clé : sw1tch ne recopie aucun secret.</span>
+</div>
+</div>
+<p class="note"><strong>Bientôt.</strong> Lignes tirées d'une version de travail, pas encore publiée. <a href="#feuille-de-route">Voir la feuille de route</a></p>
+</div>
 </div>
 </div>
 </div>
@@ -427,21 +489,29 @@ tbody td{border-left:4px solid var(--line)}
 </footer>
 
 <script>
-// La page est complète sans script : l'animation ne fait que rejouer la traduction, pas à pas.
+// Sans script, les trois traductions sont affichées en entier, l'une sous l'autre.
+// L'animation les rejoue une fois chacune, puis s'arrête sur la première.
+// Si le système demande moins d'animations, rien ne bouge sans un clic sur « Rejouer ».
 (function(){
-var t=document.getElementById('trad'),b=document.getElementById('rejouer'),m=matchMedia('(prefers-reduced-motion: reduce)'),h=[];
-if(m.matches)return;
-var l=t.querySelectorAll('[data-s]'),r=t.querySelector('.rapport');
-function fin(){h.forEach(clearTimeout);h=[];t.classList.remove('joue');t.classList.add('fini');l.forEach(function(e){e.classList.remove('on','vu')});r.classList.remove('vu');b.textContent='Rejouer la traduction'}
-function jouer(){
-fin();t.classList.remove('fini');t.classList.add('joue');b.textContent="Arrêter l'animation";
-[1,2,3,4].forEach(function(s){h.push(setTimeout(function(){l.forEach(function(e){var n=+e.dataset.s;e.classList.toggle('on',n===s);if(n<=s&&e.closest('.sortie'))e.classList.add('vu')});if(s===4)r.classList.add('vu')},300+(s-1)*1000))});
-h.push(setTimeout(fin,5000));
+var sc=document.getElementById('scene'),ch=document.getElementById('choix'),b=document.getElementById('rejouer'),m=matchMedia('(prefers-reduced-motion: reduce)'),cas=[].slice.call(sc.children),bt=ch.querySelectorAll('[data-c]'),h=[],ici=0,enCours=false;
+function stop(){h.forEach(clearTimeout);h=[];enCours=false;cas.forEach(function(c){c.classList.remove('joue');c.classList.add('fini');c.querySelectorAll('.on,.vu').forEach(function(e){e.classList.remove('on','vu')})});b.textContent='Rejouer'}
+function montrer(n){ici=n;cas.forEach(function(c,i){c.classList.toggle('ici',i===n)});bt.forEach(function(x,i){x.setAttribute('aria-pressed',i===n)})}
+function jouer(n,suite){
+stop();montrer(n);
+enCours=true;b.textContent='Arrêter';
+var c=cas[n],l=c.querySelectorAll('[data-s]');c.classList.remove('fini');c.classList.add('joue');
+[1,2,3,4].forEach(function(s){h.push(setTimeout(function(){l.forEach(function(e){var k=+e.dataset.s;e.classList.toggle('on',k===s);if(k<=s&&e.closest('.sortie'))e.classList.add('vu')});if(s===4)c.querySelector('.rapport').classList.add('vu')},300+(s-1)*1000))});
+h.push(setTimeout(function(){
+if(!suite){stop();return}
+c.classList.remove('joue');c.classList.add('fini');l.forEach(function(e){e.classList.remove('on')});
+h.push(setTimeout(function(){if(n+1<cas.length)jouer(n+1,true);else{stop();montrer(0)}},2500));
+},5000));
 }
-b.hidden=false;
-b.addEventListener('click',function(){t.classList.contains('joue')?fin():jouer()});
-m.addEventListener('change',fin);
-jouer();
+sc.classList.add('une');ch.hidden=false;b.hidden=false;
+bt.forEach(function(x,i){x.addEventListener('click',function(){m.matches?(stop(),montrer(i)):jouer(i,false)})});
+b.addEventListener('click',function(){enCours?stop():jouer(ici,false)});
+m.addEventListener('change',stop);
+if(m.matches){stop();montrer(0)}else jouer(0,true);
 })();
 </script>
 </body>
