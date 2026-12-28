@@ -19,7 +19,7 @@
 - Une interface absente ou non créée est nommée sur chaque règle qui la cite : l'import de cette règle échouera tant que ce n'est pas corrigé.
 - Un port physique sans adresse, VLAN ni agrégat n'est pas repris, mais il est listé.
 - Pont avec un port externe : « internet » y devient « tout sauf les réseaux internes ».
-- DHCP : un seul réseau par interface côté FortiGate. Sans indication d'activité sur Stormshield, le serveur sort désactivé. Rien n'est distribué ni relayé côté externe.
+- DHCP : un seul réseau et une seule liste de machines par interface côté FortiGate. DHCP en IPv6 non repris. Sans indication d'activité sur Stormshield, le serveur sort désactivé. Rien n'est distribué ni relayé côté externe.
 - Portail captif : non repris. Les règles restent actives sans authentification, et c'est signalé.
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
 - Sauvegardes `.na` : illisibles.

@@ -35,10 +35,12 @@ sw1tch convertir exemples/opnsense.xml --sortie resultat-opn
 | Règles | D'interface, de groupe et flottantes. OPNsense : ancien et nouvel emplacement |
 | NAT | Redirections de ports, un pour un, sortant |
 | Routes et passerelles | |
+| Serveurs DHCP | ISC, Kea et dnsmasq : plages, passerelle, DNS, domaine, bail, réservations, WINS, serveur de temps. Dans `fortigate-reseau.conf` |
+| Relais DHCP | Serveurs de chaque interface, dans `fortigate-interfaces.conf` |
 
 ## Ce qui ne l'est pas
 
-Tunnels IPsec, OpenVPN et WireGuard (à refaire ; leurs réseaux sont bloqués pour que rien ne parte en clair), serveurs DHCP et DNS, IPv6, QoS, extensions, comptes. Pas de routage dynamique. Ces fichiers ne vont pas vers Stormshield.
+Tunnels IPsec, OpenVPN et WireGuard (à refaire ; leurs réseaux sont bloqués pour que rien ne parte en clair), service DNS, IPv6 (DHCP compris), QoS, extensions, comptes. Pas de routage dynamique. Ces fichiers ne vont pas vers Stormshield.
 
 ## Sur la cible
 
@@ -54,6 +56,15 @@ Sauvegarder, puis importer sur un équipement de test dans l'ordre de [Fichiers 
 | Règle sans effet (alias vide, interface éteinte) | Non écrite, mais nommée au rapport |
 | Blocage non compris | Compté comme perdu, code 2 |
 | Listes téléchargées, pays, planning, port source, portail captif | Règle active, élargissement signalé |
+| Plusieurs services DHCP | Seul celui en marche est repris. Si deux l'étaient sur une interface, un seul est gardé : Kea, puis dnsmasq, puis ISC. S'il ne peut pas être écrit, l'autre ne prend pas sa place, sauf si le premier n'avait ni plage, ni réservation, ni restriction. Le rapport nomme les deux |
+| DNS des postes | Sans réglage, pfSense et OPNsense annoncent le pare-feu lui-même : activer le service DNS du FortiGate sur ce port (`config system dns-server`) |
+| DHCP réservé aux machines connues | Reste fermé aux autres (`mac-acl-default-action block`) |
+| « Static ARP », refus par début d'adresse MAC | Sans équivalent : accès élargi signalé, code 2 |
+| Plage réservée à côté d'une plage libre | Non reprise : le FortiGate n'a qu'une liste de machines par serveur |
+| Plus de 200 réservations | Signalé : un FortiGate en accepte 10 à 200 selon le modèle (FortiOS 6.0) |
+| Bail hors de 300 à 8640000 secondes, domaine de plus de 35 caractères | Bail ramené à la limite ; domaine non écrit, signalé |
+| Kea réservé à une option DHCP, ou réglé à la main | Serveur non écrit, signalé |
+| Autres options DHCP | Nommées au rapport, à refaire |
 | Passerelle imposée | Règle limitée à l'interface de cette passerelle ; routage par politique à refaire |
 
 Extrait réel du rapport de l'exemple pfSense :

@@ -41,7 +41,7 @@ Vers FortiGate seulement.
 
 | Fonction | Avancement | Il manque |
 |---|---|---|
-| pfSense et OPNsense → FortiGate | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Lecture et conversion codées d'après le code source public, **à confirmer avec un vrai export** : la sauvegarde `config.xml`, sans cocher le chiffrement ([ticket&nbsp;6](https://github.com/samhan-io/sw1tch/issues/6) pour OPNsense, [ticket&nbsp;7](https://github.com/samhan-io/sw1tch/issues/7) pour pfSense). Tunnels IPsec, OpenVPN, WireGuard, DHCP et IPv6 sont seulement signalés |
+| pfSense et OPNsense → FortiGate | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Lecture et conversion codées d'après le code source public, **à confirmer avec un vrai export** : la sauvegarde `config.xml`, sans cocher le chiffrement ([ticket&nbsp;6](https://github.com/samhan-io/sw1tch/issues/6) pour OPNsense, [ticket&nbsp;7](https://github.com/samhan-io/sw1tch/issues/7) pour pfSense). Serveurs et relais DHCP repris. Tunnels IPsec, OpenVPN, WireGuard et IPv6 sont seulement signalés |
 
 Load balancers, dans l'interface et en ligne de commande.
 

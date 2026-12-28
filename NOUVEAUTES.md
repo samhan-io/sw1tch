@@ -13,6 +13,12 @@
 - Un service qui impose un port source garde maintenant ses ports de destination. Avant, la règle s'ouvrait à tous les services. Le port source perdu reste signalé « Accès élargi », avec le code 2.
 - Une sauvegarde faite depuis un seul VDOM est annoncée : les autres VDOM n'y sont pas.
 
+**pfSense et OPNsense : DHCP**
+
+- Serveurs DHCP convertis vers FortiGate : ISC, Kea et dnsmasq, avec plages, passerelle, DNS, domaine, bail et réservations. Avant, ils étaient seulement signalés. Seul le service en marche est repris, et une interface n'a jamais deux serveurs.
+- Relais DHCP convertis, à l'ancien et au nouvel emplacement d'OPNsense.
+- Un serveur réservé aux machines connues le reste. « Static ARP » et les refus par début d'adresse MAC n'ont pas d'équivalent : signalés « Accès élargi », avec le code 2.
+
 **Modèles FortiGate**
 
 - Ports proposés pour 13 modèles FortiGate de plus (40F-3G4G, 80F-POE, FortiWiFi 40F, 60F, 80F-2R…), d'après les confs d'usine de FortiOS 7.4.1 : 84 modèles F et G sur 113. Les regroupements d'usine (`internal`, `lan`) sont signalés sur 13 autres modèles : leurs ports sont à libérer avant l'import.

@@ -14,6 +14,8 @@ use crate::vpn::{inter, Lien, Tunnel};
 use crate::xml::{self, Noeud};
 use std::collections::{HashMap, HashSet};
 
+mod dhcp;
+
 /// Produit qui a écrit ce texte. Une sauvegarde chiffrée compte aussi, pour pouvoir la refuser clairement.
 pub fn produit(t: &str) -> Option<&'static str> {
     t.lines().map(|l| l.trim_start_matches('\u{feff}').trim_start()).find_map(|l| {
@@ -166,6 +168,7 @@ struct Pf<'a> {
     v6: Vec<String>,
     /// Règles non écrites : lieu, raison, et si le produit n'en faisait rien non plus.
     omises: Vec<(String, String, bool)>,
+    dhcp_tenus: Vec<dhcp::Tenu>,
 }
 
 fn refus(m: String) -> Ir {
@@ -187,7 +190,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     let ir = Ir { source: if opn { "OPNsense" } else { "pfSense" }, ..Default::default() };
     let mut p = Pf {
         x: &x, opn, ir, noms: HashMap::new(), eteintes: HashSet::new(), cartes: HashMap::new(), externes: vec![], groupes: vec![], ports: HashMap::new(),
-        vides: HashMap::new(), ports_eteints: HashSet::new(), plannings: HashSet::new(), v6: vec![], omises: vec![],
+        vides: HashMap::new(), ports_eteints: HashSet::new(), plannings: HashSet::new(), v6: vec![], omises: vec![], dhcp_tenus: vec![],
     };
     p.interfaces();
     p.ir.appliquer_ifaces(ifaces);
@@ -200,6 +203,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     lues.extend(liees);
     p.ordonner(lues, fwds);
     p.nat_sortant();
+    p.dhcp();
     p.bilan();
     p.ir.verifier_refs();
     p.ir
@@ -1873,7 +1877,7 @@ impl<'a> Pf<'a> {
             self.ir.point("verify", "Routes statiques", "Trafic entre réseaux routés d'une même interface laissé libre à l'origine : une règle est à ajouter si c'est encore utile.");
         }
         for (c, quoi) in [
-            ("dhcpd", "Serveurs DHCP"), ("dhcrelay", "Relais DHCP"), ("opnsense/kea", "Serveur DHCP Kea"), ("opnsense/dhcrelay", "Relais DHCP"), ("dnsmasq", "Service DNS et DHCP dnsmasq"), ("unbound", "Service DNS"), ("opnsense/unboundplus", "Service DNS"),
+            ("dhcpdv6", "Serveurs DHCP IPv6"), ("dhcrelay6", "Relais DHCP IPv6"), ("opnsense/kea/dhcp6/subnets/subnet6", "Serveurs DHCP IPv6"), ("dnsmasq", "Service DNS dnsmasq"), ("unbound", "Service DNS"), ("opnsense/unboundplus", "Service DNS"),
             ("openvpn/openvpn-server", "Serveurs OpenVPN"), ("openvpn/openvpn-client", "Clients OpenVPN"), ("opnsense/openvpn/instances/instance", "Instances OpenVPN"), ("opnsense/wireguard/server/servers/server", "Tunnels WireGuard"),
             ("captiveportal", "Portails captifs"), ("opnsense/captiveportal/zones/zone", "Portails captifs"), ("nat/npt", "Traductions de préfixe IPv6"), ("opnsense/firewall/filter/npt/rule", "Traductions de préfixe IPv6"),
             ("gateways/gateway_group", "Groupes de passerelles"), ("shaper", "QoS"), ("opnsense/trafficshaper", "QoS"), ("schedules/schedule", "Plannings"), ("load_balancer", "Load balancer"), ("installedpackages/package", "Extensions installées"),
@@ -1888,7 +1892,7 @@ impl<'a> Pf<'a> {
         fn rempli(n: &Noeud) -> bool {
             n.enfants.iter().any(|e| !e.texte.trim().is_empty() || rempli(e))
         }
-        const CONNUES: &str = " version lastchange revision theme widgets system interfaces vlans laggs bridges ppps ifgroups virtualip gateways staticroutes aliases nat filter schedules ipsec openvpn dhcpd dhcrelay dnsmasq unbound captiveportal shaper load_balancer ca cert opnsense \
+        const CONNUES: &str = " version lastchange revision theme widgets system interfaces vlans laggs bridges ppps ifgroups virtualip gateways staticroutes aliases nat filter schedules ipsec openvpn dhcpd dhcpdv6 dhcrelay dhcrelay6 dnsmasq unbound captiveportal shaper load_balancer ca cert opnsense \
             firewall swanctl kea unboundplus trafficshaper ids wireguard ";
         let l: Vec<String> = x.enfants.iter().chain(x.chemin("opnsense").into_iter().flat_map(|o| &o.enfants)).filter(|n| !CONNUES.contains(&format!(" {} ", n.nom)) && rempli(n)).map(|n| format!("Section « {} »", clean(&n.nom))).collect();
         uniq(l).into_iter().for_each(|n| self.ir.skipped.push((n, 1)));

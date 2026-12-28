@@ -24,7 +24,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 | Stormshield ⇄ FortiGate : BGP, OSPF et SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : accès distant (VPN SSL) | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | FortiGate à plusieurs VDOM → un Stormshield par VDOM | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
-| pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
+| pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes, DHCP | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 | SonicWall, Sophos, Palo Alto | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
 | nginx, Apache → F5 LTM, FortiADC | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Disponible dans l'interface et en ligne de commande, en bêta |
@@ -109,7 +109,7 @@ Chaque VDOM est converti pour **son propre Stormshield**, dans son dossier, avec
 
 Donner la sauvegarde `config.xml`, faite sans cocher le chiffrement : le produit est reconnu tout seul. **Lecture et conversion codées d'après le code source public des deux produits, à confirmer avec un vrai export.**
 
-Repris : interfaces (VLAN, agrégats, ponts, PPPoE, adresses virtuelles), alias, règles d'interface, de groupe et flottantes, redirections de ports, NAT un pour un, NAT sortant, routes et passerelles. Pour OPNsense, les règles sont lues à l'ancien et au nouvel emplacement.
+Repris : interfaces (VLAN, agrégats, ponts, PPPoE, adresses virtuelles), alias, règles d'interface, de groupe et flottantes, redirections de ports, NAT un pour un, NAT sortant, routes et passerelles, serveurs et relais DHCP. Pour OPNsense, les règles sont lues à l'ancien et au nouvel emplacement.
 
 - **Ordre.** Les règles flottantes passent en premier. Celles sans « quick », où la dernière l'emporte, sont écrites à la fin et à l'envers.
 - **NAT.** pf filtre après la redirection : les règles d'un serveur publié sont réécrites vers son adresse publique. Une règle de blocage est ajoutée si une règle plus large pouvait rattraper ces flux.
@@ -120,7 +120,8 @@ Repris : interfaces (VLAN, agrégats, ponts, PPPoE, adresses virtuelles), alias,
 - **Listes téléchargées, pays, système du poste, planning, port source, portail captif** : la règle reste active et l'élargissement est signalé.
 - **Passerelle imposée par une règle** : la règle est limitée à l'interface de cette passerelle. Le routage par politique reste à refaire.
 - **VPN.** Les tunnels IPsec, OpenVPN et WireGuard sont à refaire. Leurs réseaux sont bloqués pour que rien ne parte en clair.
-- Non repris, mais signalés : serveurs DHCP et DNS, IPv6, QoS, extensions. Ces fichiers ne vont pas vers Stormshield, et le masquage les refuse.
+- **DHCP.** Serveurs ISC, Kea et dnsmasq : seul le service en marche est repris, avec plages, passerelle, DNS, domaine, bail et réservations. Jamais deux serveurs sur une interface, ni rien du côté externe. Un serveur réservé aux machines connues le reste. Si les postes utilisaient le pare-feu comme DNS, le rapport demande d'activer ce service sur le FortiGate. Les autres options DHCP sont nommées, à refaire.
+- Non repris, mais signalés : service DNS, DHCP en IPv6, IPv6, QoS, extensions. Ces fichiers ne vont pas vers Stormshield, et le masquage les refuse.
 
 ## Tunnels IPsec site à site
 

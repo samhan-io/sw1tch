@@ -22,6 +22,17 @@ pub struct Dhcp {
     /// Adresse, MAC et nom de chaque réservation.
     pub reserves: Vec<(i64, String, String)>,
     pub notes: Vec<String>,
+    /// Durée du bail en secondes, 0 pour un bail sans fin ; `None` si elle n'est pas lue.
+    pub bail: Option<i64>,
+    pub wins: Vec<i64>,
+    pub ntp: Vec<i64>,
+    /// Démarrage réseau : serveur et fichier.
+    pub amorce: Option<(i64, String)>,
+    /// Seules les machines citées (réservées ou admises) reçoivent une adresse.
+    pub ferme: bool,
+    /// MAC et nom : machines admises sans adresse réservée, puis machines refusées.
+    pub admis: Vec<(String, String)>,
+    pub refuses: Vec<(String, String)>,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Multi {
@@ -348,7 +359,7 @@ fn dhcp_fgt(ir: &mut Ir, t: &Arbre, e: &Noeud) {
     }
     ir.dhcp.push(d);
 }
-fn mac_valide(m: &str) -> bool {
+pub(crate) fn mac_valide(m: &str) -> bool {
     let l: Vec<&str> = m.split(':').collect();
     l.len() == 6 && l.iter().all(|x| x.len() == 2 && x.chars().all(|c| c.is_ascii_hexdigit()))
 }
@@ -886,6 +897,22 @@ fn nom_ip(p: &str, a: i64) -> String {
 fn domaine(d: &str) -> String {
     d.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')).collect()
 }
+/// Domaine à écrire tel quel. Raccourci ou changé, il serait faux : il est alors nommé, pas écrit.
+fn domaine_juste(d: &Dhcp, max: usize, points: &mut Vec<Point>) -> Option<String> {
+    let (lu, net) = (d.domaine.trim(), domaine(&d.domaine));
+    if lu.is_empty() {
+        return None;
+    }
+    let motif = if net != lu {
+        "il contient des caractères non repris".to_string()
+    } else if net.len() > max {
+        format!("il dépasse {max} caractères, la limite de la cible")
+    } else {
+        return Some(net);
+    };
+    points.push(point("manual", format!("Serveur DHCP {}", d.ifc), format!("Domaine « {} » non écrit : {motif}.", tronque(&clean(lu), 80))));
+    None
+}
 
 /// Commandes de création d'objets, sans doublon.
 #[derive(Default)]
@@ -960,6 +987,8 @@ fn reserves_utiles<'a>(ir: &Ir, d: &'a Dhcp, points: &mut Vec<Point>) -> Vec<&'a
     for r in &d.reserves {
         let m = if let Some(x) = o.iter().find(|x| x.0 == r.0) {
             format!("adresse déjà réservée à {}", x.1)
+        } else if let Some(x) = o.iter().find(|x| x.1 == r.1) {
+            format!("cette machine a déjà {}", n2ip(x.0))
         } else if ir.ifaces.get(&d.ifc).and_then(|i| reseau_de(i, (r.0, r.0))).is_none() {
             "adresse hors du réseau de l'interface".into()
         } else {
@@ -988,8 +1017,8 @@ pub fn stormshield(ir: &Ir, regles: &str, points: &mut Vec<Point>) -> Option<Fic
         if d.dns.len() > 2 {
             points.push(point("verify", format!("Serveur DHCP {}", d.ifc), format!("Deux serveurs DNS au plus : non repris : {}.", d.dns[2..].iter().map(|a| n2ip(*a)).collect::<Vec<_>>().join(", "))));
         }
-        if !domaine(&d.domaine).is_empty() {
-            suite += &format!(" domain={}", domaine(&d.domaine));
+        if let Some(n) = domaine_juste(d, usize::MAX, points) {
+            suite += &format!(" domain={n}");
         }
         for v in &d.plages {
             let n = obj.plage("DHCP", *v);
@@ -1062,6 +1091,24 @@ pub fn stormshield(ir: &Ir, regles: &str, points: &mut Vec<Point>) -> Option<Fic
     Some(Fichier { id: "reseau", nom: "stormshield-reseau.txt", label: "Services réseau", texte: [obj.l, c].concat().join("\n") + "\n" })
 }
 
+/// Ce que le serveur annonce suppose que le FortiGate rende le même service que l'équipement d'origine.
+fn services_locaux(ir: &Ir, d: &Dhcp, points: &mut Vec<Point>) {
+    let siennes: HashSet<i64> = ir.ifaces.values().flat_map(|i| i.ip.iter().chain(&i.secondaires)).map(|x| x.0).collect();
+    let lieu = format!("Serveur DHCP {}", d.ifc);
+    if let Some(a) = d.dns.iter().find(|a| siennes.contains(a)) {
+        points.push(point("manual", lieu.clone(), format!("Les postes reçoivent le pare-feu comme serveur DNS ({}), comme sur {}. Le FortiGate doit donc répondre au DNS sur « {} » : l'activer (config system dns-server), sinon aucun nom ne sera résolu.", n2ip(*a), ir.source, ir.map_if(&d.ifc))));
+    }
+    if let Some(a) = d.ntp.iter().find(|a| siennes.contains(a)) {
+        points.push(point("verify", lieu.clone(), format!("Les postes reçoivent le pare-feu comme serveur de temps ({}) : le FortiGate doit rendre ce service.", n2ip(*a))));
+    }
+    if d.ferme {
+        points.push(point("verify", lieu.clone(), "Réservé aux machines citées, comme à l'origine : toute autre machine est refusée (mac-acl-default-action block). Le vérifier avec un poste inconnu."));
+    }
+    if d.reserves.iter().any(|r| !d.plages.iter().any(|p| p.0 <= r.0 && r.0 <= p.1)) {
+        points.push(point("verify", lieu, "Des réservations sont hors de la plage distribuée, comme à l'origine : vérifier que le FortiGate les accepte, et que chaque poste reçoit bien son adresse."));
+    }
+}
+
 pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Option<Fichier> {
     let reprises = crate::ecrit_ifs::reprises(ir, true);
     let mut relayees = vec![];
@@ -1117,8 +1164,26 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Option<Fichier> {
         for (k, a) in d.dns.iter().enumerate() {
             set(format!("    set dns-server{} {}", k + 1, n2ip(*a)));
         }
-        if !domaine(&d.domaine).is_empty() {
-            set(format!("    set domain \"{}\"", domaine(&d.domaine)));
+        if let Some(n) = domaine_juste(d, 35, points) {
+            set(format!("    set domain \"{n}\""));
+        }
+        for (k, a) in d.ntp.iter().take(3).enumerate() {
+            set(format!("    set ntp-server{} {}", k + 1, n2ip(*a)));
+        }
+        for (k, a) in d.wins.iter().take(2).enumerate() {
+            set(format!("    set wins-server{} {}", k + 1, n2ip(*a)));
+        }
+        if let Some((a, f)) = &d.amorce {
+            set(format!("    set next-server {}", n2ip(*a)));
+            if !f.is_empty() {
+                set(format!("    set filename \"{}\"", clean(f)));
+            }
+        }
+        if let Some(b) = d.bail {
+            set(format!("    set lease-time {b}"));
+        }
+        if d.ferme {
+            set("    set mac-acl-default-action block".into());
         }
         set("    config ip-range".into());
         for (k, (a, b)) in d.plages.iter().enumerate() {
@@ -1129,12 +1194,24 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Option<Fichier> {
         }
         set("    end".into());
         let reserves = reserves_utiles(ir, d, points);
-        if !reserves.is_empty() {
+        // Une machine réservée le reste : elle n'est ni admise deux fois, ni refusée.
+        let reservees: HashSet<&str> = reserves.iter().map(|r| r.1.as_str()).collect();
+        let autres = d.admis.iter().map(|x| (x, "assign")).chain(d.refuses.iter().map(|x| (x, "block"))).filter(|(x, _)| !reservees.contains(x.0.as_str())).map(|((mac, nom), a)| (None, mac, nom, Some(a)));
+        let machines: Vec<_> = reserves.iter().map(|(ip, mac, nom)| (Some(*ip), mac, nom, None)).chain(autres).collect();
+        if machines.len() > 200 {
+            points.push(point("verify", format!("Serveur DHCP {}", d.ifc), format!("{} machines dans la liste du serveur : un FortiGate en accepte un nombre limité, 10 à 200 selon le modèle en FortiOS 6.0. Vérifier la limite du modèle avant l'import.", machines.len())));
+        }
+        if !machines.is_empty() {
             set("    config reserved-address".into());
-            for (k, (ip, mac, nom)) in reserves.into_iter().enumerate() {
+            for (k, (ip, mac, nom, action)) in machines.into_iter().enumerate() {
                 set(format!("        edit {}", k + 1));
-                set(format!("            set ip {}", n2ip(*ip)));
+                if let Some(ip) = ip {
+                    set(format!("            set ip {}", n2ip(ip)));
+                }
                 set(format!("            set mac {mac}"));
+                if let Some(a) = action {
+                    set(format!("            set action {a}"));
+                }
                 if !clean(nom).is_empty() {
                     set(format!("            set description \"{}\"", tronque(&clean(nom), 200)));
                 }
@@ -1143,7 +1220,15 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Option<Fichier> {
             set("    end".into());
         }
         set("next".into());
-        points.push(point("verify", format!("Serveur DHCP {}", d.ifc), format!("Écrit{}. Durée de bail non lue : celle du FortiGate (7 jours) s'applique.{} Vérifier qu'aucun serveur n'existe déjà sur ce port.", if d.on { "" } else { " désactivé" }, if d.dns.is_empty() { " Aucun DNS connu : à compléter." } else { "" })));
+        let bail = match d.bail {
+            None => "Durée de bail non lue : celle du FortiGate (7 jours) s'applique.".to_string(),
+            Some(0) => "Bail sans fin.".into(),
+            Some(b) => format!("Bail de {b} secondes."),
+        };
+        if !ir.source.is_empty() {
+            services_locaux(ir, d, points);
+        }
+        points.push(point("verify", format!("Serveur DHCP {}", d.ifc), format!("Écrit{}. {bail}{} Vérifier qu'aucun serveur n'existe déjà sur ce port.", if d.on { "" } else { " désactivé" }, if d.dns.is_empty() { " Aucun DNS connu : à compléter." } else { "" })));
     }
     o.extend(["end".into(), String::new()]);
     // Le serveur est au premier niveau de la section.

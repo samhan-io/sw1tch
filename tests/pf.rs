@@ -119,7 +119,7 @@ fn exemple_pfsense() {
     // Liste téléchargée : active, ouverte et signalée.
     contient(politiques(&r)[rang(&r, "Vers partenaires")], &["set dstaddr \"all\"", "[A VERIFIER]"]);
     assert_eq!(r.ouvertes(), 1);
-    nommee(&r, &["ACCÈS ÉLARGI", "Partenaires", "Serveurs DHCP", "à confirmer avec un vrai export"]);
+    nommee(&r, &["ACCÈS ÉLARGI", "Partenaires", "Serveur DHCP LAN", "à confirmer avec un vrai export"]);
     let tout: String = r.fichiers.iter().map(|f| f.texte.as_str()).collect();
     contient(&tout, &["set dst 10.20.0.0 255.255.0.0", "set gateway 203.0.113.1", "set gateway 10.10.0.254"]);
 }
@@ -794,4 +794,307 @@ fn quick_sens_negation_et_alias_vides_comme_pf() {
         }
         assert!(n > 6000 && oui > n / 10 && ecartes < 400, "{f:?} {n} {oui} {ecartes}");
     }
+}
+
+/* ---------- DHCP ---------- */
+
+const PLAGE: &str = "<range><from>10.0.0.100</from><to>10.0.0.199</to></range>";
+/// Fichier des services réseau, vide s'il n'y en a pas.
+fn reseau(r: &Resultat) -> &str {
+    r.fichiers.iter().find(|f| f.id == "reseau").map_or("", |f| f.texte.as_str())
+}
+fn serveurs(r: &Resultat) -> usize {
+    reseau(r).matches("set interface ").count()
+}
+fn isc(corps: &str) -> String {
+    format!("<dhcpd><lan><enable/>{corps}</lan></dhcpd>")
+}
+fn fixe(mac: &str, ip: &str, nom: &str) -> String {
+    format!("<staticmap><mac>{mac}</mac><ipaddr>{ip}</ipaddr><hostname>{nom}</hostname></staticmap>")
+}
+const M1: &str = "02:00:00:00:00:01";
+const M2: &str = "02:00:00:00:00:02";
+const M3: &str = "02:00:00:00:00:03";
+
+#[test]
+fn dhcp_isc_et_ses_valeurs_par_defaut() {
+    // La balise vide suffit, sur OPNsense aussi : c'est ce qu'écrit sa conf d'usine.
+    for r in [opn(&format!("<unbound><enable>1</enable></unbound>{}", isc(PLAGE))), pf(&format!("<unbound><enable/></unbound>{}", isc(PLAGE)))] {
+        contient(reseau(&r), &["config system dhcp server", "set interface \"internal\"", "set netmask 255.255.255.0", "set default-gateway 10.0.0.1", "set dns-server1 10.0.0.1", "set lease-time 7200", "set start-ip 10.0.0.100", "set end-ip 10.0.0.199"]);
+        assert!(serveurs(&r) == 1 && !reseau(&r).contains("mac-acl"), "{}", reseau(&r));
+        nommee(&r, &["doit donc répondre au DNS sur « internal »", "Bail de 7200 secondes"]);
+        assert!(!r.rapport().contains("Serveurs DHCP") && r.risques().count() == 0);
+        assert_eq!(r.elargis(), 0);
+    }
+    // Sans service DNS local : les serveurs du système, IPv4 seulement.
+    let r = conv(&format!("<opnsense>{}{}{}</opnsense>", SANS.replace("<system>", "<system><dnsserver>192.0.2.53</dnsserver><dnsserver>2001:db8::53</dnsserver><domain>example.com</domain>"), IFS.replace("<enable/>", "<enable>1</enable>"), isc(PLAGE)));
+    contient(reseau(&r), &["set dns-server1 192.0.2.53", "set domain \"example.com\""]);
+    assert!(!r.rapport().contains("répondre au DNS"));
+}
+#[test]
+fn dhcp_isc_reglages_ecrits() {
+    let c = format!("{PLAGE}<pool><range><from>10.0.0.210</from><to>10.0.0.220</to></range><dnsserver>192.0.2.99</dnsserver></pool><gateway>10.0.0.254</gateway><dnsserver>192.0.2.53</dnsserver><dnsserver>192.0.2.54</dnsserver><domain>lan.example.com</domain><defaultleasetime>3600</defaultleasetime><maxleasetime>9000</maxleasetime><ntpserver>192.0.2.12</ntpserver><winsserver>192.0.2.13</winsserver><netboot/><nextserver>10.0.0.5</nextserver><filename>pxe/start.0</filename>\
+        <numberoptions><item><number>150</number><type>text</type><value>SECRET1</value></item></numberoptions><ddnsupdate/><ddnsdomainkey>SECRET2</ddnsdomainkey><omapikey>SECRET3</omapikey><failover_peerip>10.0.0.3</failover_peerip>{}{}<staticmap><cid>poste</cid><ipaddr>10.0.0.12</ipaddr></staticmap>", fixe(M1, "10.0.0.10", "imprimante"), fixe(M2, "10.0.9.10", "ailleurs"));
+    let r = pf(&isc(&c));
+    contient(reseau(&r), &["set start-ip 10.0.0.210", "set default-gateway 10.0.0.254", "set dns-server2 192.0.2.54", "set domain \"lan.example.com\"", "set lease-time 3600", "set ntp-server1 192.0.2.12", "set wins-server1 192.0.2.13", "set next-server 10.0.0.5", "set filename \"pxe/start.0\"", "set ip 10.0.0.10", &format!("set mac {M1}"), "set description \"imprimante\""]);
+    assert!(!reseau(&r).contains(M2) && !reseau(&r).contains("192.0.2.99"));
+    nommee(&r, &["options DHCP 150", "mises à jour DNS", "second serveur DHCP de secours", "durée maximale de bail", "1 réservation(s) par identifiant client", "réglages propres à la plage 10.0.0.210 à 10.0.0.220 (DNS)", "hors du réseau de l'interface"]);
+    assert!(!format!("{}{}{:?}", reseau(&r), r.rapport(), r.json()).contains("SECRET"));
+    // « none » : aucune passerelle annoncée.
+    let r = pf(&isc(&format!("{PLAGE}<gateway>none</gateway>")));
+    assert!(serveurs(&r) == 1 && !reseau(&r).contains("default-gateway"));
+}
+#[test]
+fn dhcp_reserve_aux_machines_connues() {
+    let connue = format!("<staticmap><mac>{M2}</mac></staticmap>");
+    let ailleurs = format!("<opt1><enable/>{}</opt1>", fixe(M3, "172.16.10.30", "c"));
+    for (mode, voisine) in [("<denyunknown/>", true), ("<denyunknown>enabled</denyunknown>", true), ("<denyunknown>class</denyunknown>", false)] {
+        let r = pf(&isc(&format!("{PLAGE}{mode}{}{connue}", fixe(M1, "10.0.0.10", "a"))).replace("</dhcpd>", &format!("{ailleurs}</dhcpd>")));
+        let t = reseau(&r);
+        contient(t, &["set mac-acl-default-action block", M1]);
+        assert_eq!(t.matches("set action assign").count(), if voisine { 2 } else { 1 }, "{mode}\n{t}");
+        assert_eq!(t.contains(M3), voisine);
+        nommee(&r, &["toute autre machine est refusée"]);
+    }
+    let r = pf(&isc(&format!("{PLAGE}<denyunknown>disabled</denyunknown>")));
+    assert!(serveurs(&r) == 1 && !reseau(&r).contains("mac-acl"));
+}
+#[test]
+fn dhcp_listes_de_machines() {
+    // Liste d'admises, moins une refusée ; un début d'adresse ne s'écrit pas et reste refusé.
+    let r = pf(&isc(&format!("{PLAGE}<mac_allow>{M1},{M2},02:aa:bb</mac_allow><mac_deny>{M2}</mac_deny>")));
+    let t = reseau(&r);
+    contient(t, &["set mac-acl-default-action block", M1, "set action assign"]);
+    assert!(!t.contains(M2));
+    nommee(&r, &["02:aa:bb"]);
+    assert_eq!(r.risques().count(), 0);
+    // Liste de refusées : une réservation est servie malgré tout, comme chez ISC.
+    let r = pf(&isc(&format!("{PLAGE}<mac_deny>{M1},{M2}</mac_deny>{}", fixe(M1, "10.0.0.10", "a"))));
+    let t = reseau(&r);
+    assert!(!t.contains("mac-acl") && t.matches(M1).count() == 1 && t.matches("set action block").count() == 1, "{t}");
+    // Un début d'adresse refusé ne peut pas être tenu : le serveur reste, et c'est dit avec le code 2.
+    let r = pf(&isc(&format!("{PLAGE}<mac_deny>02:aa:bb</mac_deny>")));
+    assert!(serveurs(&r) == 1 && r.risques().count() == 1);
+    nommee(&r, &["ACCÈS ÉLARGI", "02:aa:bb"]);
+    // Une plage réservée à côté d'une plage libre : la première n'est pas ouverte à tous.
+    let r = pf(&isc(&format!("{PLAGE}<pool><range><from>10.0.0.210</from><to>10.0.0.220</to></range><denyunknown/></pool>")));
+    assert!(!reseau(&r).contains("10.0.0.210") && reseau(&r).contains("10.0.0.100"));
+    nommee(&r, &["10.0.0.210 à 10.0.0.220"]);
+    let r = pf(&isc(&format!("{PLAGE}<staticarp/>")));
+    assert_eq!(r.risques().count(), 1);
+    nommee(&r, &["Static ARP"]);
+}
+#[test]
+fn dhcp_arrete_ou_externe_n_est_pas_ecrit() {
+    let r = pf(&format!("<dhcpd><lan>{PLAGE}</lan><opt7><enable/>{PLAGE}</opt7></dhcpd>"));
+    assert_eq!(serveurs(&r), 0);
+    nommee(&r, &["Désactivé à l'origine", "Son interface n'existe plus"]);
+    let r = pf("<dhcpd><wan><enable/><range><from>203.0.113.3</from><to>203.0.113.4</to></range></wan></dhcpd>");
+    assert_eq!(serveurs(&r), 0);
+    nommee(&r, &["interface externe"]);
+    let r = pf(&isc("<range><from>10.0.5.1</from><to>10.0.5.9</to></range>"));
+    assert_eq!(serveurs(&r), 0);
+    nommee(&r, &["Plage 10.0.5.1 à 10.0.5.9 hors du réseau"]);
+}
+#[test]
+fn dhcp_kea_de_pfsense_lit_les_memes_reglages() {
+    let r = pf(&format!("<dhcpbackend>kea</dhcpbackend><kea><custom_kea_config>SECRET</custom_kea_config></kea>{}", isc(&format!("{PLAGE}<denyunknown>class</denyunknown><mac_allow>{M1}</mac_allow>{}{}", fixe(M1, "", "a"), fixe(M2, "", "b")))));
+    // Kea exige les deux conditions, là où ISC se contente d'une.
+    assert!(serveurs(&r) == 1 && reseau(&r).contains(M1) && !reseau(&r).contains(M2), "{}", reseau(&r));
+    nommee(&r, &["réglages Kea libres"]);
+    assert!(!r.rapport().contains("SECRET"));
+}
+fn kea(general: &str, sous: &str, reste: &str) -> String {
+    format!("<OPNsense><Kea><dhcp4><general><enabled>1</enabled><interfaces>lan,opt1</interfaces>{general}</general><subnets><subnet4 uuid=\"k1\"><subnet>10.0.0.0/24</subnet>{sous}</subnet4></subnets>{reste}</dhcp4></Kea></OPNsense>")
+}
+#[test]
+fn dhcp_kea_d_opnsense() {
+    let corps = "<pools>10.0.0.100 - 10.0.0.150\n10.0.0.192/28</pools><option_data><routers>10.0.0.1</routers><domain_name_servers>192.0.2.53,192.0.2.54</domain_name_servers><domain_name>example.com</domain_name><domain_search>example.com</domain_search></option_data>";
+    let res = format!("<reservations><reservation uuid=\"r1\"><subnet>k1</subnet><ip_address>10.0.0.10</ip_address><hw_address>02-00-00-00-00-01</hw_address><hostname>nas</hostname></reservation><reservation uuid=\"r2\"><subnet>autre</subnet><ip_address>10.0.0.11</ip_address><hw_address>{M2}</hw_address></reservation></reservations>");
+    let r = opn(&kea("<valid_lifetime>4000</valid_lifetime>", corps, &res));
+    let t = reseau(&r);
+    contient(t, &["set end-ip 10.0.0.150", "set start-ip 10.0.0.192", "set end-ip 10.0.0.207", "set dns-server2 192.0.2.54", "set lease-time 4000", "set default-gateway 10.0.0.1", M1, "\"nas\""]);
+    assert!(!t.contains(M2));
+    nommee(&r, &["domaines de recherche"]);
+    // Kea n'annonce rien de lui-même.
+    let r = opn(&kea("", "<pools>10.0.0.100-10.0.0.150</pools>", ""));
+    assert!(serveurs(&r) == 1 && !reseau(&r).contains("default-gateway") && !reseau(&r).contains("dns-server"));
+    for (g, s, m) in [("<manual_config>1</manual_config>", "", "absent de la sauvegarde"), ("", "<interface>lan</interface><match_code>60</match_code>", "il aurait servi tout le monde")] {
+        let r = opn(&kea(g, &format!("<pools>10.0.0.100-10.0.0.150</pools>{s}"), ""));
+        assert_eq!(serveurs(&r), 0);
+        nommee(&r, &[m]);
+    }
+    let r = opn(&kea("", corps, "").replace("<enabled>1", "<enabled>0"));
+    assert_eq!(serveurs(&r), 0);
+    nommee(&r, &["Désactivé à l'origine"]);
+}
+#[test]
+fn dhcp_machines_d_une_interface_eteinte_ou_absente() {
+    let eteinte = "<opt2><if>em3</if><ipaddr>172.16.20.1</ipaddr><subnet>24</subnet></opt2></interfaces>";
+    let corps = format!("<dhcpd><lan><enable/>{PLAGE}<denyunknown/>{}</lan><opt2><enable/>{}</opt2><opt9><enable/>{}</opt9></dhcpd>", fixe(M1, "10.0.0.10", "a"), fixe(M2, "172.16.20.5", "b"), fixe(M3, "172.16.90.5", "c"));
+    for (racine, ifs) in [("pfsense", IFS.to_string()), ("opnsense", IFS.replace("<enable/>", "<enable>1</enable>"))] {
+        let r = conv(&format!("<{racine}>{SANS}{}{corps}</{racine}>", ifs.replace("</interfaces>", eteinte)));
+        contient(reseau(&r), &["mac-acl-default-action block", M1]);
+        assert!(!reseau(&r).contains(M2) && !reseau(&r).contains(M3) && !reseau(&r).contains("set action assign"), "{}", reseau(&r));
+        nommee(&r, &["non admises", M2, M3]);
+    }
+}
+#[test]
+fn dhcp_domaine_ecrit_tel_quel_ou_nomme() {
+    for (d, ecrit) in [("lan.example.com", true), ("mon_domaine.lan", false), ("une-tres-longue-zone.interne.example.com", false)] {
+        let r = pf(&isc(&format!("{PLAGE}<domain>{d}</domain>")));
+        assert_eq!(reseau(&r).contains("set domain"), ecrit, "{d}");
+        assert_eq!(r.rapport().contains(&format!("Domaine « {d} » non écrit")), !ecrit);
+    }
+}
+#[test]
+fn dhcp_bail_ramene_aux_limites() {
+    for (lu, ecrit) in [("120", 300), ("99999999", 8_640_000), ("99999999999999999999", 8_640_000)] {
+        let r = pf(&isc(&format!("{PLAGE}<defaultleasetime>{lu}</defaultleasetime>")));
+        contient(reseau(&r), &[&format!("set lease-time {ecrit}\n")]);
+        nommee(&r, &["hors des limites du FortiGate"]);
+        assert!(!r.rapport().contains("bail non lue") && !r.rapport().contains("9223372036854775807"));
+    }
+}
+#[test]
+fn dhcp_trop_de_reservations() {
+    let l = |n: usize| (0..n).map(|k| format!("<staticmap><mac>02:00:00:00:01:{k:02x}</mac><ipaddr>10.0.0.{}</ipaddr></staticmap>", k + 2)).collect::<String>();
+    let p = "<range><from>10.0.0.250</from><to>10.0.0.254</to></range>";
+    assert!(pf(&isc(&format!("{p}{}", l(201)))).rapport().contains("201 machines dans la liste"));
+    assert!(!pf(&isc(&format!("{p}{}", l(200)))).rapport().contains("machines dans la liste"));
+}
+#[test]
+fn dhcp_adresses_a_ne_jamais_donner() {
+    let r = opn(&kea("", "<pools>10.0.0.0/24</pools>", &format!("<reservations><reservation><subnet>k1</subnet><ip_address>10.0.0.1</ip_address><hw_address>{M1}</hw_address></reservation></reservations>")));
+    assert!(reseau(&r).contains("start-ip 10.0.0.2\n") && reseau(&r).contains("end-ip 10.0.0.254\n") && reseau(&r).matches("start-ip").count() == 1 && !reseau(&r).contains(M1), "{}", reseau(&r));
+    nommee(&r, &["elles sont retirées", "Réservation de 10.0.0.1"]);
+    // Le pare-feu au milieu : une plage de chaque côté.
+    let lignes = ifaces().into_iter().map(|l| LigneIface { ip: l.ip.replace("10.0.0.1/", "10.0.0.50/"), ..l }).collect();
+    let conf = format!("<opnsense>{SANS}{}{}</opnsense>", IFS.replace("<enable/>", "<enable>1</enable>").replace("10.0.0.1<", "10.0.0.50<"), kea("", "<pools>10.0.0.0/25</pools>", ""));
+    let r = convertir(&conf, false, &Options { ifaces: lignes, ..Default::default() });
+    contient(reseau(&r), &["start-ip 10.0.0.1\n", "end-ip 10.0.0.49\n", "start-ip 10.0.0.51\n", "end-ip 10.0.0.127\n"]);
+}
+#[test]
+fn dhcp_meme_machine_deux_fois() {
+    let r = pf(&isc(&format!("{PLAGE}{}{}", fixe(M1, "10.0.0.10", "a"), fixe(M1, "10.0.0.11", "b"))));
+    assert!(reseau(&r).contains("10.0.0.10\n") && !reseau(&r).contains("10.0.0.11"));
+    nommee(&r, &["Réservation de 10.0.0.11", "cette machine a déjà 10.0.0.10", "chaque poste reçoit bien son adresse"]);
+}
+#[test]
+fn dhcp_dnsmasq_le_refus_l_emporte() {
+    let r = opn(&dnsmasq(&format!("{PLAGE_DM}<dhcp><reply_delay>5</reply_delay></dhcp><hosts><ip>10.0.0.10</ip><hwaddr>{M1}</hwaddr></hosts><hosts><hwaddr>{M1}</hwaddr><ignore>1</ignore></hosts>")));
+    assert!(reseau(&r).contains("set action block") && !reseau(&r).contains("10.0.0.10\n"), "{}", reseau(&r));
+    nommee(&r, &["le refus l'emporte", "reply_delay"]);
+    // Adresse incomplète refusée : impossible à tenir, dit avec le code 2.
+    let r = opn(&dnsmasq(&format!("{PLAGE_DM}<hosts><hwaddr>02:aa:bb:*:*:*</hwaddr><ignore>1</ignore></hosts>")));
+    assert_eq!(r.risques().count(), 1);
+}
+#[test]
+fn dhcp_listes_differentes_selon_la_plage() {
+    let deux = |a: &str, b: &str| pf(&isc(&format!("{PLAGE}{a}<pool><range><from>10.0.0.210</from><to>10.0.0.220</to></range>{b}</pool>")));
+    let r = deux(&format!("<mac_allow>{M1}</mac_allow>"), &format!("<mac_allow>{M2}</mac_allow>"));
+    contient(reseau(&r), &["mac-acl-default-action block", M1, M2]);
+    nommee(&r, &["Chaque plage avait sa propre liste"]);
+    for m in [M1, "02:aa:bb"] {
+        let r = deux("", &format!("<mac_deny>{m}</mac_deny>"));
+        assert!(!reseau(&r).contains("set action block") && r.risques().count() == 0);
+        nommee(&r, &["Machines refusées sur une partie des plages seulement", m, "À vérifier si des règles dépendent de ces adresses"]);
+    }
+}
+#[test]
+fn dhcp_class_et_liste_de_machines() {
+    let corps = |liste: &str| format!("<dhcpd><lan><enable/>{PLAGE}<denyunknown>class</denyunknown><mac_allow>{liste}</mac_allow>{}</lan><opt1><enable/>{}</opt1></dhcpd>", fixe(M1, "", "a"), fixe(M2, "", "b"));
+    // ISC : déclarée ici, ou bien listée et déclarée ailleurs ; listée sans être déclarée ne suffit pas.
+    let r = pf(&corps(&format!("{M2},{M3}")));
+    assert!(reseau(&r).contains(M1) && reseau(&r).contains(M2) && !reseau(&r).contains(M3), "{}", reseau(&r));
+    nommee(&pf(&corps("02:aa:bb")), &["début d'adresse MAC (02:aa:bb)"]);
+}
+#[test]
+fn dhcp_service_sans_plage_laisse_la_place() {
+    let r = opn(&format!("{}{}", kea("", "<pools/><allocator>random</allocator><ping_check>1</ping_check>", ""), isc(PLAGE)));
+    assert!(serveurs(&r) == 1 && reseau(&r).contains("10.0.0.100"));
+    nommee(&r, &["celui de ISC est repris, celui de Kea ne l'est pas (aucune plage utilisable)"]);
+    let r = opn(&kea("", "<pools>10.0.0.100-10.0.0.150</pools><allocator>random</allocator><ping_check>1</ping_check>", ""));
+    nommee(&r, &["allocator", "ping_check"]);
+}
+/// Un service qui tient l'interface sans être écrit ne laisse pas l'ancien ISC l'ouvrir à tous.
+fn isc_reste_ecarte(tenant: &str, nom: &str, raison: &str) {
+    let r = opn(&format!("{tenant}{}", isc(PLAGE)));
+    assert!(serveurs(&r) == 0, "{}", reseau(&r));
+    nommee(&r, &[&format!("sur cette interface : {nom} et ISC"), raison, "celui de ISC ne prend pas sa place", "Vérifier lequel répondait"]);
+}
+#[test]
+fn dhcp_kea_reserve_a_une_option_ecarte_isc() {
+    isc_reste_ecarte(&kea("", "<pools>10.0.0.20-10.0.0.30</pools><interface>lan</interface><match_code>60</match_code>", ""), "Kea", "option DHCP précise");
+}
+#[test]
+fn dhcp_kea_regle_a_la_main_ecarte_isc() {
+    isc_reste_ecarte(&kea("<manual_config>1</manual_config>", "<pools>10.0.0.20-10.0.0.30</pools>", ""), "Kea", "réglé à la main");
+}
+#[test]
+fn dhcp_dnsmasq_sans_reservation_lue_ecarte_isc() {
+    isc_reste_ecarte(&dnsmasq("<dhcp_ranges><interface>lan</interface><start_addr>10.0.0.0</start_addr><mode>static</mode></dhcp_ranges>"), "dnsmasq", "que des réservations");
+}
+#[test]
+fn dhcp_kea_avec_une_seule_reservation_ecarte_isc() {
+    isc_reste_ecarte(&kea("", "<pools/>", &format!("<reservations><reservation><subnet>k1</subnet><ip_address>10.0.0.10</ip_address><hw_address>{M1}</hw_address></reservation></reservations>")), "Kea", "aucune plage utilisable");
+}
+#[test]
+fn dhcp_class_nomme_la_machine_d_une_interface_eteinte() {
+    let r = pf(&format!("<dhcpd><lan><enable/>{PLAGE}<denyunknown>class</denyunknown><mac_allow>{M1}</mac_allow></lan><opt9><enable/>{}{}</opt9></dhcpd>", fixe(M1, "", "a"), fixe(M2, "", "b")));
+    assert!(!reseau(&r).contains(M1));
+    nommee(&r, &[&format!("non admises : {M1}.")]);
+}
+fn dnsmasq(corps: &str) -> String {
+    format!("<dnsmasq><enable>1</enable><port>53053</port><interface>lan</interface>{corps}</dnsmasq>")
+}
+const PLAGE_DM: &str = "<dhcp_ranges><interface>lan</interface><start_addr>10.0.0.100</start_addr><end_addr>10.0.0.199</end_addr></dhcp_ranges>";
+#[test]
+fn dhcp_dnsmasq_d_opnsense() {
+    let corps = format!("{PLAGE_DM}<dhcp_ranges><interface>lan</interface><start_addr>::1000</start_addr><constructor>lan</constructor></dhcp_ranges>\
+        <hosts uuid=\"h1\"><host>nas</host><ip>10.0.0.10</ip><hwaddr>{M1}</hwaddr></hosts><hosts uuid=\"h2\"><host>intrus</host><hwaddr>{M2}</hwaddr><ignore>1</ignore></hosts><hosts uuid=\"h3\"><host>dns-seul</host><ip>10.0.0.77</ip></hosts>");
+    let r = opn(&dnsmasq(&corps));
+    let t = reseau(&r);
+    contient(t, &["set default-gateway 10.0.0.1", "set dns-server1 10.0.0.1", "set lease-time 86400", "set start-ip 10.0.0.100", "set ip 10.0.0.10", "set action block"]);
+    assert!(serveurs(&r) == 1 && !t.contains("10.0.0.77") && t.matches("set action").count() == 1, "{t}");
+    nommee(&r, &["plages DHCP de dnsmasq"]);
+    // Options : celle de l'interface passe avant la générale, 0.0.0.0 désigne le pare-feu.
+    let r = opn(&dnsmasq(&format!("{PLAGE_DM}<dhcp_options><type>set</type><option>6</option><interface>lan</interface><value>192.0.2.53</value></dhcp_options><dhcp_options><type>set</type><option>6</option><value>192.0.2.99</value></dhcp_options><dhcp_options><type>set</type><option>3</option><value/></dhcp_options><dhcp_options><type>set</type><option>42</option><value>0.0.0.0</value></dhcp_options><dhcp_options><type>set</type><option>150</option><value>SECRET</value></dhcp_options>")));
+    contient(reseau(&r), &["set dns-server1 192.0.2.53", "set ntp-server1 10.0.0.1"]);
+    assert!(!reseau(&r).contains("default-gateway") && !reseau(&r).contains("192.0.2.99"));
+    nommee(&r, &["option DHCP 150"]);
+    assert!(!r.rapport().contains("SECRET"));
+    // Mode « static » : rien pour les autres machines.
+    let r = opn(&dnsmasq(&format!("<dhcp_ranges><interface>lan</interface><start_addr>10.0.0.0</start_addr><mode>static</mode><lease_time>0</lease_time></dhcp_ranges><hosts><ip>10.0.0.10</ip><hwaddr>{M1}</hwaddr></hosts>")));
+    contient(reseau(&r), &["mac-acl-default-action block", "set start-ip 10.0.0.10\n", "set end-ip 10.0.0.10\n", "set lease-time 0"]);
+    // Interface où il ne distribue rien, ou service arrêté.
+    let r = opn(&dnsmasq(&format!("<dhcp><no_interface>lan</no_interface></dhcp>{PLAGE_DM}")));
+    assert_eq!(serveurs(&r), 0);
+    let r = opn(&dnsmasq(PLAGE_DM).replace("<enable>1", "<enable>0"));
+    assert_eq!(serveurs(&r), 0);
+    nommee(&r, &["Désactivé à l'origine"]);
+}
+#[test]
+fn jamais_deux_serveurs_sur_une_interface() {
+    let r = opn(&format!("{}{}{}", isc(PLAGE), dnsmasq(PLAGE_DM), kea("", "<pools>10.0.0.20-10.0.0.30</pools>", "")));
+    assert!(serveurs(&r) == 1 && reseau(&r).contains("10.0.0.20"), "{}", reseau(&r));
+    nommee(&r, &["celui de Kea est repris, celui de dnsmasq ne l'est pas", "celui de Kea est repris, celui de ISC ne l'est pas"]);
+}
+#[test]
+fn relais_dhcp() {
+    let port = |r: &Resultat| r.fichiers.iter().find(|f| f.id == "ifs").map_or(String::new(), |f| f.texte.clone());
+    let ancien = |e: &str| format!("<dhcrelay>{e}<interface>lan,opt1</interface><server>172.16.10.5,192.0.2.67</server><agentoption/></dhcrelay>");
+    let r = pf(&ancien("<enable/>"));
+    contient(&port(&r), &["set dhcp-relay-ip \"172.16.10.5\" \"192.0.2.67\"", "set dhcp-relay-ip \"192.0.2.67\"\n"]);
+    nommee(&r, &["Serveur 172.16.10.5 déjà dans le réseau", "L'option 82 était ajoutée"]);
+    for r in [pf(&ancien("")), opn(&ancien("<enable/>"))] {
+        assert!(!port(&r).contains("dhcp-relay"));
+        nommee(&r, &["Relais DHCP", "Désactivé à l'origine"]);
+    }
+    let mvc = |on: &str| format!("<OPNsense><DHCRelay><relays uuid=\"a\"><enabled>{on}</enabled><interface>lan</interface><destination>d1</destination><agent_info>0</agent_info></relays><destinations uuid=\"d1\"><name>Siège</name><server>192.0.2.67</server></destinations></DHCRelay></OPNsense>");
+    contient(&port(&opn(&mvc("1"))), &["set dhcp-relay-service enable", "set dhcp-relay-ip \"192.0.2.67\""]);
+    assert!(!port(&opn(&mvc("0"))).contains("dhcp-relay"));
+    // Jamais du côté externe.
+    let r = pf("<dhcrelay><enable/><interface>wan</interface><server>192.0.2.67</server></dhcrelay>");
+    assert!(!port(&r).contains("dhcp-relay"));
 }
