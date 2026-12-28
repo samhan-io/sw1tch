@@ -429,7 +429,7 @@ pub fn essayer(ir: &Ir, v: &VpnSsl, b: &Brut, fichiers: [&str; 2], ecrites: &[Ac
                     n += 1;
                     // Un élément illisible : une autorisation ne vaut pas, un refus vaut.
                     let avant = (0..actives.len()).filter(|&k| vaut[k]).find(|&k| match (actives[k].1, lus[k]) {
-                        (q, Some(x)) => x && !(q.sens == Sens::Accepte && (q.horaire != "always" || q.fin != super::lit::Fin::Aucune)),
+                        (q, Some(x)) => x && !(q.sens == Sens::Accepte && (q.horaire != "always" || q.fin != crate::lit_fgt::Fin::Aucune)),
                         (q, None) => q.sens == Sens::Refuse,
                     });
                     let permis = avant.is_some_and(|k| actives[k].1.sens == Sens::Accepte);

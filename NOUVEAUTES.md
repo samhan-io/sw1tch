@@ -1,5 +1,15 @@
 # Nouveautés
 
+## 0.2.1 (28 décembre 2026)
+
+Correction conseillée à tous ceux qui convertissent une conf FortiGate. Défauts trouvés avec une vraie conf FortiOS 7.6.
+
+> **Version bêta.** Aucune conf produite n'a encore été importée sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
+
+- **FortiGate : une politique expirée (`policy-expiry`) était recréée active.** Le FortiGate ne l'appliquait plus : l'accès était donc rouvert, avec un simple « à vérifier ». Elle sort maintenant désactivée, comme dans la source. Si la date est à venir, l'accès est signalé « Accès élargi », avec le code 2.
+- FortiGate : le déchiffrement SSL à recréer est signalé d'après la définition du profil, et plus d'après son nom.
+- SD-WAN : une sonde vers les serveurs DNS du FortiGate est nommée dans le rapport.
+
 ## 0.2.0 (28 décembre 2026)
 
 L'accès distant : le VPN SSL se convertit, vers un autre pare-feu ou vers F5 APM.

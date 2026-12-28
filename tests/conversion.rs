@@ -550,3 +550,36 @@ fn next_ou_end_manquant() {
     // Sans oubli : aucune alerte.
     assert_eq!(ex_fgt().ir.issues.iter().filter(|p| p.msg.contains("avec un doute")).count(), 0);
 }
+
+/// Une politique expirée ne laissait plus rien passer : la recréer active rouvrirait l'accès.
+#[test]
+fn politique_expiree_ou_a_terme() {
+    let p = |date: &str, plus: &str| fgt(&fp(&format!(" set policy-expiry enable\n set policy-expiry-date {date}\n{plus}")));
+    let r = p("2001-02-03 04:05:06", "");
+    assert!(r.fichiers[0].texte.contains("state=off") && !r.fichiers[0].texte.contains("type=filter state=on"), "{}", r.fichiers[0].texte);
+    assert!(r.rapport().contains("Politique expirée (policy-expiry, 2001-02-03 04:05:06)"), "{}", r.rapport());
+    assert_eq!((r.ouvertes(), r.ecarts(), r.elargis()), (0, 0, 0));
+    // À venir ou illisible : la règle reste active, avec le code 2.
+    for d in ["2999-02-03 04:05:06", "0000-00-00 00:00:00"] {
+        let r = p(d, "");
+        assert!(r.fichiers[0].texte.contains("type=filter state=on") && r.ouvertes() == 1 && r.rapport().contains("accès ouvert sans limite"), "{d} {}", r.rapport());
+    }
+    // Un refus expiré ne bloquait plus ; un refus à terme reste, et c'est dit.
+    assert!(p("2001-02-03 04:05:06", " set action deny\n").fichiers[0].texte.contains("state=off"));
+    let r = p("2999-02-03 04:05:06", " set action deny\n");
+    assert!(r.fichiers[0].texte.contains("state=on") && r.rapport().contains("ce refus restera ensuite"), "{}", r.rapport());
+    // Sans « enable », la date ne compte pas.
+    let r = fgt(&fp(" set policy-expiry disable\n set policy-expiry-date 2001-02-03 04:05:06\n"));
+    assert!(r.fichiers[0].texte.contains("type=filter state=on") && !r.rapport().contains("policy-expiry"), "{}", r.rapport());
+}
+
+/// Le déchiffrement perdu se lit dans la définition du profil, pas dans son nom.
+#[test]
+fn dechiffrement_ssl_signale() {
+    let profil = |etat: &str| format!("config firewall ssl-ssh-profile\n edit \"Profil-A\"\n config https\n set status {etat}\n end\n next\nend\n");
+    let dit = |t: String| fgt(&t).rapport().contains("Déchiffrement SSL à recréer");
+    let regle = |nom: &str| fp(&format!(" set ssl-ssh-profile \"{nom}\"\n"));
+    assert!(dit(profil("deep-inspection") + &regle("Profil-A")));
+    assert!(!dit(profil("certificate-inspection") + &regle("Profil-A")));
+    assert!(dit(regle("SITE_DEEP")) && dit(regle("deep-inspection")) && !dit(regle("certificate-inspection")));
+}

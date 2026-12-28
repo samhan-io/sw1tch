@@ -44,6 +44,8 @@ struct Rythme {
 struct Sonde {
     nom: String,
     protocole: String,
+    /// La cible est le serveur DNS de l'équipement.
+    dns_systeme: bool,
     port: i64,
     cibles: Vec<String>,
     /// Liens suivis ; vide : tous.
@@ -202,7 +204,7 @@ pub(crate) fn lire_fgt(ir: &mut Ir, t: &Arbre, n: &Noeud) {
         let suivis = h.liste("members");
         let (i, p) = (entier(h, "interval", 500), entier(h, "probe-timeout", 500));
         sd.sondes.push(Sonde {
-            nom: h.nom.clone(), protocole: h.ou("protocol", "ping"), port: entier(h, "port", 0), cibles: h.liste("server"),
+            nom: h.nom.clone(), protocole: h.ou("protocol", "ping"), port: entier(h, "port", 0), cibles: h.liste("server"), dns_systeme: h.est("system-dns", "enable"),
             suivis: if suivis.iter().any(|m| m == "0") { vec![] } else { suivis },
             rythme: Rythme { frequence: Some(secondes(i)), attente: Some(secondes(p)), essais: Some(entier(h, "failtime", 5)), retours: Some(entier(h, "recoverytime", 5)) },
             arrondi: i % 1000 != 0 || p % 1000 != 0,
@@ -838,7 +840,7 @@ pub fn juger_sns(ir: &mut Ir) {
     }
     for s in &sd.sondes {
         let lieu = format!("Sonde SD-WAN {}", s.nom);
-        let test = format!("Test {} vers {}", s.protocole, ou_rien(&s.cibles));
+        let test = format!("Test {} vers {}", s.protocole, if s.dns_systeme { "les serveurs DNS du FortiGate".into() } else { ou_rien(&s.cibles) });
         if !servies.contains(&s.nom) {
             points.push(point("verify", lieu, format!("{test} non repris : {}.", if s.traduisible() { "aucun objet routeur ne s'en sert" } else { "Stormshield ne teste qu'une adresse, par ping ou par connexion TCP" })));
             continue;

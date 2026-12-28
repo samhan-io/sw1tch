@@ -330,7 +330,7 @@ pub(crate) fn lire_fgt(ir: &mut Ir, t: &Arbre, secs: &[&(String, usize)]) {
     }
     let zones: Vec<String> = blocs("system zone").into_iter().flat_map(edits).filter(|z| z.liste("interface").iter().any(|n| n.starts_with("ssl."))).map(|z| z.nom.clone()).collect();
     for e in blocs("firewall policy").into_iter().flat_map(edits).filter(|e| e.est("action", "accept") && e.liste("srcintf").iter().any(|n| n.starts_with("ssl.") || zones.contains(n))) {
-        v.politiques.push(Politique { id: e.nom.clone(), on: !e.est("status", "disable"), qui: identites(e) });
+        v.politiques.push(Politique { id: e.nom.clone(), on: !e.est("status", "disable") && crate::lit_fgt::fin(e) != crate::lit_fgt::Fin::Passee, qui: identites(e) });
     }
     ir.acces.fgt = Some(v);
 }

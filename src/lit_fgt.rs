@@ -566,8 +566,11 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
     }
     crate::utilisateurs::lire_fgt(&mut ir, &t, &secs);
     crate::acces::lire_fgt(&mut ir, &t, &secs);
-    for e in sec("firewall policy") {
-        politique(&mut ir, e, &zones, &mut vips, &vgrp, &pools);
+    let profils = sec("firewall ssl-ssh-profile");
+    let politiques = sec("firewall policy");
+    let profonds = uniq(politiques.iter().map(|e| e.ou("ssl-ssh-profile", "")).filter(|p| !p.is_empty() && dechiffre(&t, &profils, p)));
+    for e in politiques {
+        politique(&mut ir, e, &zones, &mut vips, &vgrp, &pools, &profonds);
     }
     crate::acces::finir_fgt(&mut ir);
     reseau::finir_fgt(&mut ir, &fgt);
@@ -825,6 +828,7 @@ const CONDITIONS: &[(&[&str], &str)] = &[
 ];
 /// Réglages de politique déjà traités ailleurs, ou sans effet sur ce que la politique laisse passer.
 const POLITIQUE: &[&str] = &[
+    "policy-expiry", "policy-expiry-date", "policy-expiry-date-utc",
     "name", "uuid", "srcintf", "dstintf", "action", "srcaddr", "dstaddr", "srcaddr6", "dstaddr6", "srcaddr-negate", "dstaddr-negate", "service", "service-negate", "schedule", "status", "comments",
     "logtraffic", "logtraffic-start", "nat", "ippool", "poolname", "groups", "users", "fsso-groups", "internet-service", "internet-service-src", "internet-service-name", "internet-service-id", "internet-service-src-name",
     "ztna-ems-tag", "utm-status", "inspection-mode", "ssl-ssh-profile", "av-profile", "webfilter-profile", "ips-sensor", "application-list", "dnsfilter-profile", "emailfilter-profile", "file-filter-profile",
@@ -834,15 +838,59 @@ const POLITIQUE: &[&str] = &[
     "internet-service-src-custom", "internet-service-src-custom-group", "network-service-dynamic", "network-service-src-dynamic", "schedule-timeout", "session-ttl", "tcp-mss-sender", "tcp-mss-receiver",
 ];
 
-fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips: &mut Carte<Vip>, vgrp: &HashMap<String, Vec<String>>, pools: &HashMap<String, Option<Iv>>) {
+/// Date de fin d'une politique (`policy-expiry`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Fin {
+    Aucune,
+    Passee,
+    /// À venir, ou illisible.
+    Reste(String),
+}
+/// Jours depuis le 1er janvier 1970.
+fn jours(a: i64, m: i64, j: i64) -> i64 {
+    let a = a - i64::from(m <= 2);
+    let (e, m) = (a.div_euclid(400), (m + 9) % 12);
+    let an = a - e * 400;
+    e * 146_097 + an * 365 + an / 4 - an / 100 + (153 * m + 2) / 5 + j - 1 - 719_468
+}
+pub(crate) fn fin(e: &Noeud) -> Fin {
+    if !e.est("policy-expiry", "enable") {
+        return Fin::Aucune;
+    }
+    let brut = ["policy-expiry-date-utc", "policy-expiry-date"].iter().map(|k| e.ou(k, "")).find(|x| !x.is_empty()).unwrap_or_default();
+    let n: Vec<i64> = brut.split([' ', '-', ':']).filter_map(num).collect();
+    let maintenant = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    match n[..] {
+        [a, m, j, h, mi, s] if (1970..=9999).contains(&a) && (1..=12).contains(&m) && (1..=31).contains(&j) && h < 24 && mi < 60 && s < 61 => {
+            // Fuseau horaire inconnu : un jour de marge avant de la dire passée.
+            if jours(a, m, j) * 86_400 + h * 3600 + mi * 60 + s + 86_400 < maintenant { Fin::Passee } else { Fin::Reste(format!("le {j:02}/{m:02}/{a}")) }
+        }
+        _ => Fin::Reste("à une date illisible".into()),
+    }
+}
+/// Le profil déchiffre-t-il le trafic ? Sa définition décide ; sans elle, son nom.
+fn dechiffre(t: &Arbre, profils: &[&Noeud], nom: &str) -> bool {
+    let Some(p) = profils.iter().find(|p| p.nom == nom) else { return nom.to_lowercase().contains("deep") };
+    let etats: Vec<String> = p.cfg.iter().map(|c| &t.n[c.1]).filter_map(|n| n.un("status")).collect();
+    // Sans état écrit, FortiOS déchiffre.
+    etats.is_empty() || etats.iter().any(|s| s == "deep-inspection")
+}
+fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips: &mut Carte<Vip>, vgrp: &HashMap<String, Vec<String>>, pools: &HashMap<String, Option<Iv>>, profonds: &[String]) {
     let accept = e.est("action", "accept");
-    let mut r = Regle { id: e.nom.clone(), name: e.ou("name", ""), on: !e.est("status", "disable"), pass: accept, comment: e.ou("comments", ""), ..Default::default() };
+    let mut r = Regle { id: e.nom.clone(), name: e.ou("name", ""), on: !e.est("status", "disable") && fin(e) != Fin::Passee, pass: accept, comment: e.ou("comments", ""), ..Default::default() };
     if e.est("action", "ipsec") {
         r.flag("manual", "Politique IPsec (mode policy-based) : tunnel à recréer.");
         // Sans son tunnel, ce flux partirait en clair.
         (r.pass, r.vide) = (true, true);
     }
     r.log = e.est("logtraffic", "all");
+    match fin(e) {
+        Fin::Aucune => {}
+        _ if e.est("status", "disable") => {}
+        Fin::Passee => r.flag("verify", format!("Politique expirée (policy-expiry, {}) : le FortiGate ne l'appliquait plus. Reprise désactivée, comme dans la source.", e.ou("policy-expiry-date", "date passée"))),
+        Fin::Reste(q) if accept => r.flag("manual", format!("Fin prévue {q} (policy-expiry) non reprise : accès ouvert sans limite. À retirer à la main.")),
+        Fin::Reste(q) => r.flag("verify", format!("Fin prévue {q} (policy-expiry) non reprise : ce refus restera ensuite. À retirer à la main.")),
+    }
     let ifs = |k: &str| {
         let l = e.liste(k);
         if l.iter().any(|n| n == "any") {
@@ -927,7 +975,7 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
         r.flag("verify", format!("Profils de sécurité à recréer : {}.", utm.join(", ")));
     }
     let ssl = e.ou("ssl-ssh-profile", "");
-    if ssl.contains("deep") {
+    if profonds.contains(&ssl) {
         r.flag("verify", format!("Déchiffrement SSL à recréer ({ssl})."));
     }
     if e.sets.contains_key("traffic-shaper") || e.sets.contains_key("per-ip-shaper") {

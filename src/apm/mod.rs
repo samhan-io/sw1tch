@@ -21,7 +21,8 @@ use crate::modele::{marque, point, Fichier, Ir, Marque, Point, PLACE_A};
 use crate::outils::*;
 use crate::utilisateurs::{sur, termes_acces, Annuaire, Canal, Terme};
 use acl::{Acl, Acte, Entree, Flux, Origine, FINALE};
-use lit::{adresses, Brut, Cible, Fin, Politique, Sens};
+use lit::{adresses, Brut, Cible, Politique, Sens};
+use crate::lit_fgt::Fin;
 use voies::Voies;
 use std::fmt::Write;
 

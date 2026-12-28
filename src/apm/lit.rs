@@ -2,7 +2,7 @@
 //! valeurs de quelques réglages, seconds facteurs. Aucun secret n'est lu.
 
 use crate::acces::Identite;
-use crate::lit_fgt::{Arbre, Noeud};
+use crate::lit_fgt::{fin, Arbre, Fin, Noeud};
 use crate::modele::Ir;
 use crate::outils::*;
 use std::collections::{HashMap, HashSet};
@@ -53,14 +53,6 @@ impl Politique {
     pub fn refuse_tous(&self) -> bool {
         self.active() && self.sens == Sens::Refuse && self.qui.is_empty() && !self.fsso
     }
-}
-/// Date de fin d'une politique (`policy-expiry`).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Fin {
-    Aucune,
-    Passee,
-    /// À venir, ou illisible.
-    Reste(String),
 }
 /// Adresse d'un signet réduite à ce qui ne peut pas porter de secret.
 #[derive(Clone, Debug, PartialEq)]
@@ -167,28 +159,6 @@ fn cible(brut: &str, genre: &str, port: &str) -> Option<Cible> {
     }
     let schema = if genre == "rdp" { "" } else if schema.is_empty() { "https" } else { schema };
     Some(Cible { schema, hote: hote.into(), port: port_ok(port).or(p).unwrap_or(if genre == "rdp" { 3389 } else if schema == "http" { 80 } else { 443 }) })
-}
-/// Jours depuis le 1er janvier 1970.
-fn jours(a: i64, m: i64, j: i64) -> i64 {
-    let a = a - i64::from(m <= 2);
-    let (e, m) = (a.div_euclid(400), (m + 9) % 12);
-    let an = a - e * 400;
-    e * 146_097 + an * 365 + an / 4 - an / 100 + (153 * m + 2) / 5 + j - 1 - 719_468
-}
-fn fin(e: &Noeud) -> Fin {
-    if !e.est("policy-expiry", "enable") {
-        return Fin::Aucune;
-    }
-    let brut = ["policy-expiry-date-utc", "policy-expiry-date"].iter().map(|k| e.ou(k, "")).find(|x| !x.is_empty()).unwrap_or_default();
-    let n: Vec<i64> = brut.split([' ', '-', ':']).filter_map(num).collect();
-    let maintenant = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    match n[..] {
-        [a, m, j, h, mi, s] if (1970..=9999).contains(&a) && (1..=12).contains(&m) && (1..=31).contains(&j) && h < 24 && mi < 60 && s < 61 => {
-            // Fuseau horaire inconnu : un jour de marge avant de la dire passée.
-            if jours(a, m, j) * 86_400 + h * 3600 + mi * 60 + s + 86_400 < maintenant { Fin::Passee } else { Fin::Reste(format!("le {j:02}/{m:02}/{a}")) }
-        }
-        _ => Fin::Reste("à une date illisible".into()),
-    }
 }
 /// Sections lues ailleurs, ou sans rapport avec l'accès distant une fois dites.
 const LUES: &[&str] = &[
