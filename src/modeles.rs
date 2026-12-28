@@ -100,7 +100,7 @@ pub fn tous(fgt: bool) -> Vec<Modele> {
 }
 /// « FortiGate-60F », « FG 60 F » et « 60F » désignent le même modèle. Une variante (60F-3G4G) en est un autre.
 fn cle(m: &str) -> String {
-    let m: String = m.to_uppercase().chars().filter(char::is_ascii_alphanumeric).collect::<String>().replace("SERIES", "");
+    let m: String = m.to_uppercase().chars().filter(char::is_ascii_alphanumeric).collect::<String>().replace("SERIES", "").replace("FORTIWIFI", "FWF").replace("RUGGED", "R");
     ["FORTIGATE", "FGT", "FG", "STORMSHIELD"].iter().find_map(|p| m.strip_prefix(p)).unwrap_or(&m).to_string()
 }
 pub fn trouver<'a>(l: &'a [Modele], nom: &str) -> Option<&'a Modele> {

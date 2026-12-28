@@ -2,6 +2,19 @@
 
 ## À venir
 
+**FortiGate à plusieurs VDOM**
+
+- Tous les VDOM sont convertis en une fois, chacun dans son dossier, pour son propre Stormshield. Avant, seul le premier l'était. Une synthèse, `synthese-vdom.csv`, les résume. `--vdom NOM` n'en convertit qu'un, comme avant.
+- Liens entre VDOM, ports partagés, VDOM désactivés, vides ou en mode transparent : signalés dans la synthèse et dans le rapport de chaque VDOM concerné.
+- Un VDOM désactivé, en mode transparent ou filtré par des politiques de sécurité (NGFW « policy-based ») est signalé, même converti seul. Les deux derniers le sont aussi sur un FortiGate sans VDOM.
+
+**Règles FortiGate**
+
+- Un service qui impose un port source garde maintenant ses ports de destination. Avant, la règle s'ouvrait à tous les services. Le port source perdu reste signalé « Accès élargi », avec le code 2.
+- Une sauvegarde faite depuis un seul VDOM est annoncée : les autres VDOM n'y sont pas.
+
+**Modèles FortiGate**
+
 - Ports proposés pour 13 modèles FortiGate de plus (40F-3G4G, 80F-POE, FortiWiFi 40F, 60F, 80F-2R…), d'après les confs d'usine de FortiOS 7.4.1 : 84 modèles F et G sur 113. Les regroupements d'usine (`internal`, `lan`) sont signalés sur 13 autres modèles : leurs ports sont à libérer avant l'import.
 - Le modem cellulaire (`wwan`) n'est jamais présenté comme un port réseau ordinaire.
 

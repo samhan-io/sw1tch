@@ -32,6 +32,15 @@ Un fichier n'est écrit que s'il a un contenu. Le rapport `rapport-migration.csv
 
 L'ordre : interfaces d'abord ; utilisateurs avant les règles ; VPN avant les routes et les règles ; routage dynamique en dernier. Chaque écran de fichier de l'interface rappelle les précautions sous « Avant d'appliquer ».
 
+### Plusieurs VDOM
+
+| Fichier | Contenu |
+|---|---|
+| `synthese-vdom.csv` | Une ligne par VDOM, puis ce qui concerne l'équipement entier |
+| `NOM-DU-VDOM/…` | Les fichiers ci-dessus et le rapport de ce VDOM |
+
+Un nom de VDOM impossible comme dossier est adapté : `a_2` si `A` existe déjà, `vdom_CON` pour `CON`. La synthèse donne la correspondance.
+
 ## Load balancers
 
 | Fichier | Contenu |

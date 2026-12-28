@@ -95,6 +95,8 @@ pub struct Groupe {
     pub members: Vec<String>,
     pub comment: String,
 }
+/// Seule cause de `Svc::why` où les ports de destination sont justes et complets.
+pub const PORT_SOURCE: &str = "port source imposé";
 #[derive(Clone, Debug)]
 pub struct Svc {
     pub name: String,
@@ -462,7 +464,9 @@ impl Ir {
             if !bad.is_empty() {
                 f.push(format!("Objet non résolu : {}.", premiers(&bad, 5)));
             }
-            if r.src.is_empty() || r.dst.is_empty() {
+            // Un Internet Service remplace l'adresse et le service : son absence est déjà dite, une fois suffit.
+            let dit = r.flags.iter().any(|x| x.msg.starts_with("Critère non repris : Internet Service"));
+            if (r.src.is_empty() || r.dst.is_empty()) && !dit {
                 f.push("Source ou destination vide.".into());
             }
             let mut bs = vec![];
@@ -470,7 +474,7 @@ impl Ir {
                 feuilles_s(ir, n, &mut HashSet::new(), &mut bs);
             }
             let bs = uniq(bs);
-            if !bs.is_empty() || r.svc.is_empty() {
+            if !bs.is_empty() || (r.svc.is_empty() && !dit) {
                 f.push(format!("Service non résolu : {}.", if bs.is_empty() { "vide".into() } else { premiers(&bs, 5) }));
             }
             f
@@ -499,6 +503,14 @@ impl Ir {
             }
             let bon = if svc { ir.svc.get(n).is_some_and(|s| s.why.is_none()) } else { ir.addr.get(n).is_some_and(|o| !o.bad()) };
             if bon { (1, 0) } else { (0, 1) }
+        }
+        fn lisibles(ir: &Ir, n: &str, vus: &mut HashSet<String>) -> Vec<String> {
+            match ir.sgrp.get(n) {
+                Some(g) if vus.insert(n.into()) => g.members.iter().flat_map(|m| lisibles(ir, m, vus)).collect(),
+                Some(_) => vec![],
+                None if n == "any" || ir.svc.get(n).is_some_and(|s| s.why.is_none()) => vec![n.into()],
+                None => vec![],
+            }
         }
         let etat = |ir: &Ir, l: &[String], svc: bool| {
             let v: Vec<(usize, usize)> = l.iter().map(|n| feuilles(ir, n, svc, &mut HashSet::new())).collect();
@@ -540,8 +552,13 @@ impl Ir {
                     l.push("destination");
                 }
                 if mv {
-                    r.svc = any();
-                    l.push("service");
+                    if let Some(s) = self.sans_port_source(&r.svc) {
+                        r.svc = s;
+                        r.flag("manual", "ACCÈS ÉLARGI : le port source n'est plus imposé. Les ports de destination, eux, sont gardés.");
+                    } else {
+                        r.svc = any();
+                        l.push("service");
+                    }
                 }
                 if !l.is_empty() {
                     r.flag("manual", format!("ACCÈS ÉLARGI : {} en « any », faute de traduction. À restreindre.", l.join(", ")));
@@ -551,7 +568,8 @@ impl Ir {
                 }
                 r.effet = "Accès élargi";
             } else if !r.pass && !r.vide && !condition && !(bs.is_empty() || bd.is_empty() || bv.is_empty() || (ms && r.src_neg) || (md && r.dst_neg)) {
-                (r.src, r.dst, r.svc) = (bs, bd, bv);
+                // Un groupe gardé entier bloquerait aussi pour ses services mal traduits : seuls les autres restent.
+                (r.src, r.dst, r.svc) = (bs, bd, if mv { uniq(bv.iter().flat_map(|n| lisibles(self, n, &mut HashSet::new())).collect::<Vec<_>>()) } else { bv });
                 r.flag("manual", "Blocage incomplet : les éléments non traduits sont laissés de côté.");
                 r.effet = "Blocage incomplet";
             } else {
@@ -571,6 +589,43 @@ impl Ir {
             }
         }
         self.rules = regles;
+    }
+    /// Les mêmes services sans leur port source, si c'est la seule chose qui manque : bien plus étroit que « any ».
+    fn sans_port_source(&mut self, noms: &[String]) -> Option<Vec<String>> {
+        fn rec(ir: &Ir, n: &str, vus: &mut HashSet<String>, o: &mut Vec<Atom>) -> Option<()> {
+            if let Some(g) = ir.sgrp.get(n) {
+                return if vus.insert(n.into()) { g.members.iter().try_for_each(|m| rec(ir, m, vus, o)) } else { Some(()) };
+            }
+            let s = ir.svc.get(n).filter(|s| s.why.as_deref().is_none_or(|w| w == PORT_SOURCE) && !s.vide())?;
+            o.extend(s.atoms.as_ref()?.iter().cloned());
+            Some(())
+        }
+        let mut l = vec![];
+        for n in noms {
+            if !self.svc_inconnu(std::slice::from_ref(n)) {
+                l.push(n.clone());
+                continue;
+            }
+            let mut a = vec![];
+            rec(self, n, &mut HashSet::new(), &mut a)?;
+            a.sort_by_key(|x| (x.p, x.a, x.b));
+            let mut ports: Vec<Atom> = vec![];
+            for x in a {
+                match ports.last_mut().filter(|d| **d == x || ([6, 17, 132].contains(&d.p) && d.p == x.p && x.a <= d.b + 1)) {
+                    Some(d) => d.b = d.b.max(x.b),
+                    None => ports.push(x),
+                }
+            }
+            // Le nom peut déjà servir dans la conf lue : jamais un autre service à sa place.
+            let (base, mut nom, mut k) = (format!("{n}_tout_port_source"), format!("{n}_tout_port_source"), 2);
+            let memes = |s: &Svc| s.atoms.as_ref().is_some_and(|l| l.len() == ports.len() && l.iter().zip(&ports).all(|(x, y)| (x.p, x.a, x.b) == (y.p, y.a, y.b)));
+            while self.sgrp.has(&nom) || self.svc.get(&nom).is_some_and(|s| s.why.is_some() || !memes(s)) {
+                nom = format!("{base}_{k}");
+                k += 1;
+            }
+            l.push(self.nouveau_svc(&nom, ports));
+        }
+        (!l.is_empty()).then_some(l)
     }
     /// Vrai si un de ces services est absent ou illisible.
     pub fn svc_inconnu(&self, noms: &[String]) -> bool {

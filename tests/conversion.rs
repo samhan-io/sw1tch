@@ -249,6 +249,56 @@ fn fgt_criteres_non_repris_restent_actifs() {
         active_elargie(&fgt(&t), &["state=on action=pass"]);
     }
 }
+/// Un port source imposé n'est pas repris : les ports de destination, connus, restent. Jamais « any », et toujours signalé.
+#[test]
+fn fgt_port_source_garde_la_destination() {
+    let svc = "config firewall service custom\nedit S\nset udp-portrange 3478:50000-50019\nnext\nedit T\nset tcp-portrange 443\nnext\nedit X\nset protocol ICMP\nset icmptype x\nnext\nedit G_tout_port_source\nset tcp-portrange 22\nnext\nend\nconfig firewall service group\nedit G\nset member S T\nnext\nedit H\nset member S X\nnext\nend\n";
+    let avec = |n: &str, plus: &str| fgt(&format!("{svc}{}", fp(plus).replace("\"ALL\"", n)));
+    let r = avec("\"G\"", "");
+    active_elargie(&r, &["state=on action=pass"]);
+    assert!(!conf(&r).contains("dstport=any") && r.rapport().contains("Les ports de destination, eux, sont gardés"));
+    let s = r.ir.svc.get("G_tout_port_source_2").unwrap();
+    assert_eq!(s.atoms.as_ref().unwrap().iter().map(|a| (a.p, a.a, a.b)).collect::<Vec<_>>(), [(6, 443, 443), (17, 3478, 3478)]);
+    assert_eq!(r.ir.rules[0].svc, ["G_tout_port_source_2"]);
+    // Un autre service illisible dans le groupe : « any », comme avant.
+    assert!(conf(&avec("\"H\"", "")).contains("dstport=any"));
+    // Un blocage n'est jamais élargi.
+    let b = avec("\"S\"", "").ir.rules.len();
+    let r = fgt(&format!("{svc}{}", fp("").replace("\"ALL\"", "\"S\"").replace("set action accept", "set action deny")));
+    assert!(b == 1 && !r.ir.svc.has("S_tout_port_source") && r.blocages_perdus() == 1);
+    // Un groupe bloqué ne garde que ses services bien traduits.
+    let r = fgt(&format!("{svc}{}", fp("").replace("\"ALL\"", "\"G\"").replace("set action accept", "set action deny")));
+    assert!(r.ir.rules[0].svc == ["T"] && r.blocages_perdus() == 1, "{:?}", r.ir.rules[0].svc);
+}
+/// Deux types ICMP voisins restent deux types. Un port illisible n'est jamais passé sous silence.
+#[test]
+fn fgt_port_source_icmp_et_illisible() {
+    let svc = |s: &str| format!("config firewall service custom\nedit S\nset udp-portrange 3478:50000-50019\nnext\nedit T8\nset protocol ICMP\nset icmptype 8\nnext\nedit T9\nset protocol ICMP\nset icmptype 9\nnext\nedit P\nset tcp-portrange {s}\nnext\nend\nconfig firewall service group\nedit G\nset member S T8 T9\nnext\nend\n");
+    let r = fgt(&format!("{}{}", svc("443"), fp("").replace("\"ALL\"", "\"G\"")));
+    let l = r.ir.svc.get("G_tout_port_source").unwrap().atoms.clone().unwrap();
+    assert_eq!(l.iter().map(|a| (a.p, a.a, a.b)).collect::<Vec<_>>(), [(1, 8, 8), (1, 9, 9), (17, 3478, 3478)]);
+    for p in ["443:1024-65535 8000-abc", "8000-abc 443:1000", "abc 443"] {
+        let r = fgt(&format!("{}{}", svc(p), fp("").replace("\"ALL\"", "\"P\"")));
+        active_elargie(&r, &["dstport=any"]);
+        assert!(r.rapport().contains("port illisible"), "{p}");
+    }
+}
+/// Internet Service : toujours ouvert et signalé, sans répéter que la destination et le service sont vides.
+#[test]
+fn fgt_internet_service_dit_une_fois() {
+    let r = fgt(&fp("set internet-service enable\nset internet-service-name \"Google-Web\"").replace("set dstaddr \"all\"\n", "").replace("set service \"ALL\"\n", ""));
+    active_elargie(&r, &["state=on action=pass", "dsttarget=any", "dstport=any"]);
+    let l: Vec<&str> = r.trace[0].flags.iter().map(|f| f.msg.as_str()).collect();
+    assert!(l.iter().any(|m| m.contains("Google-Web")) && l.iter().any(|m| m.starts_with("ACCÈS ÉLARGI : destination, service")), "{l:?}");
+    assert!(!l.iter().any(|m| m.contains("vide")), "{l:?}");
+}
+/// Une sauvegarde faite depuis un VDOM ne contient que lui.
+#[test]
+fn fgt_sauvegarde_d_un_seul_vdom() {
+    let dit = |t: &str| fgt(t).rapport().contains("Sauvegarde du seul VDOM « root »");
+    assert!(dit(&format!("#config-version=FG200F-7.4.4-FW-build2662-240514:opmode=0:vdom=1:user=admin\n#global_vdom=0:vd_name=root/root\n{}", fp(""))));
+    assert!(!dit(&format!("#config-version=FG60F-7.4.1-FW-build2462-230829:opmode=0:vdom=0:user=admin\n#global_vdom=1\n{}", fp(""))));
+}
 #[test]
 fn fgt_service_illisible_any() {
     for d in ["set protocol ICMP\nset icmptype x", "set protocol IP\nset protocol-number x"] {
@@ -485,7 +535,12 @@ fn vip_au_service_illisible_reste_ouverte_et_signalee() {
     }
     let r = vip("", "set service \"PLAGE\"");
     let nat = conf(&r).lines().find(|l| l.contains("type=nat")).unwrap();
-    contient(nat, &["dstport=any"]);
+    // Seul le port source est perdu : la redirection garde le port de destination.
+    contient(nat, &["dstport=PLAGE_tout_port_source"]);
+    assert_eq!(r.ir.svc.get("PLAGE_tout_port_source").unwrap().atoms, Some(vec![sw1tch::modele::Atom::new(6, 443, 443)]));
+    // Service vraiment illisible : « any », comme la règle.
+    let r = vip("", "set service \"ABSENT\"");
+    contient(conf(&r).lines().find(|l| l.contains("type=nat")).unwrap(), &["dstport=any"]);
 }
 #[test]
 fn sauf_internet_devient_les_reseaux_internes() {

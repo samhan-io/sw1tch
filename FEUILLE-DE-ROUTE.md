@@ -31,6 +31,12 @@ Stormshield ⇄ FortiGate, dans les deux sens.
 | BGP et OSPF en IPv4 | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés |
 | SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main |
 
+Vers Stormshield seulement.
+
+| Fonction | Avancement | Il manque |
+|---|---|---|
+| Conf FortiGate à plusieurs VDOM, converties ensemble | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Un Stormshield par VDOM, jamais une fusion. Les liens entre VDOM, les ports partagés et le mode transparent sont signalés, à refaire à la main |
+
 Vers FortiGate seulement.
 
 | Fonction | Avancement | Il manque |
@@ -68,12 +74,6 @@ Le format est étudié, mais la documentation ne dit pas tout. Sans un vrai expo
 | Palo Alto | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Le fichier `running-config.xml`. Si le pare-feu est géré par Panorama, aussi l'export *device state*, sinon des règles manquent. | Des captures d'écran. | [ticket&nbsp;5](https://github.com/samhan-io/sw1tch/issues/5) |
 
 Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichier-de-test).
-
-## Prévu ensuite
-
-| Fonction | Avancement |
-|---|---|
-| Conf FortiGate à plusieurs VDOM, converties ensemble | ![0 sur 5](docs/jauges/0.svg)&nbsp;0/5 |
 
 ## L'outil lui-même
 

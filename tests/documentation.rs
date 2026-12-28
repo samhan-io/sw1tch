@@ -18,6 +18,7 @@ const VISIBLES: &[(&str, &[&str])] = &[
     ("routage", &["BGP", "OSPF"]),
     ("sdwan", &["SD-WAN"]),
     ("utilisateurs", &["LDAP", "RADIUS", "utilisateurs", "groupes"]),
+    ("vdom", &["VDOM"]),
     ("vpn", &["IPsec"]),
 ];
 /// Rouages : rien à annoncer.

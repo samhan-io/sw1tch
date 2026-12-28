@@ -37,6 +37,7 @@ pub mod routage_fgt;
 pub mod sdwan;
 pub mod serveur;
 pub mod utilisateurs;
+pub mod vdom;
 pub mod verif;
 pub mod vpn;
 pub(crate) mod xml;

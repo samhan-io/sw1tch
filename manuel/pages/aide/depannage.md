@@ -9,6 +9,8 @@
 | `ni conf FortiGate, ni conf Stormshield, ni sauvegarde pfSense ou OPNsense reconnue` | Vérifier l'export ; `.na` et fichiers chiffrés sont illisibles |
 | `aucun objet ni règle reconnu` | La conf ne contient rien d'exploitable |
 | `VDOM « … » absent` | Le message liste les VDOM présents |
+| `--cible décrit un seul équipement` | Plusieurs VDOM : ajouter `--vdom NOM`, un VDOM à la fois |
+| `Dans aucun VDOM, donc sans effet` | Une ligne de `--interfaces` ne correspond à rien : vérifier le nom |
 | `aucune interface dans la conf cible` | Donner une conf cible avec ses interfaces |
 | `--politique attend un nombre de 1 à 10` | Corriger la valeur |
 | `conf de load balancer non reconnue` | Sources : HAProxy, nginx, Apache |

@@ -15,7 +15,11 @@ pub(crate) fn ecart(id: impl Into<String>, ex: String) -> Ecart {
 
 /// Accès élargis par les interfaces. `lu` : modèle tel que lu, avant toute adaptation. `ir` : modèle écrit.
 pub fn controler(texte: &str, vdom: &str, lu: &Ir, ir: &Ir, fichiers: &[Fichier]) -> Vec<Ecart> {
-    let mut o = if lu.fgt { regles_fgt(texte, vdom, ir) } else { regles_sns(texte, ir) };
+    controler_lu(texte, None, vdom, lu, ir, fichiers)
+}
+/// `arbre` : la même conf FortiGate, déjà découpée.
+pub(crate) fn controler_lu(texte: &str, arbre: Option<&Arbre>, vdom: &str, lu: &Ir, ir: &Ir, fichiers: &[Fichier]) -> Vec<Ecart> {
+    let mut o = if lu.fgt { arbre.map_or_else(|| regles_fgt(&Arbre::lire(texte), vdom, ir), |t| regles_fgt(t, vdom, ir)) } else { regles_sns(texte, ir) };
     o.extend(tunnels(lu, ir, fichiers));
     if !lu.fgt {
         o.extend(cote_externe(lu, ir, fichiers));
@@ -78,8 +82,7 @@ fn comparer(o: &mut Vec<Ecart>, r: &Regle, bout: &str, ecrites: &[String], permi
     }
 }
 
-fn regles_fgt(texte: &str, vdom: &str, ir: &Ir) -> Vec<Ecart> {
-    let t = Arbre::lire(texte);
+fn regles_fgt(t: &Arbre, vdom: &str, ir: &Ir) -> Vec<Ecart> {
     let vd = t.vdoms();
     let voulu = if vd.iter().any(|v| v == vdom) { vdom } else { vd.first().map_or("", String::as_str) };
     let mut secs: Vec<&(String, usize)> = t.n[0].cfg.iter().collect();

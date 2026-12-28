@@ -56,11 +56,14 @@ sw1tch convertir exemples/stormshield.txt --interfaces interfaces.txt --cible ci
 
 ### `--vdom NOM`
 
-VDOM à convertir (le premier par défaut).
+Convertit un seul VDOM, directement dans le dossier de sortie. Sans cette option, une conf à plusieurs VDOM est convertie en entier, avec un dossier par VDOM. Voir [Plusieurs VDOM](../pare-feu/fortigate-stormshield.md#plusieurs-vdom).
 
 ```
 sw1tch convertir fortigate-vdom.conf --vdom root --sortie ref-vdom
+sw1tch convertir fortigate-vdom.conf --sortie ref-vdoms
 ```
+
+Avec plusieurs VDOM, le code de retour est le plus grave de tous.
 
 ### `--politique N`
 

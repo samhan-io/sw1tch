@@ -4,7 +4,7 @@
 
 use crate::json::J;
 use crate::modele::LigneIface;
-use crate::{adc, apm, cible, convertir, detecter, exemples, lit_fgt, masque, modeles, Options};
+use crate::{adc, apm, cible, convertir, detecter, exemples, lit_fgt, masque, modeles, vdom, Options, Resultat};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -115,7 +115,7 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
         ("GET", "/api/exemple/adc-apache") => Ok(texte_seul(adc::EXEMPLE_APACHE)),
         ("GET", "/api/exemple/apm") => Ok(texte_seul(apm::EXEMPLE)),
         ("GET", "/api/modeles") => Ok(json(J::O(vec![("fgt", liste_modeles(true)), ("sns", liste_modeles(false))]))),
-        ("POST", "/api/convertir" | "/api/cible" | "/api/masquer" | "/api/adc" | "/api/apm") => {
+        ("POST", "/api/convertir" | "/api/vdoms" | "/api/cible" | "/api/masquer" | "/api/adc" | "/api/apm") => {
             if !genre.starts_with("application/json") {
                 return Ok(erreur(400, "Format inattendu."));
             }
@@ -128,6 +128,7 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
             let faire = || {
                 let r = match chemin.as_str() {
                     "/api/cible" => lire_cible(&q),
+                    "/api/vdoms" => tous_les_vdom(&q),
                     "/api/masquer" => masquage(&q),
                     "/api/adc" => load_balancer(&q),
                     "/api/apm" => acces_distant(&q),
@@ -155,7 +156,16 @@ fn liste_modeles(fgt: bool) -> J {
 fn lire_cible(q: &J) -> Result<J, String> {
     cible::lire(q.get("text").texte(), q.get("dir").texte() == "fgt").map(|c| c.json())
 }
-fn conversion(q: &J) -> Result<J, String> {
+fn lignes(l: &J) -> Vec<LigneIface> {
+    l.liste().iter().map(|i| LigneIface {
+        src: i.get("src").texte().into(), dst: i.get("dst").texte().into(), ip: i.get("ip").texte().into(), wan: i.get("wan").vrai(),
+    }).collect()
+}
+fn conf_cible(q: &J, fgt: bool) -> Result<Option<cible::Cible>, String> {
+    Some(q.get("target").texte()).filter(|t| !t.is_empty()).map(|t| cible::lire(t, fgt)).transpose()
+}
+/// Sens de la conversion (`true` : depuis un FortiGate) et réglages communs, sans interfaces ni conf cible.
+fn reglages(q: &J) -> Result<(bool, Options), String> {
     let texte = q.get("text").texte();
     let reconnu = detecter(texte);
     if reconnu.is_none() {
@@ -164,21 +174,66 @@ fn conversion(q: &J) -> Result<J, String> {
             return Err(format!("Ceci est une conf de load balancer ({}), pas de pare-feu : utiliser l'écran « Load balancer ».", vues.join(" et ")));
         }
     }
-    let fgt = reconnu.unwrap_or(q.get("dir").texte() == "fgt");
-    let opt = Options {
-        ifaces: q.get("ifaces").liste().iter().map(|i| LigneIface {
-            src: i.get("src").texte().into(), dst: i.get("dst").texte().into(), ip: i.get("ip").texte().into(), wan: i.get("wan").vrai(),
-        }).collect(),
+    Ok((reconnu.unwrap_or(q.get("dir").texte() == "fgt"), Options {
         vdom: q.get("vdom").texte().into(),
         slot: if let J::N(n) = q.get("slot") { *n as i64 } else { 9 },
         garder: q.get("keep").vrai(),
         fortios: q.get("fortios").texte().into(),
         modele: q.get("model").texte().into(),
-        cible: Some(q.get("target").texte()).filter(|t| !t.is_empty()).map(|t| cible::lire(t, fgt)).transpose()?,
         sns: q.get("sns").texte().into(),
-    };
+        ..Options::default()
+    }))
+}
+fn conversion(q: &J) -> Result<J, String> {
+    let texte = q.get("text").texte();
+    let (fgt, opt) = reglages(q)?;
+    let opt = Options { ifaces: lignes(q.get("ifaces")), cible: conf_cible(q, fgt)?, ..opt };
     let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
     Ok(J::O(vec![("dir", nom(fgt)), ("source", J::T(crate::lit_pf::produit(texte).unwrap_or("").into())), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))
+}
+/// Tous les VDOM d'une conf FortiGate, chacun vers son Stormshield : bilan, fichiers et rapport, sans le détail par règle.
+/// `edits` : interfaces et conf cible propres à un VDOM. Celles de la demande vont au VDOM nommé par `vdom`,
+/// s'il n'a pas d'entrée dans `edits` : elles ne valent jamais pour les autres. Liste vide à moins de deux VDOM.
+fn tous_les_vdom(q: &J) -> Result<J, String> {
+    let texte = q.get("text").texte();
+    let (fgt, opt) = reglages(q)?;
+    let texte = if fgt { texte } else { "" };
+    let mut propres = vec![];
+    for nom in lit_fgt::vdoms(texte) {
+        let e = q.get("edits").liste().iter().find(|e| e.get("name").texte() == nom).or((q.get("vdom").texte() == nom).then_some(q));
+        if let Some(e) = e {
+            let cible = conf_cible(e, fgt).map_err(|m| format!("Conf cible du VDOM « {nom} » : {m}"))?;
+            propres.push(vdom::Propre { nom, ifaces: lignes(e.get("ifaces")), cible });
+        }
+    }
+    let lot = vdom::convertir_avec(texte, &opt, propres);
+    let t = |s: &str| J::T(s.into());
+    let vdoms = lot.vdoms.iter().map(|u| {
+        let fichiers = u.r.fichiers.iter().map(|f| J::O(vec![("id", t(f.id)), ("name", t(f.nom)), ("label", t(f.label)), ("text", t(&f.texte))]));
+        let (etat, chiffres) = bilan_vdom(&u.r);
+        J::O(vec![
+            ("name", t(&u.nom)), ("folder", t(&u.dossier)), ("state", t(etat)),
+            ("stats", J::O(chiffres.into_iter().map(|(k, n)| (k, J::N(n as f64))).collect())),
+            ("files", J::L(fichiers.collect())),
+            ("report", J::O(vec![("name", t("rapport-migration.csv")), ("text", J::T(u.r.rapport()))])),
+        ])
+    });
+    Ok(J::O(vec![
+        ("vdoms", J::L(vdoms.collect())),
+        ("points", J::L(lot.points.iter().map(|p| J::O(vec![("sev", t(p.sev)), ("where", t(&p.lieu)), ("msg", t(&p.msg))])).collect())),
+        ("summary", J::O(vec![("name", t("synthese-vdom.csv")), ("text", J::T(lot.synthese()))])),
+    ]))
+}
+/// État d'un VDOM et ses chiffres.
+fn bilan_vdom(r: &Resultat) -> (&'static str, Vec<(&'static str, usize)>) {
+    let s = &r.stats;
+    let points = |sev: &str| r.ir.issues.iter().filter(|p| p.sev == sev).count();
+    let (regler, mains, verifier) = (r.trace.iter().filter(|t| t.a_regler()).count(), points("manual"), points("verify"));
+    (r.etat(), vec![
+        ("rules", s.rules), ("ok", s.ok), ("check", s.check), ("manual", s.manual), ("tunnels", s.tunnels),
+        ("todo", regler), ("widened", r.ouvertes()), ("unexplained", r.elargis()), ("lost", r.blocages_perdus()), ("risks", r.risques().count()),
+        ("ports", r.ports_fautifs()), ("gaps", r.ecarts()), ("points", mains), ("verify", verifier),
+    ])
 }
 /// Conversion d'un load balancer : un texte collé (`text`), ou des fichiers nommés (`files`).
 /// La source est reconnue par la bibliothèque.

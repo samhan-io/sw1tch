@@ -348,6 +348,9 @@ fn table_fortigate_embarquee() {
     assert!(l.iter().filter(|m| !m.confirme).all(|m| m.cible().is_none() && m.ports.is_empty()));
     let c = modeles::trouver(&l, "60F").unwrap().cible().unwrap();
     assert!(c.port("internal5").is_some() && c.port("wan1").unwrap().wan);
+    for (n, m) in [("FortiWiFi 60F", "FWF-60F"), ("FortiGate Rugged 70F", "FGR-70F"), ("FWF-40F", "FWF-40F"), ("60F", "FG-60F")] {
+        assert_eq!(modeles::trouver(&l, n).unwrap().nom, m);
+    }
     for n in ["100F", "FortiGate-100F", "FG 100 F", "fg-100f"] {
         assert_eq!(modeles::trouver(&l, n).unwrap().nom, "FG-100F");
     }
@@ -376,7 +379,7 @@ fn option_modele() {
     assert!(r.avis.is_empty() && r.rapport().contains("non confirmés par la documentation"));
     // Modèle inconnu : comme sans modèle.
     let r = convertir(&t, false, &o("30E"));
-    assert!(r.avis.is_empty() && r.cible.is_none());
+    assert!(r.avis.is_empty() && r.cible.is_none() && r.rapport().contains("Modèle « 30E » inconnu"));
 }
 #[test]
 fn conf_cible_avant_le_modele() {

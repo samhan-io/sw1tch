@@ -253,3 +253,114 @@ fn load_balancer_fichiers() {
     let (ok, j) = poster("/api/convertir", vec![("text", t(&format!("{EXEMPLE_HAPROXY}\n{EXEMPLE_NGINX}"))), ("dir", t("sns"))]);
     assert!(!ok && j.get("erreur").texte().contains("« Load balancer »"), "{}", j.ecrire());
 }
+
+/// Conf FortiGate inventée : un VDOM par nom, chacun avec son interface, son objet et sa règle vers Internet.
+fn conf_vdom(noms: &[&str]) -> String {
+    let cite = |n: &str| n.replace('\\', "\\\\").replace('"', "\\\"");
+    let mut s = String::from("config vdom\n");
+    noms.iter().for_each(|n| s += &format!("edit \"{}\"\nnext\n", cite(n)));
+    s += "end\nconfig global\nconfig system interface\n";
+    for (k, n) in noms.iter().enumerate() {
+        let n = cite(n);
+        s += &format!("edit \"port{}\"\nset vdom \"{n}\"\nset ip 198.51.100.{} 255.255.255.252\nset role wan\nnext\n", 2 * k + 1, 4 * k + 1);
+        s += &format!("edit \"port{}\"\nset vdom \"{n}\"\nset ip 192.0.2.{} 255.255.255.240\nset role lan\nnext\n", 2 * k + 2, 16 * k + 1);
+    }
+    s += "end\nend\n";
+    for (k, n) in noms.iter().enumerate() {
+        s += &format!("config vdom\nedit \"{}\"\nconfig firewall address\nedit \"poste-{k}\"\nset subnet 192.0.2.{} 255.255.255.255\nnext\nend\n", cite(n), 16 * k + 2);
+        s += &format!("config firewall policy\nedit {}\nset name \"sortie-{k}\"\nset srcintf \"port{}\"\nset dstintf \"port{}\"\nset srcaddr \"poste-{k}\"\nset dstaddr \"all\"\nset action accept\nset schedule \"always\"\nset service \"HTTPS\"\nnext\nend\nend\n", k + 1, 2 * k + 2, 2 * k + 1);
+    }
+    s
+}
+
+#[test]
+fn tous_les_vdom() {
+    let l = serveur::ecouter(0).unwrap();
+    let p = l.local_addr().unwrap().port();
+    std::thread::spawn(|| serveur::servir(l));
+    let t = |s: &str| J::T(s.into());
+    let ici = format!("Host: 127.0.0.1:{p}");
+    let genre = "Content-Type: application/json";
+    let poster = |chemin: &str, champs: Vec<(&'static str, J)>| {
+        let r = demande(p, &format!("POST {chemin} HTTP/1.1\r\n{ici}\r\n{genre}"), &J::O(champs).ecrire());
+        (r.starts_with("HTTP/1.1 200 "), J::lire(r.split("\r\n\r\n").nth(1).unwrap()).unwrap())
+    };
+    let nombre = |j: &J, k: &str| if let J::N(n) = j.get("stats").get(k) { *n } else { panic!("{k} : {}", j.ecrire()) };
+    let fichiers = |j: &J| j.get("files").liste().iter().map(|f| (f.get("name").texte().to_string(), f.get("text").texte().to_string())).collect::<Vec<_>>();
+
+    let conf = conf_vdom(&["root", "invites", "dmz"]);
+    let (ok, j) = poster("/api/vdoms", vec![("text", t(&conf)), ("dir", t("fgt"))]);
+    assert!(ok, "{}", j.ecrire());
+    let l = j.get("vdoms").liste();
+    assert_eq!(l.iter().map(|v| v.get("name").texte()).collect::<Vec<_>>(), ["root", "invites", "dmz"]);
+    assert_eq!(j.get("summary").get("name").texte(), "synthese-vdom.csv");
+    assert!(["root", "invites", "dmz"].iter().all(|n| j.get("summary").get("text").texte().contains(n)));
+    for (k, v) in l.iter().enumerate() {
+        // Mêmes chiffres, fichiers et rapport que le VDOM converti seul.
+        let (ok, seul) = poster("/api/convertir", vec![("text", t(&conf)), ("dir", t("fgt")), ("vdom", t(v.get("name").texte()))]);
+        let seul = seul.get("res");
+        assert!(ok && nombre(v, "rules") == 1.0, "{}", v.ecrire());
+        for x in ["rules", "ok", "check", "manual", "tunnels"] {
+            assert_eq!(nombre(v, x), nombre(seul, x), "{x}");
+        }
+        for x in ["todo", "widened", "unexplained", "lost", "risks", "ports", "gaps", "points", "verify"] {
+            nombre(v, x);
+        }
+        assert_eq!(fichiers(v), fichiers(seul));
+        // Converti seul, le rapport ajoute seulement que les autres VDOM ne le sont pas.
+        let sans = |j: &J| j.texte().lines().filter(|l| !l.contains("Seul le VDOM")).map(str::to_string).collect::<Vec<_>>();
+        assert_eq!(sans(v.get("report").get("text")), sans(seul.get("rapport")));
+        assert!(["todo", "check", "ok", "empty"].contains(&v.get("state").texte()));
+        // Rien d'un autre VDOM, et pas le détail par règle.
+        let tout: String = fichiers(v).into_iter().map(|f| f.1).collect();
+        assert!((0..3).all(|n| tout.contains(&format!("poste-{n}")) == (n == k)), "{tout}");
+        assert!(matches!(v.get("trace"), J::Nul));
+    }
+
+    // Une interface corrigée dans un VDOM ne change que lui ; un nom inconnu est sans effet.
+    let ligne = |src: &str, dst: &str| J::O(vec![("src", t(src)), ("dst", t(dst)), ("ip", t("")), ("wan", J::B(true))]);
+    let edits = J::L(vec![J::O(vec![("name", t("invites")), ("ifaces", J::L(vec![ligne("port3", "sortie_invites")]))]), J::O(vec![("name", t("absent")), ("ifaces", J::L(vec![ligne("port1", "nom_absent")]))])]);
+    let (ok, m) = poster("/api/vdoms", vec![("text", t(&conf)), ("dir", t("fgt")), ("edits", edits)]);
+    assert!(ok && !m.ecrire().contains("nom_absent"));
+    let m = m.get("vdoms").liste();
+    assert!(fichiers(&m[1]).iter().any(|f| f.1.contains("sortie_invites")), "{}", m[1].ecrire());
+    assert!(fichiers(&m[0]) == fichiers(&l[0]) && fichiers(&m[2]) == fichiers(&l[2]));
+    // Les interfaces de la demande vont au seul VDOM affiché.
+    let (_, m) = poster("/api/vdoms", vec![("text", t(&conf)), ("vdom", t("dmz")), ("ifaces", J::L(vec![ligne("port5", "sortie_dmz")]))]);
+    let vus: Vec<bool> = m.get("vdoms").liste().iter().map(|v| v.ecrire().contains("sortie_dmz")).collect();
+    assert_eq!(vus, [false, false, true]);
+    // Une conf cible refusée nomme son VDOM.
+    let edits = J::L(vec![J::O(vec![("name", t("dmz")), ("target", t("bonjour"))])]);
+    let (ok, m) = poster("/api/vdoms", vec![("text", t(&conf)), ("edits", edits)]);
+    assert!(!ok && m.get("erreur").texte().contains("« dmz »"), "{}", m.ecrire());
+
+    // Noms hostiles : rendus tels quels, comme des textes.
+    let long = "x".repeat(300);
+    let noms = ["a\"b'c", "<script>alert(1)</script>", "..", "../../etc", "CON", &long];
+    let (ok, m) = poster("/api/vdoms", vec![("text", t(&conf_vdom(&noms))), ("dir", t("fgt"))]);
+    assert!(ok, "{}", m.ecrire());
+    assert_eq!(m.get("vdoms").liste().iter().map(|v| v.get("name").texte()).collect::<Vec<_>>(), noms);
+
+    // Zéro ou un VDOM, autre source : rien à lister. Load balancer : même renvoi que la conversion.
+    for texte in [sw1tch::exemples::FORTIGATE, sw1tch::exemples::STORMSHIELD, sw1tch::exemples::PFSENSE, sw1tch::exemples::OPNSENSE, &conf_vdom(&["root"]), ""] {
+        let (ok, m) = poster("/api/vdoms", vec![("text", t(texte)), ("dir", t("fgt"))]);
+        assert!(ok && m.get("vdoms").liste().is_empty(), "{}", m.ecrire());
+    }
+    let (ok, m) = poster("/api/vdoms", vec![("text", t(sw1tch::adc::EXEMPLE_HAPROXY)), ("dir", t("fgt"))]);
+    assert!(!ok && m.get("erreur").texte().contains("« Load balancer »"));
+
+    let post = "POST /api/vdoms HTTP/1.1";
+    for (tete, code) in [
+        (format!("{post}\r\n{ici}\r\n{genre}\r\nOrigin: https://example.com"), 403),
+        (format!("{post}\r\nHost: example.com:{p}\r\n{genre}"), 403),
+        (format!("{post}\r\n{ici}\r\nContent-Type: text/plain"), 400),
+        (format!("GET /api/vdoms HTTP/1.1\r\n{ici}"), 404),
+    ] {
+        assert!(demande(p, &tete, "{}").starts_with(&format!("HTTP/1.1 {code} ")), "{tete}");
+    }
+    let mut c = TcpStream::connect(("127.0.0.1", p)).unwrap();
+    write!(c, "{post}\r\n{ici}\r\n{genre}\r\nContent-Length: 200000001\r\n\r\n").unwrap();
+    let mut s = String::new();
+    c.read_to_string(&mut s).unwrap();
+    assert!(s.starts_with("HTTP/1.1 413 "), "{s}");
+}

@@ -16,11 +16,7 @@ Dans l'interface : « FortiGate → Stormshield », « Ouvrir des fichiers », �
 sw1tch convertir exemples/fortigate.txt --sortie resultat-sns
 ```
 
-Plusieurs VDOM ? Un seul est converti à la fois, le premier par défaut :
-
-```
-sw1tch convertir fortigate-vdom.conf --vdom root --sortie resultat-vdom
-```
+Plusieurs VDOM ? Tous sont convertis : voir [plus bas](#plusieurs-vdom).
 
 Le numéro de politique Stormshield à remplir (1 à 10, 9 par défaut) et la version visée se choisissent aussi :
 
@@ -47,6 +43,37 @@ sw1tch convertir exemples/fortigate.txt --politique 5 --sns 4.3 --sortie resulta
 ## Ce qui ne l'est pas
 
 Tunnels IPsec par politique, VPN IPsec pour postes nomades, plannings, profils de sécurité, IPv6, accès d'administration sur les interfaces, NAT central (`central-nat`), Internet Service. Pour le VPN SSL, voir [Accès distant](acces-distant.md). Une section non reprise est nommée dans « Points d'attention ».
+
+## Plusieurs VDOM
+
+Un VDOM est un pare-feu à part. Chacun donne donc **un Stormshield à part**, jamais une fusion : les règles `any` de l'un s'appliqueraient au trafic des autres.
+
+**Dans l'interface**, l'écran « VDOM » s'ouvre après la conversion : une ligne par VDOM, avec son état. Un clic ouvre le VDOM, et ses interfaces se règlent à part. « Télécharger tous les VDOM » donne un seul fichier .zip.
+
+**En ligne de commande** :
+
+```
+sw1tch convertir fortigate-vdom.conf --sortie resultat-vdoms
+```
+
+Chaque VDOM a son dossier, avec ses fichiers et son rapport. `synthese-vdom.csv` les résume. Pour un seul VDOM :
+
+```
+sw1tch convertir fortigate-vdom.conf --vdom root --sortie resultat-vdom
+```
+
+Ce qui concerne ce VDOM est aussi signalé dans son rapport :
+
+| Dans la conf | Ce qu'il faut faire |
+|---|---|
+| Lien entre VDOM (`vdom-link`, `npu0_vlink`) | Relier les deux équipements par un câble ou un VLAN. Le rapport donne les deux bouts et leurs adresses |
+| VLAN d'un VDOM sur le port d'un autre | Donner un port à chaque équipement |
+| VDOM désactivé | Ne pas importer son dossier : ses règles s'appliqueraient. Code de retour 2 |
+| VDOM en mode transparent | Mettre ses interfaces dans un pont, à la main |
+| Mode NGFW « policy-based » | Refaire le filtrage à la main : les politiques de sécurité ne sont pas lues. Code de retour 2 |
+| VDOM vide | Rien : il est nommé dans la synthèse, sans dossier. S'il ne reste qu'un VDOM rempli, il est nommé dans son rapport |
+
+Un seul fichier `--interfaces` suffit : chaque VDOM prend ses lignes. `--modele` et `--politique` valent pour tous. `--cible` demande `--vdom`, car elle décrit un seul équipement. Dans l'interface, la conf cible ne vaut que pour le VDOM affiché.
 
 ## Sur la cible
 

@@ -24,5 +24,5 @@
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
 - Sauvegardes `.na` : illisibles.
 - La contre-vérification échantillonne ; elle ne prouve pas l'absence d'erreur.
-- Une conf FortiGate à plusieurs VDOM se convertit VDOM par VDOM.
+- FortiGate à plusieurs VDOM : un Stormshield par VDOM. Les liens entre VDOM, les ports partagés et le mode transparent sont signalés, à refaire à la main.
 - SonicWall, Sophos, Palo Alto : non pris en charge. Il manque un fichier de test ([feuille de route](https://github.com/samhan-io/sw1tch/blob/main/FEUILLE-DE-ROUTE.md)).

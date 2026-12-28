@@ -1,6 +1,6 @@
 use sw1tch::modele::RISQUE;
 use sw1tch::outils::{chiffres, cidr};
-use sw1tch::{adc, apm, cible, completer, convertir, detecter, masque, serveur, LigneIface, Options};
+use sw1tch::{adc, apm, cible, completer, convertir, detecter, masque, serveur, vdom, LigneIface, Options, Resultat};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -17,7 +17,8 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, et pfSense
                                        (adresse et côté vides : ceux de la conf)
       --cible FICHIER                  conf de l'équipement cible, même presque vide : contrôle les noms
                                        de ports. À répéter s'il y a plusieurs fichiers. Rien n'en est converti.
-      --vdom NOM                       VDOM à convertir (le premier par défaut)
+      --vdom NOM                       un seul VDOM, écrit directement dans le dossier de sortie. Sans cette
+                                       option, tous sont convertis, chacun dans son dossier : un par équipement
       --politique N                    politique Stormshield à remplir, 1 à 10 (9 par défaut)
       --fortios VERSION                version du FortiGate visé, 7.6 par exemple (celle recommandée par défaut)
       --modele NOM                     modèle de l'équipement visé, 100F par exemple : contrôle les noms
@@ -175,6 +176,13 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
         return Err(format!("VDOM « {} » absent. Présents : {}.", opt.vdom, if vd.is_empty() { "aucun".into() } else { vd.join(", ") }));
     }
     let fgt = detecter(&texte).ok_or("ni conf FortiGate, ni conf Stormshield, ni sauvegarde pfSense ou OPNsense reconnue")?;
+    if fgt && opt.vdom.is_empty() && vd.len() > 1 {
+        if !cibles.is_empty() {
+            return Err(format!("--cible décrit un seul équipement, et cette conf en donne {} (un par VDOM : {}). Convertir un VDOM à la fois, avec --vdom NOM", vd.len(), vd.join(", ")));
+        }
+        opt.ifaces = vdom::completer_tous(&texte, &lignes);
+        return tous_les_vdoms(&vdom::convertir_tous(&texte, &opt), &sortie, ecraser);
+    }
     opt.ifaces = completer(&texte, fgt, &opt.vdom, &lignes);
     if !cibles.is_empty() {
         opt.cible = Some(cible::lire(&cibles.join("\n"), fgt)?);
@@ -183,17 +191,48 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     if r.vide() {
         return Err(r.ir.issues.first().map_or("aucun objet ni règle reconnu".into(), |i| i.msg.clone()));
     }
-    let rapport = r.rapport();
-    let mut ecrits: Vec<(PathBuf, &str)> = r.fichiers.iter().filter(|f| !f.texte.trim().is_empty()).map(|f| (sortie.join(f.nom), f.texte.as_str())).collect();
-    ecrits.push((sortie.join("rapport-migration.csv"), &rapport));
-    if let Some((f, _)) = ecrits.iter().find(|(f, _)| !ecraser && f.exists()) {
-        return Err(format!("{} existe déjà. Choisir un autre dossier avec --sortie, ou ajouter --ecraser", f.display()));
+    ecrire(&sortie, &a_ecrire(&r, &sortie), ecraser)?;
+    Ok(bilan(&r, ""))
+}
+
+/// Fichiers d'une conversion, rapport compris.
+fn a_ecrire(r: &Resultat, sortie: &Path) -> Vec<(PathBuf, String)> {
+    let mut o: Vec<(PathBuf, String)> = r.fichiers.iter().filter(|f| !f.texte.trim().is_empty()).map(|f| (sortie.join(f.nom), f.texte.clone())).collect();
+    o.push((sortie.join("rapport-migration.csv"), r.rapport()));
+    o
+}
+/// Un dossier par VDOM. Rien n'est écrit si un seul des fichiers existe déjà.
+fn tous_les_vdoms(lot: &vdom::Lot, sortie: &Path, ecraser: bool) -> Result<u8, String> {
+    if lot.vdoms.iter().all(|u| u.r.vide()) {
+        return Err("aucun objet ni règle reconnu, dans aucun VDOM".into());
     }
-    std::fs::create_dir_all(&sortie).map_err(|e| format!("{} : {e}", sortie.display()))?;
-    for (f, t) in &ecrits {
-        std::fs::write(f, t).map_err(|e| format!("{} : {e}", f.display()))?;
-        println!("Écrit : {}", f.display());
+    // La synthèse d'abord : si l'écriture s'arrête en route, l'ancienne ne décrit pas les nouveaux dossiers.
+    let mut ecrits = vec![(sortie.join("synthese-vdom.csv"), lot.synthese())];
+    ecrits.extend(lot.vdoms.iter().flat_map(|u| a_ecrire(&u.r, &sortie.join(&u.dossier))));
+    if let Some(d) = lot.vdoms.iter().map(|u| sortie.join(&u.dossier)).find(|d| d.exists() && !d.is_dir()) {
+        return Err(format!("{} existe déjà et n'est pas un dossier. Choisir un autre dossier avec --sortie", d.display()));
     }
+    ecrire(sortie, &ecrits, ecraser)?;
+    println!("\n{} VDOM convertis, chacun pour son propre Stormshield. Ne pas réunir leurs fichiers sur un seul équipement.", lot.vdoms.len());
+    let mut code = 0;
+    for u in &lot.vdoms {
+        println!("\nVDOM {}, dossier {}", u.nom, u.dossier);
+        code = code.max(if u.r.vide() && u.r.risques().count() == 0 {
+            println!("Rien à convertir.");
+            0
+        } else {
+            bilan(&u.r, &format!("[{}] ", u.nom))
+        });
+    }
+    if !lot.points.is_empty() {
+        println!("\nPour l'équipement entier (synthese-vdom.csv) :");
+        lot.points.iter().filter(|p| p.sev != "info").for_each(|p| println!("  {} : {}", p.lieu, p.msg));
+    }
+    Ok(code)
+}
+
+/// Affiche les chiffres et les alertes d'une conversion, et rend le code de retour. `qui` précède chaque alerte.
+fn bilan(r: &Resultat, qui: &str) -> u8 {
     let s = &r.stats;
     println!("{} règles reprises, {} à vérifier, {} à traiter à la main.", s.ok, s.check, s.manual);
     let couper = r.trace.iter().filter(|t| t.a_regler()).count();
@@ -208,36 +247,35 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
         println!("{} écart(s) à vérifier. L'interface en donne le détail.", r.ecarts());
     }
     if r.ports_fautifs() > 0 {
-        eprintln!("ATTENTION : {} interface(s) sans port valable sur la cible (absent, ou donné deux fois) :", r.ports_fautifs());
+        eprintln!("{qui}ATTENTION : {} interface(s) sans port valable sur la cible (absent, ou donné deux fois) :", r.ports_fautifs());
         for a in r.avis.iter().filter(|a| a.bloquant) {
             eprintln!("  {} : {}", a.iface, a.msg);
         }
     }
     if r.elargis() > 0 {
-        eprintln!("ATTENTION : accès peut-être élargi sur {} règle(s). Ne pas importer sans vérifier :", r.elargis());
+        eprintln!("{qui}ATTENTION : accès peut-être élargi sur {} règle(s). Ne pas importer sans vérifier :", r.elargis());
         for d in r.verif.iter().flat_map(|v| &v.diffs).filter(|d| d.elargi && !d.attendu) {
             eprintln!("  règle {} : {}", d.id, d.ex);
         }
-        return Ok(2);
     }
     if r.hors_branche {
-        eprintln!("ATTENTION : {}", r.ir.issues.iter().find(|i| i.lieu == "Version de FortiOS").map_or("", |i| &i.msg));
+        eprintln!("{qui}ATTENTION : {}", r.ir.issues.iter().find(|i| i.lieu == "Version de FortiOS").map_or("", |i| &i.msg));
     }
     if r.blocages_perdus() > 0 {
-        eprintln!("ATTENTION : {} blocage(s) absent(s) ou incomplet(s) : une règle placée plus bas peut laisser passer ce trafic.", r.blocages_perdus());
+        eprintln!("{qui}ATTENTION : {} blocage(s) absent(s) ou incomplet(s) : une règle placée plus bas peut laisser passer ce trafic.", r.blocages_perdus());
     }
     if r.ouvertes() > 0 {
-        eprintln!("ATTENTION : {} règle(s) laissée(s) active(s) avec un accès élargi (« any » ou condition perdue). À restreindre avant la mise en production.", r.ouvertes());
+        eprintln!("{qui}ATTENTION : {} règle(s) laissée(s) active(s) avec un accès élargi (« any » ou condition perdue). À restreindre avant la mise en production.", r.ouvertes());
     }
     if r.risques().count() > 0 {
-        eprintln!("ATTENTION : à régler avant tout import, sinon du trafic peut passer en clair ou sans contrôle :");
+        eprintln!("{qui}ATTENTION : à régler avant tout import, sinon du trafic peut passer en clair ou sans contrôle :");
         r.risques().for_each(|p| eprintln!("  {} : {}", p.lieu, p.msg.trim_start_matches(RISQUE)));
     }
-    if r.hors_branche || r.blocages_perdus() + r.ouvertes() + r.ports_fautifs() + r.risques().count() > 0 {
-        return Ok(2);
+    if r.hors_branche || r.elargis() + r.blocages_perdus() + r.ouvertes() + r.ports_fautifs() + r.risques().count() > 0 {
+        return 2;
     }
     println!("À relire, puis à essayer sur un équipement de test.");
-    Ok(0)
+    0
 }
 
 /// Tout ou rien : à la première erreur, les fichiers déjà écrits sont retirés. Aucun fichier existant n'est touché.
@@ -306,12 +344,36 @@ fn ecrire(sortie: &Path, ecrits: &[(PathBuf, String)], ecraser: bool) -> Result<
     if let Some((f, _)) = ecrits.iter().find(|(f, _)| !ecraser && f.exists()) {
         return Err(format!("{} existe déjà. Choisir un autre dossier avec --sortie, ou ajouter --ecraser", f.display()));
     }
-    std::fs::create_dir_all(sortie).map_err(|e| format!("{} : {e}", sortie.display()))?;
+    for d in std::iter::once(sortie).chain(ecrits.iter().filter_map(|(f, _)| f.parent())) {
+        std::fs::create_dir_all(d).map_err(|e| format!("{} : {e}", d.display()))?;
+    }
     for (f, t) in ecrits {
         std::fs::write(f, t).map_err(|e| format!("{} : {e}", f.display()))?;
         println!("Écrit : {}", f.display());
     }
+    let vieux = perimes(sortie, ecrits);
+    if !vieux.is_empty() {
+        eprintln!("ATTENTION : fichiers d'une conversion précédente, non remplacés. Ne pas les importer avec les nouveaux :");
+        vieux.iter().for_each(|f| eprintln!("  {}", f.display()));
+    }
     Ok(())
+}
+/// Fichiers de conversion laissés par un essai précédent, à côté des nouveaux ou dans le dossier d'un VDOM disparu.
+fn perimes(sortie: &Path, ecrits: &[(PathBuf, String)]) -> Vec<PathBuf> {
+    let dans = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let mut dossiers: Vec<PathBuf> = ecrits.iter().filter_map(|(f, _)| f.parent()).map(Path::to_path_buf).collect();
+    if dossiers.iter().any(|d| d != sortie) {
+        dossiers.extend(dans(sortie).into_iter().filter(|d| d.join("rapport-migration.csv").is_file()));
+    }
+    dossiers.sort();
+    dossiers.dedup();
+    let ancien = |f: &PathBuf| f.is_file() && f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("stormshield-") || n.starts_with("fortigate-") || n == "rapport-migration.csv");
+    // Chemins réels : Windows ne distingue pas « Root » de « root », Linux si.
+    let vrai = |f: &Path| f.canonicalize().unwrap_or_else(|_| f.to_path_buf());
+    let neufs: std::collections::HashSet<PathBuf> = ecrits.iter().map(|x| vrai(&x.0)).collect();
+    let mut l: Vec<PathBuf> = dossiers.iter().flat_map(|d| dans(d)).filter(ancien).filter(|f| !neufs.contains(&vrai(f))).collect();
+    l.sort();
+    l
 }
 /// `sw1tch apm` : VPN SSL FortiGate vers F5 BIG-IP APM.
 fn acces_distant(args: &[String]) -> Result<u8, String> {

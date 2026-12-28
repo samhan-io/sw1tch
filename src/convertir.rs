@@ -104,15 +104,32 @@ pub fn completer(texte: &str, de_fgt: bool, vdom: &str, lignes: &[(LigneIface, O
     let ir = lire(texte, de_fgt, vdom, &[]);
     let mut o = vec![];
     for (l, wan) in lignes {
-        let lue = ir.ifaces.get(&l.src);
-        let ip = if l.ip.is_empty() { lue.and_then(|i| i.ip).map_or(String::new(), |(a, n)| format!("{}/{n}", n2ip(a))) } else { l.ip.clone() };
-        o.push(LigneIface { ip, wan: wan.unwrap_or(lue.is_some_and(|i| i.wan)), ..l.clone() });
+        o.push(completer_ligne(ir.ifaces.get(&l.src), l, *wan));
     }
     o
 }
+pub(crate) fn completer_ligne(lue: Option<&Iface>, l: &LigneIface, wan: Option<bool>) -> LigneIface {
+    let ip = if l.ip.is_empty() { lue.and_then(|i| i.ip).map_or(String::new(), |(a, n)| format!("{}/{n}", n2ip(a))) } else { l.ip.clone() };
+    LigneIface { ip, wan: wan.unwrap_or(lue.is_some_and(|i| i.wan)), ..l.clone() }
+}
 
 pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
-    let mut ir = lire(texte, de_fgt, &opt.vdom, &opt.ifaces);
+    if !de_fgt || texte.contains('\0') {
+        return convertir_lu(texte, de_fgt, opt, None);
+    }
+    let t = lit_fgt::Arbre::lire(texte);
+    let mut r = convertir_lu(texte, true, opt, Some(&t));
+    r.ir.issues.splice(0..0, crate::vdom::constats_de(&t, &opt.vdom));
+    // « #global_vdom=0:vd_name=root/root » : la sauvegarde d'un seul VDOM.
+    let entete = texte.lines().take(20).find_map(|l| l.trim().strip_prefix("#global_vdom=0:vd_name="));
+    if let Some(v) = entete.map(|v| v.split('/').next().unwrap_or(v)) {
+        r.ir.issues.insert(0, point("verify", "VDOM", format!("Sauvegarde du seul VDOM « {} » : si le FortiGate en a d'autres, ils n'y sont pas. Faire la sauvegarde depuis « Global » pour les convertir ensemble.", clean(v))));
+    }
+    r
+}
+/// `arbre` : la même conf FortiGate, déjà découpée.
+pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Option<&lit_fgt::Arbre>) -> Resultat {
+    let mut ir = arbre.map_or_else(|| lire(texte, de_fgt, &opt.vdom, &opt.ifaces), |t| lit_fgt::lire_arbre(t, &opt.vdom));
     if de_fgt {
         ir.appliquer_ifaces(&opt.ifaces);
     }
@@ -122,6 +139,9 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         let l = modeles::tous(!de_fgt);
         let m = modeles::trouver(&l, &opt.modele);
         cible = m.and_then(|m| m.cible());
+        if m.is_none() {
+            ir.point("verify", "Modèle de la cible", format!("Modèle « {} » inconnu, donc ignoré : les noms de ports ne sont pas contrôlés.", clean(opt.modele.trim())));
+        }
         if let Some(m) = m.filter(|_| cible.is_none()) {
             ir.point("info", "Modèle de la cible", format!("Noms des ports du modèle {} non confirmés par la documentation : aucune liste proposée, à saisir à la main.", m.nom));
         }
@@ -183,7 +203,7 @@ pub fn convertir(texte: &str, de_fgt: bool, opt: &Options) -> Resultat {
         v.nat_diffs.iter_mut().for_each(|d| d.attendu = s.trace.iter().any(|t| t.de == d.id && t.flags.iter().any(|f| f.sev != "info" && parle_nat(&f.msg))));
         v
     });
-    let mut croises = controle::controler(texte, &opt.vdom, &lu, &ir, &s.fichiers);
+    let mut croises = controle::controler_lu(texte, arbre, &opt.vdom, &lu, &ir, &s.fichiers);
     croises.extend(utilisateurs::controler(&ir, &s.fichiers));
     croises.extend(acces_cible::controler(&ir, &s.fichiers));
     if !croises.is_empty() {
@@ -213,7 +233,7 @@ fn etat(t: &Trace) -> &'static str {
         "Reprise"
     }
 }
-fn niveau(s: &str) -> &'static str {
+pub(crate) fn niveau(s: &str) -> &'static str {
     match s {
         "manual" => "À la main",
         "verify" => "À vérifier",
@@ -221,6 +241,12 @@ fn niveau(s: &str) -> &'static str {
         "medium" => "Moyenne",
         _ => "Info",
     }
+}
+
+/// Tableau CSV, lisible dans un tableur. Une cellule qui commence par = + - @ serait prise pour une formule.
+pub(crate) fn csv(l: &[Vec<String>]) -> String {
+    let c = |s: &str| format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@', '\t']) { "'" } else { "" }, s.replace('"', "\"\""));
+    "\u{feff}".to_string() + &l.iter().map(|r| r.iter().map(|x| c(x)).collect::<Vec<_>>().join(";")).collect::<Vec<_>>().join("\r\n")
 }
 
 impl Resultat {
@@ -248,14 +274,26 @@ impl Resultat {
     pub fn ports_fautifs(&self) -> usize {
         self.avis.iter().filter(|a| a.bloquant).map(|a| &a.iface).collect::<HashSet<_>>().len()
     }
+    /// `todo`, `check`, `ok` ou `empty`. Le moindre point à traiter à la main suffit pour `todo`.
+    pub fn etat(&self) -> &'static str {
+        let points = |sev: &str| self.ir.issues.iter().filter(|p| p.sev == sev).count();
+        let s = &self.stats;
+        if self.trace.iter().filter(|t| t.a_regler()).count() + points("manual") + self.elargis() + self.ouvertes() + self.blocages_perdus() + self.risques().count() + self.ports_fautifs() > 0 {
+            "todo"
+        } else if self.vide() {
+            "empty"
+        } else if s.check + s.manual + points("verify") + self.ecarts() > 0 {
+            "check"
+        } else {
+            "ok"
+        }
+    }
     pub fn vide(&self) -> bool {
         let s = &self.stats;
         s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0 && !self.ir.dynamique.present() && self.ir.ident.vide() && self.ir.acces.vide()
     }
     /// Rapport CSV, lisible dans un tableur.
     pub fn rapport(&self) -> String {
-        // Une cellule qui commence par = + - @ serait prise pour une formule.
-        let c = |s: &str| format!("\"{}{}\"", if s.starts_with(['=', '+', '-', '@', '\t']) { "'" } else { "" }, s.replace('"', "\"\""));
         let mut l = vec!["Type;Source;Nom;Résultat;État;Détail".split(';').map(str::to_string).collect::<Vec<_>>()];
         let mut ligne = |x: [&str; 6]| l.push(x.map(str::to_string).into());
         for t in self.trace.iter().filter(|t| t.a_regler()) {
@@ -267,7 +305,7 @@ impl Resultat {
         self.ir.issues.iter().for_each(|i| ligne(["Attention", &i.lieu, "", "", niveau(i.sev), &i.msg]));
         self.ir.skipped.iter().for_each(|(s, n)| ligne(["Non repris", s, "", "", "", &n.to_string()]));
         self.audit.iter().for_each(|a| ligne(["Audit", &a.id, a.genre, "", niveau(a.sev), &a.msg]));
-        "\u{feff}".to_string() + &l.iter().map(|r| r.iter().map(|x| c(x)).collect::<Vec<_>>().join(";")).collect::<Vec<_>>().join("\r\n")
+        csv(&l)
     }
     pub fn json(&self) -> J {
         let t = |s: &str| J::T(s.into());

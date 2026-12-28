@@ -161,6 +161,13 @@ impl Arbre {
                     doutes.push(format!("{} : « next » manquant", p.lieu));
                 }
                 Some("edit") if pile.len() == 1 => doutes.push("entrée « edit » hors de toute section, non lue".into()),
+                // Un nouveau bloc « config vdom » ou « config global » ferme celui qui ne l'a pas été : deux VDOM ne se mélangent pas.
+                // Plus bas dans un VDOM, seule une ligne sans retrait est un tel bloc : c'est ainsi que l'équipement l'écrit.
+                Some("config") if pile.len() > 1 && tk.len() == 2 && ["vdom", "global"].contains(&tk[1].as_str()) && (pile.last().unwrap().racine || (["vdom", "global"].contains(&pile[1].lieu.as_str()) && !lignes[i - 1].starts_with([' ', '\t']))) => {
+                    doutes.push(format!("{} : « end » manquant", pile.last().unwrap().lieu));
+                    pile.truncate(1);
+                    coupe = None;
+                }
                 Some("config") if !pile.last().unwrap().racine && tk.len() > 2 && RACINES.contains(&tk[1].as_str()) => {
                     doutes.push(format!("{} : « end » manquant", pile.last().unwrap().lieu));
                     let bas = pile.iter().rposition(|p| p.racine).unwrap() + 1;
@@ -295,9 +302,10 @@ pub fn vdoms(texte: &str) -> Vec<String> {
     Arbre::lire(texte).vdoms()
 }
 
-/// Ports `80`, `80-90` ou `80:1024-65535`. Le booléen signale un port source imposé.
-fn lire_ports(l: &[String], p: i64) -> (Vec<Atom>, bool) {
-    let (mut o, mut src) = (vec![], false);
+/// Ports `80`, `80-90` ou `80:1024-65535`. Le texte dit ce qui n'en est pas repris : port source imposé, ou port illisible.
+fn lire_ports(l: &[String], p: i64) -> (Vec<Atom>, Option<&'static str>) {
+    const ILLISIBLE: &str = "port illisible";
+    let (mut o, mut why) = (vec![], None);
     for v in l {
         let mut m = v.split(':');
         let d = m.next().unwrap_or("");
@@ -305,14 +313,24 @@ fn lire_ports(l: &[String], p: i64) -> (Vec<Atom>, bool) {
             None => (num(d), None),
             Some((a, b)) => match num(b) {
                 Some(b) => (num(a), Some(b)),
-                None => continue,
+                None => {
+                    why = Some(ILLISIBLE);
+                    continue;
+                }
             },
         };
-        let Some(a) = a else { continue };
+        let Some(a) = a else {
+            if !v.trim().is_empty() {
+                why = Some(ILLISIBLE);
+            }
+            continue;
+        };
         o.push(Atom::new(p, a.max(1), b.unwrap_or(if a == 0 { 65535 } else { a })));
-        src |= m.next().is_some_and(|s| !s.is_empty() && s != "0-65535" && s != "1-65535");
+        if why.is_none() && m.next().is_some_and(|s| !s.is_empty() && s != "0-65535" && s != "1-65535") {
+            why = Some(PORT_SOURCE);
+        }
     }
-    (o, src)
+    (o, why)
 }
 
 fn usuels() -> Vec<(&'static str, Vec<Atom>)> {
@@ -353,7 +371,15 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
         ir.point("manual", "Fichier", "Fichier binaire, illisible ici. FortiGate : sauvegarde .conf non chiffrée. Stormshield : pas de sauvegarde .na, exporter les objets et les règles en CSV.");
         return ir;
     }
-    let t = Arbre::lire(texte);
+    lire_arbre(&Arbre::lire(texte), vdom)
+}
+/// Interfaces internes de FortiOS, sans équivalent à recréer.
+pub(crate) fn interne(e: &Noeud) -> bool {
+    (["ssl.", "naf.", "l2t."].iter().any(|p| e.nom.starts_with(p)) && !e.plein("vlanid") && !e.plein("ip")) || (e.nom == "modem" && !e.plein("ip"))
+}
+/// Conf déjà découpée : plusieurs VDOM se lisent sans relire le texte.
+pub(crate) fn lire_arbre(t: &Arbre, vdom: &str) -> Ir {
+    let mut ir = Ir { fgt: true, ..Default::default() };
     if t.mal_fermes > 0 {
         ir.point("verify", "Fichier", "Blocs config/edit mal fermés : la conf est peut-être tronquée.");
     }
@@ -369,7 +395,9 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
         voulu = if vd.iter().any(|v| v == vdom) { vdom.into() } else { vd[0].clone() };
         if vd.len() > 1 {
             let autres: Vec<_> = vd.iter().filter(|v| **v != voulu).cloned().collect();
-            ir.point("info", "VDOM", format!("Seul le VDOM « {voulu} » est converti. Relancer la conversion pour : {}.", autres.join(", ")));
+            // Sans VDOM demandé, rien ne dit que l'utilisateur sait qu'il y en a d'autres.
+            let (sev, choix) = if voulu == vdom { ("info", "") } else { ("manual", ", le premier de la conf") };
+            ir.point(sev, "VDOM", format!("Seul le VDOM « {voulu} »{choix} est converti. Relancer la conversion pour : {}.", autres.join(", ")));
         }
         for c in &t.n[0].cfg {
             if c.0 == "global" {
@@ -386,14 +414,13 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
         if !voulu.is_empty() && e.plein("vdom") && !e.est("vdom", &voulu) {
             continue;
         }
-        // Interfaces internes de FortiOS, sans équivalent à recréer.
-        if (["ssl.", "naf.", "l2t."].iter().any(|p| e.nom.starts_with(p)) && !e.plein("vlanid") && !e.plein("ip")) || (e.nom == "modem" && !e.plein("ip")) {
+        if interne(e) {
             continue;
         }
-        ir.ifaces.set(&e.nom, interface(&t, e));
-        reseau::interface_fgt(&mut ir, &t, e);
+        ir.ifaces.set(&e.nom, interface(t, e));
+        reseau::interface_fgt(&mut ir, t, e);
     }
-    let fgt = reseau::Fgt { t: &t, secs: &secs };
+    let fgt = reseau::Fgt { t, secs: &secs };
     reseau::ponts_fgt(&mut ir, &fgt);
     ir.voir_porteurs();
     let zones = reseau::zones_fgt(&mut ir, &fgt);
@@ -493,10 +520,11 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
         } else if p.starts_with("TCP") {
             let mut l = vec![];
             for (k, q) in [("tcp-portrange", 6), ("udp-portrange", 17), ("sctp-portrange", 132)] {
-                let (a, src) = lire_ports(&e.liste(k), q);
+                let (a, why) = lire_ports(&e.liste(k), q);
                 l.extend(a);
-                if src {
-                    s.why = Some("port source imposé".into());
+                // Un port illisible l'emporte : les ports de destination ne sont alors pas complets.
+                if let Some(w) = why.filter(|&w| w != PORT_SOURCE || s.why.is_none()) {
+                    s.why = Some(w.into());
                 }
             }
             s.atoms = Some(l);
@@ -559,16 +587,16 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
     // Hors tunnel, une route de VRF ne dit rien du trafic de la table commune.
     let perdues = std::mem::take(&mut ir.routes_perdues);
     ir.routes_perdues = perdues.into_iter().filter(|r| ir.ifaces.get(&r.ifc).is_none_or(|i| i.vrf == 0) || ir.tunnel(&r.ifc).is_some()).collect();
-    crate::routage_fgt::lire(&mut ir, &t, &secs);
+    crate::routage_fgt::lire(&mut ir, t, &secs);
     deduire_cote(&mut ir, &sec("system interface"));
     if secs.iter().any(|c| c.0 == "system settings" && t.n[c.1].est("central-nat", "enable")) {
         ir.point("manual", "NAT central", "Le mode central-nat est actif : la table central-snat-map et les VIP ne sont pas reprises automatiquement.");
     }
-    crate::utilisateurs::lire_fgt(&mut ir, &t, &secs);
-    crate::acces::lire_fgt(&mut ir, &t, &secs);
+    crate::utilisateurs::lire_fgt(&mut ir, t, &secs);
+    crate::acces::lire_fgt(&mut ir, t, &secs);
     let profils = sec("firewall ssl-ssh-profile");
     let politiques = sec("firewall policy");
-    let profonds = uniq(politiques.iter().map(|e| e.ou("ssl-ssh-profile", "")).filter(|p| !p.is_empty() && dechiffre(&t, &profils, p)));
+    let profonds = uniq(politiques.iter().map(|e| e.ou("ssl-ssh-profile", "")).filter(|p| !p.is_empty() && dechiffre(t, &profils, p)));
     for e in politiques {
         politique(&mut ir, e, &zones, &mut vips, &vgrp, &pools, &profonds);
     }
@@ -576,7 +604,7 @@ pub fn lire(texte: &str, vdom: &str) -> Ir {
     reseau::finir_fgt(&mut ir, &fgt);
     ir.verifier_refs();
     exceptions_utiles(&mut ir);
-    non_repris(&mut ir, &t, &secs);
+    non_repris(&mut ir, t, &secs);
     ir
 }
 
@@ -940,7 +968,7 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
         }
     }
     crate::utilisateurs::regle_fgt(ir, e, &mut r);
-    if e.est("internet-service", "enable") || e.est("internet-service-src", "enable") {
+    if (e.est("internet-service", "enable") || e.est("internet-service-src", "enable")) && !r.flags.iter().any(|f| f.msg.starts_with("Critère non repris : Internet Service")) {
         r.flag("manual", "Critère non repris : Internet Service.");
     }
     if e.est("service-negate", "enable") {

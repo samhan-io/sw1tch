@@ -23,6 +23,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 | Stormshield ⇄ FortiGate : règles, NAT, interfaces, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : BGP, OSPF et SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : accès distant (VPN SSL) | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
+| FortiGate à plusieurs VDOM → un Stormshield par VDOM | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 | SonicWall, Sophos, Palo Alto | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
@@ -90,6 +91,19 @@ Charger la conf de l'équipement cible, même presque vide (écran « Interfaces
 - Côté Stormshield, « Nom cible » attend le nom d'usage (`in`, `dmz1`), que citent les règles. Les commandes d'interfaces utilisent le nom système (`ethernet1`), retrouvé dans la conf cible.
 
 Sans conf cible, choisir le modèle (`--modele`) donne une liste tirée de la documentation des constructeurs et de [confs d'usine FortiOS](https://github.com/SpyL1nk/fortigate_default_config) : 84 modèles FortiGate F et G sur 113, et le SN2000. **Les 29 autres FortiGate n'ont que des informations partielles** : ils restent en saisie libre, et sont [à confirmer](https://github.com/samhan-io/sw1tch/issues/8). Pour les autres Stormshield, seuls quelques noms d'usage sont publiés, à vérifier sur l'équipement : le numéro `ethernetN` suit alors une règle générale, signalée dans le rapport. Les regroupements d'usine (`internal`, `lan`, `fortilink`) sont signalés quand ils sont connus : vérifier que les ports choisis sont libres. La conf cible, plus sûre, passe toujours avant le modèle.
+
+## FortiGate à plusieurs VDOM
+
+```
+sw1tch convertir fortigate-vdom.conf --sortie resultat
+```
+
+Chaque VDOM est converti pour **son propre Stormshield**, dans son dossier, avec son rapport. `synthese-vdom.csv` les résume. Les VDOM ne sont jamais réunis : les règles `any` de l'un s'appliqueraient au trafic des autres. `--vdom NOM` n'en convertit qu'un.
+
+- **Lien entre VDOM** (`vdom-link`, `npu0_vlink`) : à remplacer par un câble ou un VLAN entre les deux équipements. Le rapport donne les deux bouts et leurs adresses.
+- **Port partagé** : si un VDOM a un VLAN sur le port d'un autre, chaque équipement a besoin de son propre port.
+- **VDOM désactivé** : converti, mais signalé comme un risque (code de retour 2). Ne pas importer son dossier : ses règles s'appliqueraient.
+- Mode transparent, mode NGFW « policy-based », VDOM d'administration, VDOM vide et objets globaux (`g-…`) sont nommés dans la synthèse.
 
 ## pfSense et OPNsense vers FortiGate
 
