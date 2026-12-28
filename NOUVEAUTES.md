@@ -1,11 +1,28 @@
 # Nouveautés
 
-## À venir
+## 0.2.0 (28 décembre 2026)
 
-- VPN SSL FortiGate → F5 BIG-IP APM : profils SSL, serveurs LDAP et RADIUS et ACL en texte. La politique d'accès se construit à la main, avec les étapes fournies ; l'accès reste fermé en attendant. L'interface de sortie d'une politique devient les réseaux qui sont derrière, d'après les routes. Rien n'a été essayé sur un vrai BIG-IP.
-- Accès distant (VPN SSL) : FortiGate → Stormshield en VPN SSL ; Stormshield → FortiGate en IPsec IKEv2, car le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3. Le client est à changer sur chaque PC.
-- Une authentification qui ne se traduit pas laisse l'accès distant fermé, et le rapport dit pourquoi. Un second facteur exigé de tous ou d'un groupe ferme l'accès ; exigé d'un seul utilisateur, il est signalé, avec le code 2. Un contrôle du poste perdu est signalé « ACCÈS ÉLARGI ».
-- FortiGate : sections répétées et commandes `append`, `unset`, `delete`, `move` appliquées dans l'ordre. Un `next` ou un `end` manquant ne fait plus disparaître de règle : la suite est lue et le doute signalé, avec le code 2.
+L'accès distant : le VPN SSL se convertit, vers un autre pare-feu ou vers F5 APM.
+
+> **Version bêta.** Jamais testée sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
+
+**Accès distant (VPN SSL)**
+
+- FortiGate → Stormshield : il reste un VPN SSL.
+- Stormshield → FortiGate : il devient un IPsec IKEv2, car le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3. Le client est à changer sur chaque PC.
+- FortiGate → F5 BIG-IP APM : profils SSL, serveurs LDAP et RADIUS et ACL en texte. La politique d'accès se construit à la main, avec les étapes fournies ; l'accès reste fermé en attendant.
+- Vers F5 APM, l'interface de sortie d'une politique devient les réseaux qui sont derrière, d'après les routes.
+
+**Sécurité**
+
+- Une authentification qui ne se traduit pas laisse l'accès distant fermé, et le rapport dit pourquoi.
+- De pare-feu à pare-feu, un second facteur exigé de tous ou d'un groupe ferme l'accès. Exigé d'un seul utilisateur, il est signalé, avec le code 2.
+- De pare-feu à pare-feu, un contrôle du poste perdu est signalé « ACCÈS ÉLARGI ». Vers F5 APM, il bloque l'accès.
+
+**Lecture des confs FortiGate**
+
+- Sections répétées et commandes `append`, `unset`, `delete`, `move` appliquées dans l'ordre. Une politique définie deux fois garde la dernière version, comme sur l'équipement, et le doute est signalé : convertir deux confs séparément, pas dans le même fichier.
+- Une section entière collée par erreur au milieu d'une règle ne fait plus perdre les règles suivantes : elles sont lues, et le doute est signalé, avec le code 2.
 
 ## 0.1.1 (27 décembre 2026)
 

@@ -2,12 +2,12 @@
 
 ## Télécharger et lancer
 
-Dernière version : [0.1.1](https://github.com/samhan-io/sw1tch/releases/tag/v0.1.1). On peut aussi [compiler depuis les sources](../aide/compiler.md).
+Dernière version : [0.2.0](https://github.com/samhan-io/sw1tch/releases/tag/v0.2.0). On peut aussi [compiler depuis les sources](../aide/compiler.md).
 
 | Mac | Fichier |
 |---|---|
-| Puce Apple | `sw1tch-v0.1.1-macos-arm64.tar.gz` |
-| Processeur Intel | `sw1tch-v0.1.1-macos-x64.tar.gz` |
+| Puce Apple | `sw1tch-v0.2.0-macos-arm64.tar.gz` |
+| Processeur Intel | `sw1tch-v0.2.0-macos-x64.tar.gz` |
 
 Prendre aussi `SHA256SUMS`, sur la page [Releases](https://github.com/samhan-io/sw1tch/releases).
 
@@ -20,8 +20,8 @@ Prendre aussi `SHA256SUMS`, sur la page [Releases](https://github.com/samhan-io/
 2. Décompresser et lancer (sur un Mac Intel, remplacer `arm64` par `x64`) :
 
     ```sh
-    tar -xzf sw1tch-v0.1.1-macos-arm64.tar.gz
-    cd sw1tch-v0.1.1-macos-arm64
+    tar -xzf sw1tch-v0.2.0-macos-arm64.tar.gz
+    cd sw1tch-v0.2.0-macos-arm64
     ./sw1tch
     ```
 

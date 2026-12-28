@@ -4,10 +4,6 @@
 
     Avant l'ouverture, essayer un compte de chaque groupe, et un compte sans droit.
 
-!!! note "Après la v0.1.1"
-
-    Pas encore dans la version à télécharger. En attendant la prochaine, [compiler depuis les sources](../aide/compiler.md).
-
 | Sens | Résultat | Fichier |
 |---|---|---|
 | FortiGate vers Stormshield | VPN SSL | `stormshield-acces-distant.txt` |

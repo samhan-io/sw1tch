@@ -4,10 +4,6 @@
 
     L'accès reste fermé tant que les étapes ne sont pas faites à la main.
 
-!!! note "Après la v0.1.1"
-
-    Pas encore dans la version à télécharger. En attendant la prochaine, [compiler depuis les sources](../aide/compiler.md).
-
 ```
 sw1tch apm exemples/fortigate-vpn-ssl.txt --sortie pour-apm
 ```
