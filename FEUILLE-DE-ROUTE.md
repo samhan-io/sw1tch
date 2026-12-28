@@ -54,7 +54,7 @@ Accès distant, dans l'interface et en ligne de commande.
 
 | Fonction | Avancement | Contenu |
 |---|---|---|
-| Ports des modèles FortiGate F et G | 71 modèles sur 113 | **À corriger : 42 modèles sans noms de ports confirmés.** sw1tch ne propose pas leurs ports. Liste et façon d'aider : [ticket&nbsp;8](https://github.com/samhan-io/sw1tch/issues/8). |
+| Ports des modèles FortiGate F et G | 84 modèles sur 113 | **À corriger : 29 modèles sans noms de ports confirmés.** sw1tch ne propose pas leurs ports. Liste et façon d'aider : [ticket&nbsp;8](https://github.com/samhan-io/sw1tch/issues/8). |
 
 ## En attente d'un fichier de test
 

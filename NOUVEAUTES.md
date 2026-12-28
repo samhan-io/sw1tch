@@ -1,5 +1,10 @@
 # Nouveautés
 
+## À venir
+
+- Ports proposés pour 13 modèles FortiGate de plus (40F-3G4G, 80F-POE, FortiWiFi 40F, 60F, 80F-2R…), d'après les confs d'usine de FortiOS 7.4.1 : 84 modèles F et G sur 113. Les regroupements d'usine (`internal`, `lan`) sont signalés sur 13 autres modèles : leurs ports sont à libérer avant l'import.
+- Le modem cellulaire (`wwan`) n'est jamais présenté comme un port réseau ordinaire.
+
 ## 0.2.1 (28 décembre 2026)
 
 Correction conseillée à tous ceux qui convertissent une conf FortiGate. Défauts trouvés avec une vraie conf FortiOS 7.6.

@@ -66,7 +66,7 @@ pub fn lire(table: &str, fgt: bool) -> Vec<Modele> {
             nom: if fgt { sys.clone() } else { de(&noms, &sys).or_else(|| nom_usine(&sys)).unwrap_or(sys.clone()) },
             genre: TypeIf::Port, quoi: "Port".into(), wan: wan.contains(&sys),
             membre: groupes.iter().find(|g| g.1.contains(&sys)).map(|g| g.0.clone()),
-            reserve: if admin(&sys) { Some(ADMIN) } else if fortilink.contains(&sys) { Some("souvent réservé à FortiLink") } else { None },
+            reserve: if admin(&sys) { Some(ADMIN) } else if fortilink.contains(&sys) { Some("souvent réservé à FortiLink") } else if fgt && sys == "wwan" { Some("modem cellulaire 3G/4G, pas un port réseau") } else { None },
             sys: if fgt { String::new() } else { sys }, ..Default::default()
         }).collect();
         ports.sort_by_key(|p| p.reserve == Some(ADMIN));

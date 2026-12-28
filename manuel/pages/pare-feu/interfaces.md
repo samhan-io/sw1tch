@@ -53,7 +53,7 @@ ATTENTION : 1 interface(s) sans port valable sur la cible (absent, ou donné deu
 sw1tch convertir exemples/fortigate.txt --modele SN2000 --sortie resultat-sn
 ```
 
-Les listes viennent de la documentation des constructeurs : 71 modèles FortiGate F et G sur 113, et le SN2000. Les autres restent en saisie libre ([ticket 8](https://github.com/samhan-io/sw1tch/issues/8)). La conf cible, plus sûre, passe toujours avant le modèle.
+Les listes viennent de la documentation des constructeurs et de confs d'usine FortiOS : 84 modèles FortiGate F et G sur 113, et le SN2000. Les autres restent en saisie libre ([ticket 8](https://github.com/samhan-io/sw1tch/issues/8)). La conf cible, plus sûre, passe toujours avant le modèle.
 
 ## Ce qui est repris
 

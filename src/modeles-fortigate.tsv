@@ -1,13 +1,14 @@
 # Relevé le 27/12/2026 dans la documentation de Fortinet (docs.fortinet.com). Ports donnés seulement quand leur nom FortiOS est écrit.
+# Complété le 28/12/2026 avec les confs d'usine de FortiOS 7.4.1 réunies dans github.com/SpyL1nk/fortigate_default_config (licence Apache 2.0) : 13 modèles, et les regroupements d'usine de 52 modèles.
 modele	confiance	ports	wan	ha_mgmt	regroupements_par_defaut
 FG-30G	confirmé	wan,lan1,lan2,a	wan		fortilink=a
 FG-31G	partiel				
 FWF-30G	partiel				
 FWF-31G	partiel				
-FG-40F	confirmé	wan,lan1,lan2,lan3,a	wan		fortilink=a
-FG-40F-3G4G	partiel				
-FWF-40F	partiel				
-FWF-40F-3G4G	partiel				
+FG-40F	confirmé	wan,lan1,lan2,lan3,a	wan		lan=lan1-lan3;fortilink=a
+FG-40F-3G4G	confirmé	wan,lan1-lan3,a,wwan	wan		lan=lan1-lan3;fortilink=a
+FWF-40F	confirmé	wan,lan1-lan3,a	wan		lan=lan1-lan3;fortilink=a
+FWF-40F-3G4G	confirmé	wan,lan1-lan3,a,wwan	wan		lan=lan1-lan3;fortilink=a
 FG-50G	confirmé	wan,lan1,lan2,lan3,a	wan		fortilink=a
 FG-51G	confirmé	wan,lan1,lan2,lan3,a	wan		fortilink=a
 FWF-50G	partiel				
@@ -21,12 +22,12 @@ FG-50G-SFP	partiel
 FWF-50G-SFP	partiel				
 FG-50G-SFP-POE	partiel				
 FG-51G-SFP-POE	partiel				
-FG-60F	confirmé	wan1,wan2,dmz,internal1-internal5,a,b	wan1,wan2		fortilink=a,b
-FG-61F	confirmé	wan1,wan2,dmz,internal1-internal5,a,b	wan1,wan2		fortilink=a,b
-FWF-60F	partiel				
-FWF-61F	partiel				
-FG-70F	confirmé	wan1,wan2,dmz,internal1-internal5,a,b	wan1,wan2		fortilink=a,b
-FG-71F	confirmé	wan1,wan2,dmz,internal1-internal5,a,b	wan1,wan2		fortilink=a,b
+FG-60F	confirmé	wan1,wan2,dmz,internal1-internal5,a,b	wan1,wan2		internal=internal1-internal5;fortilink=a,b
+FG-61F	confirmé	wan1,wan2,dmz,internal1-internal5,a,b	wan1,wan2		internal=internal1-internal5;fortilink=a,b
+FWF-60F	confirmé	wan1,wan2,dmz,internal1-internal5,a,b	wan1,wan2		internal=internal1-internal5;fortilink=a,b
+FWF-61F	confirmé	wan1,wan2,dmz,internal1-internal5,a,b	wan1,wan2		internal=internal1-internal5;fortilink=a,b
+FG-70F	confirmé	wan1,wan2,dmz,internal1-internal5,a,b	wan1,wan2		internal=internal1-internal5;fortilink=a,b
+FG-71F	confirmé	wan1,wan2,dmz,internal1-internal5,a,b	wan1,wan2		internal=internal1-internal5;fortilink=a,b
 FG-70G	confirmé	wan1,wan2,port1-port6,a,b	wan1,wan2		fortilink=a,b
 FG-71G	confirmé	wan1,wan2,port1-port6,a,b	wan1,wan2		fortilink=a,b
 FG-70G-POE	partiel				
@@ -34,26 +35,26 @@ FG-71G-POE	partiel
 FWF-70G	partiel				
 FWF-71G	partiel				
 FWF-70G-POE	partiel				
-FG-80F	confirmé	wan1,wan2,internal1-internal6,a,b	wan1,wan2		fortilink=a,b
-FG-81F	confirmé	wan1,wan2,internal1-internal6,a,b	wan1,wan2		fortilink=a,b
+FG-80F	confirmé	wan1,wan2,internal1-internal6,a,b	wan1,wan2		internal=internal1-internal6;fortilink=a,b
+FG-81F	confirmé	wan1,wan2,internal1-internal6,a,b	wan1,wan2		internal=internal1-internal6;fortilink=a,b
 FG-80F-BP	confirmé	wan1,wan2,internal1-internal6,a,b	wan1,wan2		internal=internal1; fortilink=a,b
-FG-80F-POE	partiel				
-FG-81F-POE	partiel				
+FG-80F-POE	confirmé	wan1,wan2,internal1-internal6,a,b	wan1,wan2		internal=internal1-internal6;fortilink=a,b
+FG-81F-POE	confirmé	wan1,wan2,internal1-internal6,a,b	wan1,wan2		internal=internal1-internal6;fortilink=a,b
 FG-80F-DSL	partiel				
-FWF-80F-2R	partiel				
-FWF-81F-2R	partiel				
-FWF-81F-2R-POE	partiel				
+FWF-80F-2R	confirmé	wan1,wan2,internal1-internal6,a,b,aplink1,aplink2	wan1,wan2		internal=internal1-internal6;aplink=aplink1,aplink2;fortilink=a,b
+FWF-81F-2R	confirmé	wan1,wan2,internal1-internal6,a,b,aplink1,aplink2	wan1,wan2		internal=internal1-internal6;aplink=aplink1,aplink2;fortilink=a,b
+FWF-81F-2R-POE	confirmé	wan1,wan2,internal1-internal6,a,b,aplink1,aplink2	wan1,wan2		internal=internal1-internal6;aplink=aplink1,aplink2;fortilink=a,b
 FWF-80F-2R-3G4G-DSL	partiel				
 FWF-81F-2R-3G4G-DSL	partiel				
-FWF-81F-2R-3G4G-POE	partiel				
+FWF-81F-2R-3G4G-POE	confirmé	wan1,wan2,internal1-internal6,a,b,aplink1,aplink2,wwan	wan1,wan2		internal=internal1-internal6;aplink=aplink1,aplink2;fortilink=a,b
 FG-90G	confirmé	wan1,wan2,port1-port6,a,b	wan1,wan2		fortilink=a,b
 FG-91G	confirmé	wan1,wan2,port1-port6,a,b	wan1,wan2		fortilink=a,b
-FG-100F	confirmé	dmz,mgmt,wan1,wan2,ha1,ha2,port1-port12,x1,x2,port13-port20	wan1,wan2	mgmt,ha1,ha2	fortilink=x1,x2
-FG-101F	confirmé	dmz,mgmt,wan1,wan2,ha1,ha2,port1-port12,x1,x2,port13-port20	wan1,wan2	mgmt,ha1,ha2	fortilink=x1,x2
+FG-100F	confirmé	dmz,mgmt,wan1,wan2,ha1,ha2,port1-port12,x1,x2,port13-port20	wan1,wan2	mgmt,ha1,ha2	lan=port1-port20;fortilink=x1,x2
+FG-101F	confirmé	dmz,mgmt,wan1,wan2,ha1,ha2,port1-port12,x1,x2,port13-port20	wan1,wan2	mgmt,ha1,ha2	lan=port1-port20;fortilink=x1,x2
 FG-120G	confirmé	ha,mgmt,port1-port16,x1-x4,port17-port24		ha,mgmt	fortilink=x1-x4
 FG-121G	confirmé	ha,mgmt,port1-port16,x1-x4,port17-port24		ha,mgmt	fortilink=x1-x4
-FG-200F	confirmé	ha,mgmt,port1-port16,x1-x4,port17-port24		ha,mgmt	fortilink=x3,x4
-FG-201F	confirmé	ha,mgmt,port1-port16,x1-x4,port17-port24		ha,mgmt	fortilink=x3,x4
+FG-200F	confirmé	ha,mgmt,port1-port16,x1-x4,port17-port24		ha,mgmt	lan=port1-port16;fortilink=x3,x4
+FG-201F	confirmé	ha,mgmt,port1-port16,x1-x4,port17-port24		ha,mgmt	lan=port1-port16;fortilink=x3,x4
 FG-200G	confirmé	ha,mgmt,port1-port16,x1-x8,port17-port20		ha,mgmt	fortilink=x1,x2
 FG-201G	confirmé	ha,mgmt,port1-port16,x1-x8,port17-port20		ha,mgmt	fortilink=x1,x2
 FG-400F	confirmé	ha,mgmt,port1-port24,x1-x8		ha,mgmt	fortilink=x1,x2
@@ -102,14 +103,14 @@ FG-6501F	confirmé	mgmt1,mgmt2,mgmt3,ha1,ha2,port1-port28		mgmt1,mgmt2,mgmt3,ha1
 FG-7081F	partiel				
 FG-7121F	partiel				
 FGR-50G-5G	partiel				
-FGR-60F	confirmé	internal1-internal4,wan1,wan2	wan1,wan2		internal=internal4
-FGR-60F-3G4G	partiel				
+FGR-60F	confirmé	internal1-internal4,wan1,wan2	wan1,wan2		internal=internal1-internal4
+FGR-60F-3G4G	confirmé	wan1,wan2,wwan,internal1-internal4	wan1,wan2		internal=internal1-internal4
 FGR-60G	confirmé	lan1-lan4,wan1,wan2,sfp1,sfp2	wan1,wan2		internal=lan1,lan2
 FGR-60G-5G	partiel				
 FGR-60G-M12	confirmé	lan1-lan4,wan1,wan2,sfp1,sfp2	wan1,wan2		internal=lan1,lan2
 FGR-60G-5G-M12	partiel				
-FGR-70F	confirmé	lan1-lan4,wan1,wan2,sfp1,sfp2	wan1,wan2		internal=lan3,lan4
-FGR-70F-3G4G	partiel				
+FGR-70F	confirmé	lan1-lan4,wan1,wan2,sfp1,sfp2	wan1,wan2		lan=lan1-lan4,sfp1,sfp2
+FGR-70F-3G4G	confirmé	sfp1,sfp2,wan1,wan2,lan1-lan4,wwan			lan=lan1-lan4,sfp1,sfp2
 FGR-70G	confirmé	lan1-lan4,wan1,wan2,sfp1,sfp2	wan1,wan2		internal=lan1,lan2
 FGR-70G-5G	confirmé	lan1-lan4,wan1,wan2,sfp1,sfp2	wan1,wan2		internal=lan1,lan2
 FGR-70G-5G-Dual	confirmé	lan1-lan4,wan1,wan2,sfp1,sfp2	wan1,wan2		internal=lan1,lan2

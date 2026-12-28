@@ -343,7 +343,7 @@ fn table_stormshield_embarquee() {
 #[test]
 fn table_fortigate_embarquee() {
     let l = modeles::tous(true);
-    assert_eq!((l.len(), l.iter().filter(|m| m.confirme).count()), (113, 71));
+    assert_eq!((l.len(), l.iter().filter(|m| m.confirme).count()), (113, 84));
     assert!(l.iter().filter(|m| m.confirme).all(|m| m.cible().is_some()));
     assert!(l.iter().filter(|m| !m.confirme).all(|m| m.cible().is_none() && m.ports.is_empty()));
     let c = modeles::trouver(&l, "60F").unwrap().cible().unwrap();
@@ -354,6 +354,12 @@ fn table_fortigate_embarquee() {
     // Variantes citées par leur page officielle ; les châssis à modules restent à confirmer.
     assert!(modeles::trouver(&l, "3801G").unwrap().cible().unwrap().port("port22").is_some());
     assert!(modeles::trouver(&l, "7081F").unwrap().cible().is_none());
+    // Lus dans les confs d'usine : ports, côté WAN, regroupements et modem.
+    let c = modeles::trouver(&l, "FWF-81F-2R-3G4G-POE").unwrap().cible().unwrap();
+    assert!(c.port("wan2").unwrap().wan && c.port("internal6").unwrap().membre.as_deref() == Some("internal") && c.port("aplink1").unwrap().membre.as_deref() == Some("aplink"));
+    assert!(c.port("wwan").unwrap().reserve.is_some_and(|m| m.contains("modem")));
+    let lan = |m: &str, p: &str| modeles::trouver(&l, m).unwrap().cible().unwrap().port(p).unwrap().membre.clone();
+    assert_eq!((lan("100F", "port20").as_deref(), lan("60F", "internal1").as_deref(), lan("FGR-70F", "sfp2").as_deref()), (Some("lan"), Some("internal"), Some("lan")));
     // Les ports d'administration passent en dernier.
     let c = modeles::trouver(&l, "4200F").unwrap().cible().unwrap();
     assert_eq!(c.ports[0].nom, "port1");
@@ -366,7 +372,7 @@ fn option_modele() {
     let r = convertir(&t, false, &o("FortiGate-60F"));
     assert!(avis(&r, "in").contains("souvent réservé à FortiLink"));
     assert_eq!(r.ports_fautifs(), 0);
-    let r = convertir(&t, false, &o("FWF-60F"));
+    let r = convertir(&t, false, &o("FWF-70G"));
     assert!(r.avis.is_empty() && r.rapport().contains("non confirmés par la documentation"));
     // Modèle inconnu : comme sans modèle.
     let r = convertir(&t, false, &o("30E"));
