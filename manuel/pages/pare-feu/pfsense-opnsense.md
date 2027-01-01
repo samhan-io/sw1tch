@@ -47,7 +47,7 @@ VPN des postes nomades, OpenVPN et WireGuard (à refaire ; leurs réseaux lus so
 
 !!! warning "À confirmer avec un vrai export"
 
-    Absent de la version 0.3.0, prévu dans la suivante. Codé d'après le code source public, jamais essayé sur un vrai FortiGate.
+    Codé d'après le code source public, jamais essayé sur un vrai FortiGate.
 
 Formats lus : `phase1` et `phase2` de pfSense, ancien format et Swanctl d'OPNsense. La clé n'est jamais recopiée : le champ reste vide, à saisir.
 

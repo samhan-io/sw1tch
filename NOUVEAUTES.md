@@ -1,6 +1,6 @@
 # Nouveautés
 
-## À venir
+## 0.4.0 (1er janvier 2027)
 
 **FortiGate vers FortiGate : nouveau modèle ou nouvelle version de FortiOS**
 

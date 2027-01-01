@@ -219,7 +219,7 @@ tbody td{border-left:4px solid var(--line)}
 <div class="w">
 <h1>Convertir un pare‑feu ou un load balancer vers une autre marque</h1>
 <div class="intro">
-<p>Pare-feu : Stormshield SNS et FortiGate, dans les deux sens ; pfSense, OPNsense et Palo Alto vers FortiGate. Load balancer : HAProxy, nginx et Apache vers F5 LTM et FortiADC. Accès distant : VPN SSL FortiGate vers F5 APM, en partie à la main. FortiGate vers un autre FortiGate, dans la prochaine version. Tout se passe sur votre PC.</p>
+<p>Pare-feu : Stormshield SNS et FortiGate, dans les deux sens ; pfSense, OPNsense et Palo Alto vers FortiGate. Load balancer : HAProxy, nginx et Apache vers F5 LTM et FortiADC. Accès distant : VPN SSL FortiGate vers F5 APM, en partie à la main. FortiGate vers un autre FortiGate. Tout se passe sur votre PC.</p>
 <div class="actions">
 <a class="btn pri" href="https://github.com/samhan-io/sw1tch">Voir sur GitHub</a>
 <a class="btn" href="#demo">Essayer la démo</a>
@@ -375,7 +375,7 @@ tbody td{border-left:4px solid var(--line)}
 <tr style="--bad:var(--acc)"><th scope="row">FortiGate vers Stormshield</th><td>Sauvegarde <code>.conf</code> ou <code>show full-configuration</code></td><td>Commandes CLI, objets en CSV</td></tr>
 <tr style="--bad:var(--acc)"><th scope="row">pfSense ou OPNsense vers FortiGate</th><td>Sauvegarde <code>config.xml</code>, non chiffrée</td><td>Script FortiOS</td></tr>
 <tr style="--bad:var(--acc)"><th scope="row">Palo Alto vers FortiGate</th><td>Fichier <code>running-config.xml</code> du pare-feu</td><td>Script FortiOS</td></tr>
-<tr style="--bad:var(--acc)"><th scope="row">FortiGate vers FortiGate (prochaine version)</th><td>Sauvegarde <code>.conf</code> ou <code>show full-configuration</code></td><td><code>fortigate.conf</code></td></tr>
+<tr style="--bad:var(--acc)"><th scope="row">FortiGate vers FortiGate</th><td>Sauvegarde <code>.conf</code> ou <code>show full-configuration</code></td><td><code>fortigate.conf</code></td></tr>
 <tr style="--bad:var(--acc)"><th scope="row">HAProxy vers F5 LTM ou FortiADC</th><td>Fichier <code>haproxy.cfg</code>, dans l'interface ou en ligne de commande</td><td>Conf <code>tmsh</code> pour F5, script CLI pour FortiADC</td></tr>
 <tr style="--bad:var(--acc)"><th scope="row">nginx ou Apache vers F5 LTM ou FortiADC</th><td>Fichier <code>nginx.conf</code> ou <code>httpd.conf</code> et ceux qu'il inclut, dans l'interface ou en ligne de commande</td><td>Conf <code>tmsh</code> pour F5, script CLI pour FortiADC</td></tr>
 </tbody>
@@ -387,10 +387,10 @@ tbody td{border-left:4px solid var(--line)}
 <li>Règles de filtrage, NAT source et destination</li>
 <li>Routes statiques</li>
 <li>VLAN, agrégats (LACP, redondant), loopbacks, avec leurs adresses</li>
-<li>Tunnels IPsec site à site, avec leurs réglages (entre Stormshield et FortiGate ; depuis pfSense, OPNsense et Palo Alto dans la prochaine version)</li>
+<li>Tunnels IPsec site à site, avec leurs réglages (entre Stormshield et FortiGate ; depuis pfSense, OPNsense et Palo Alto vers FortiGate)</li>
 <li>Utilisateurs, groupes, serveurs LDAP et RADIUS, sans aucun mot de passe</li>
 <li>Accès distant : VPN SSL FortiGate vers Stormshield, VPN SSL Stormshield vers IPsec IKEv2 (client à changer sur chaque PC)</li>
-<li>FortiGate vers un autre modèle ou une autre version de FortiOS (prochaine version)</li>
+<li>FortiGate vers un autre modèle ou une autre version de FortiOS</li>
 <li>Audit de la source : règles masquées ou redondantes, services exposés, objets inutilisés</li>
 </ul>
 </div>
@@ -422,9 +422,9 @@ tbody td{border-left:4px solid var(--line)}
 <li><strong>BGP et OSPF en IPv4</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés.</span></li>
 <li><strong>SD-WAN</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main.</span></li>
 <li><strong>Conf FortiGate à plusieurs VDOM, converties ensemble</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Un Stormshield par VDOM, sans fusion. Les liens entre VDOM, les ports partagés et le mode transparent sont signalés, à refaire à la main.</span></li>
-<li><strong>pfSense et OPNsense → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Lecture et conversion codées d'après le code source public, à confirmer avec un vrai export. <b>Fichier utile :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. Serveurs et relais DHCP repris. Dans la prochaine version, tunnels IPsec site à site, par politique et routés (VTI) : la clé est à saisir. Postes nomades, OpenVPN et WireGuard sont à refaire, leurs réseaux lus sont bloqués. IPv6 non repris.</span></li>
-<li><strong>Palo Alto → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></span><span>3 sur 5</span></span><span class="quoi">Règles, objets, zones, NAT, interfaces et routes. Essayé sur des exemples publiés par l'éditeur, à confirmer avec un vrai export. Dans la prochaine version, tunnels IPsec site à site, jamais essayés sur un vrai équipement : la clé est à saisir. <b>Fichier utile :</b> <code>running-config.xml</code>, et l'export <i>device state</i> si Panorama gère le pare-feu. Applications sans port sûr, utilisateurs et catégories d'URL : signalés « accès élargi ».</span></li>
-<li><strong>FortiGate → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></span><span>3 sur 5</span></span><span class="quoi">Nouveau modèle ou nouvelle version de FortiOS. Absent de la version 0.3.0, prévu dans la suivante. Jamais importé sur un vrai FortiGate. HA, commutateur matériel, FortiSwitch, points d'accès, FortiToken, Security Fabric et licences sont à refaire.</span></li>
+<li><strong>pfSense et OPNsense → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Lecture et conversion codées d'après le code source public, à confirmer avec un vrai export. <b>Fichier utile :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. Serveurs et relais DHCP repris. Tunnels IPsec site à site repris, par politique et routés (VTI) : la clé est à saisir. Postes nomades, OpenVPN et WireGuard sont à refaire, leurs réseaux lus sont bloqués. IPv6 non repris.</span></li>
+<li><strong>Palo Alto → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></span><span>3 sur 5</span></span><span class="quoi">Règles, objets, zones, NAT, interfaces et routes. Essayé sur des exemples publiés par l'éditeur, à confirmer avec un vrai export. Tunnels IPsec site à site repris, jamais essayés sur un vrai équipement : la clé est à saisir. <b>Fichier utile :</b> <code>running-config.xml</code>, et l'export <i>device state</i> si Panorama gère le pare-feu. Applications sans port sûr, utilisateurs et catégories d'URL : signalés « accès élargi ».</span></li>
+<li><strong>FortiGate → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></span><span>3 sur 5</span></span><span class="quoi">Nouveau modèle ou nouvelle version de FortiOS. Jamais importé sur un vrai FortiGate. HA, commutateur matériel, FortiSwitch, points d'accès, FortiToken, Security Fabric et licences sont à refaire.</span></li>
 <li><strong>HAProxy → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. Il manque : un essai sur un vrai équipement. Les pages protégées par mot de passe sont bloquées, à refaire à la main.</span></li>
 <li><strong>nginx et Apache → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></span><span>3 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. Il manque : un essai sur un vrai équipement. Les fichiers servis sur place et les réécritures internes de chemin sont refusés, à refaire à la main.</span></li>
 <li><strong>Accès distant : VPN SSL FortiGate → F5 APM</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></span><span>3 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. La politique d'accès se construit à la main, avec les étapes fournies, et l'accès reste fermé en attendant. Comptes locaux, second facteur et contrôle du poste sont à refaire. L'interface de sortie devient les réseaux qui sont derrière, d'après les routes. Rien n'a été essayé sur un vrai BIG-IP.</span></li>
@@ -473,7 +473,7 @@ tbody td{border-left:4px solid var(--line)}
 <section id="demarrer">
 <div class="w">
 <h2>Démarrer</h2>
-<p class="lead">Un seul programme, pour Windows, Linux et macOS. Rien à installer : <a href="https://github.com/samhan-io/sw1tch/releases/tag/v0.3.0">télécharger la version 0.3.0</a>.</p>
+<p class="lead">Un seul programme, pour Windows, Linux et macOS. Rien à installer : <a href="https://github.com/samhan-io/sw1tch/releases/tag/v0.4.0">télécharger la version 0.4.0</a>.</p>
 <ol class="etapes">
 <li>Décompresser l'archive de son système. Les programmes ne sont pas signés : Windows et macOS affichent un avertissement. Le <a href="https://github.com/samhan-io/sw1tch/blob/main/docs/installer.md">guide d'installation</a> explique quoi faire, et comment vérifier la somme SHA-256.</li>
 <li>Lancer <code>sw1tch</code> : l'interface s'ouvre dans le navigateur.</li>
@@ -483,7 +483,7 @@ tbody td{border-left:4px solid var(--line)}
 </ol>
 <p>En ligne de commande, le sens est reconnu tout seul :</p>
 <pre class="cmd" tabindex="0">sw1tch convertir objets.csv regles.csv --interfaces interfaces.txt --sortie resultat</pre>
-<p>Pour changer de FortiGate ou de version de FortiOS (prochaine version) :</p>
+<p>Pour changer de FortiGate ou de version de FortiOS :</p>
 <pre class="cmd" tabindex="0">sw1tch convertir ancien.conf --vers fortigate --cible nouveau.conf --sortie resultat</pre>
 <p class="apres">Le pas à pas et toutes les options sont dans <a href="manuel/">le manuel</a>.</p>
 </div>
@@ -503,7 +503,7 @@ tbody td{border-left:4px solid var(--line)}
 <li>Une règle liée à un utilisateur garde sa condition, ou est signalée en accès élargi. L'authentification est à finir à la main : secrets, portail captif, agents SSO.</li>
 <li>Les noms d'algorithmes IPsec Stormshield sont à contrôler après l'import.</li>
 <li>Vers FortiGate, la version visée est la version recommandée par le constructeur, selon une liste datée du 26/12/2026. Une autre branche est signalée.</li>
-<li>FortiGate vers FortiGate (prochaine version) : les secrets reconnus sont retirés, la liste à ressaisir est dans le rapport. Jamais importé sur un vrai FortiGate.</li>
+<li>FortiGate vers FortiGate : les secrets reconnus sont retirés, la liste à ressaisir est dans le rapport. Jamais importé sur un vrai FortiGate.</li>
 </ul>
 <p class="apres">La liste complète est dans le <a href="https://github.com/samhan-io/sw1tch">README</a>. Le plus utile pour aider : des confs de maquette, sans aucun secret.</p>
 </div>

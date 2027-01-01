@@ -32,7 +32,7 @@ Le sens est reconnu tout seul. Plusieurs fichiers peuvent être donnés.
 
 ### `--vers CIBLE`
 
-`fortigate` ou `stormshield`. Utile pour une conf FortiGate, convertie vers Stormshield sans cette option. Avec `fortigate` : [FortiGate vers FortiGate](../pare-feu/fortigate-fortigate.md), absent de la version 0.3.0, prévu dans la suivante. `--vdom` est alors refusé.
+`fortigate` ou `stormshield`. Utile pour une conf FortiGate, convertie vers Stormshield sans cette option. Avec `fortigate` : [FortiGate vers FortiGate](../pare-feu/fortigate-fortigate.md). `--vdom` est alors refusé.
 
 ```
 sw1tch convertir ancien.conf --vers fortigate --cible nouveau.conf --sortie ref-fgt

@@ -4,8 +4,8 @@ Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
-- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense, Palo Alto → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN. Depuis pfSense, OPNsense et Palo Alto, le routage dynamique n'est pas repris. La reprise des tunnels IPsec depuis pfSense, OPNsense et Palo Alto est absente de la version 0.3.0, prévue dans la suivante.
-- **FortiGate → FortiGate** : changement de modèle ou de version de FortiOS. Absent de la version 0.3.0, prévu dans la suivante.
+- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense, Palo Alto → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN. Depuis pfSense, OPNsense et Palo Alto, le routage dynamique n'est pas repris.
+- **FortiGate → FortiGate** : changement de modèle ou de version de FortiOS.
 - **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 - **Accès distant** : **VPN SSL FortiGate → F5 APM** (BIG-IP). Les objets sortent en texte ; la politique d'accès se construit à la main, avec les étapes fournies.
 
@@ -25,7 +25,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 | Stormshield ⇄ FortiGate : BGP, OSPF et SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : accès distant (VPN SSL) | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | FortiGate à plusieurs VDOM → un Stormshield par VDOM | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
-| FortiGate → FortiGate : changement de modèle ou de version de FortiOS | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Dans la prochaine version, en bêta, jamais importé sur un vrai FortiGate |
+| FortiGate → FortiGate : changement de modèle ou de version de FortiOS | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | En bêta, jamais importé sur un vrai FortiGate |
 | pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes, DHCP, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 | Palo Alto → FortiGate : règles, objets, NAT, zones, interfaces, routes, IPsec | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | En bêta, essayé sur des exemples publiés par l'éditeur, à confirmer avec un vrai export |
@@ -42,7 +42,7 @@ Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai s
 
 ## Utilisation
 
-1. [Télécharger sw1tch](https://github.com/samhan-io/sw1tch/releases/tag/v0.3.0) pour Windows, Linux ou macOS ([guide d'installation](docs/installer.md)), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
+1. [Télécharger sw1tch](https://github.com/samhan-io/sw1tch/releases/tag/v0.4.0) pour Windows, Linux ou macOS ([guide d'installation](docs/installer.md)), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
 2. Ouvrir ses fichiers, coller une conf, ou cliquer sur « Charger l'exemple ».
 3. Compléter le tableau des interfaces (nom cible des ports physiques, adresse et côté WAN), puis convertir à nouveau. Pour choisir les ports dans une liste, charger la conf de l'équipement cible, ou choisir son modèle.
 4. Relire les règles « À vérifier » et « À la main », puis télécharger le résultat.
@@ -61,7 +61,7 @@ Le sens est reconnu tout seul. Ajouter `--cible cible.conf` pour contrôler les 
 | FortiGate → Stormshield | Sauvegarde `.conf` ou `show full-configuration` | Commandes CLI, objets en CSV |
 | pfSense, OPNsense → FortiGate | Sauvegarde `config.xml`, non chiffrée | Script FortiOS |
 | Palo Alto → FortiGate | `running-config.xml` du pare-feu | Script FortiOS |
-| FortiGate → FortiGate (prochaine version) | Sauvegarde `.conf` ou `show full-configuration` | `fortigate.conf` |
+| FortiGate → FortiGate | Sauvegarde `.conf` ou `show full-configuration` | `fortigate.conf` |
 
 Les interfaces sortent dans un fichier à part : `fortigate-interfaces.conf` ou `stormshield-interfaces.txt`. L'importer avant les règles, après l'avoir relu. Les tunnels IPsec ont aussi leur fichier (`fortigate-vpn.conf` ou `stormshield-vpn.txt`), à importer après les interfaces, et avant les routes et les règles.
 
@@ -101,7 +101,7 @@ Sans conf cible, choisir le modèle (`--modele`) donne une liste tirée de la do
 
 ## FortiGate vers FortiGate
 
-Pour changer de modèle ou de version de FortiOS. Absent de la version 0.3.0, prévu dans la suivante.
+Pour changer de modèle ou de version de FortiOS.
 
 ```
 sw1tch convertir ancien.conf --vers fortigate --cible nouveau.conf --sortie resultat
@@ -137,8 +137,6 @@ Repris : objets et groupes, zones, interfaces, routes statiques d'une table de r
 
 ### Tunnels IPsec de Palo Alto
 
-Absent de la version 0.3.0, prévu dans la suivante.
-
 Les tunnels IPsec site à site sont repris vers FortiGate. **Jamais essayé sur un vrai équipement.**
 
 - **Réglages lus.** IKEv1, IKEv2 et « IKEv2 préféré » (écrit en IKEv2 seul), correspondant par adresse ou par nom, identités, DPD, profils IKE et ESP, PFS, durées de vie, anti-rejeu, proxy-ID avec protocole et ports.
@@ -170,8 +168,6 @@ Repris : interfaces (VLAN, agrégats, ponts, PPPoE, adresses virtuelles), alias,
 - Non repris, mais signalés : service DNS, DHCP en IPv6, IPv6, QoS, extensions. Ces fichiers ne vont pas vers Stormshield, et le masquage les refuse.
 
 ### Tunnels IPsec de pfSense et d'OPNsense
-
-Absent de la version 0.3.0, prévu dans la suivante.
 
 Les tunnels par politique et les tunnels routés (VTI) sont repris vers FortiGate. Formats lus : `phase1` et `phase2` de pfSense, ancien format et Swanctl d'OPNsense. **Codé d'après le code source public, à confirmer avec un vrai export, jamais essayé sur un vrai FortiGate.**
 

@@ -41,7 +41,7 @@ Plusieurs vsys : un seul est converti, le premier. `--vdom vsys2` en choisit un 
 | Règles par défaut | Ouvert dans une même zone, fermé entre zones, ou selon les réglages modifiés |
 | NAT | Source par interface ou pool, redirections, statique dans les deux sens, exceptions. Une règle dont le NAT source change selon le flux est découpée |
 | Routes statiques | D'un seul routeur virtuel, celui qui a le plus d'interfaces. S'il y en a d'autres : risque, code 2 |
-| Tunnels IPsec site à site | Absent de la version 0.3.0, prévu dans la suivante. Voir plus bas |
+| Tunnels IPsec site à site | Repris, clé à saisir. Voir plus bas |
 
 ## Ce qui ne l'est pas
 
@@ -53,7 +53,7 @@ Les routes par un tunnel non repris, et le réseau de son interface, sont écrit
 
 !!! warning "Jamais essayé sur un vrai équipement"
 
-    Absent de la version 0.3.0, prévu dans la suivante.
+    Tout relire avant la mise en service.
 
 | Élément | Ce que fait sw1tch |
 |---|---|

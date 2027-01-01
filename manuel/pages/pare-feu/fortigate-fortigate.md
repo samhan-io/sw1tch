@@ -2,7 +2,7 @@
 
 !!! warning "Version bêta, aucun import essayé sur un vrai FortiGate"
 
-    Absent de la version 0.3.0, prévu dans la suivante. Tout relire, puis importer d'abord sur un équipement de test.
+    Tout relire, puis importer d'abord sur un équipement de test.
 
 Cette conversion sert à changer de modèle de FortiGate ou de version de FortiOS.
 
