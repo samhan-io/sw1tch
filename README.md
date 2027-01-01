@@ -5,6 +5,7 @@ Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
 - **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense, Palo Alto → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN. Depuis pfSense, OPNsense et Palo Alto, le routage dynamique n'est pas repris. La reprise des tunnels IPsec depuis pfSense, OPNsense et Palo Alto est absente de la version 0.3.0, prévue dans la suivante.
+- **FortiGate → FortiGate** : changement de modèle ou de version de FortiOS. Absent de la version 0.3.0, prévu dans la suivante.
 - **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 - **Accès distant** : **VPN SSL FortiGate → F5 APM** (BIG-IP). Les objets sortent en texte ; la politique d'accès se construit à la main, avec les étapes fournies.
 
@@ -24,6 +25,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 | Stormshield ⇄ FortiGate : BGP, OSPF et SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : accès distant (VPN SSL) | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | FortiGate à plusieurs VDOM → un Stormshield par VDOM | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
+| FortiGate → FortiGate : changement de modèle ou de version de FortiOS | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Dans la prochaine version, en bêta, jamais importé sur un vrai FortiGate |
 | pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes, DHCP, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 | Palo Alto → FortiGate : règles, objets, NAT, zones, interfaces, routes, IPsec | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | En bêta, essayé sur des exemples publiés par l'éditeur, à confirmer avec un vrai export |
@@ -59,6 +61,7 @@ Le sens est reconnu tout seul. Ajouter `--cible cible.conf` pour contrôler les 
 | FortiGate → Stormshield | Sauvegarde `.conf` ou `show full-configuration` | Commandes CLI, objets en CSV |
 | pfSense, OPNsense → FortiGate | Sauvegarde `config.xml`, non chiffrée | Script FortiOS |
 | Palo Alto → FortiGate | `running-config.xml` du pare-feu | Script FortiOS |
+| FortiGate → FortiGate (prochaine version) | Sauvegarde `.conf` ou `show full-configuration` | `fortigate.conf` |
 
 Les interfaces sortent dans un fichier à part : `fortigate-interfaces.conf` ou `stormshield-interfaces.txt`. L'importer avant les règles, après l'avoir relu. Les tunnels IPsec ont aussi leur fichier (`fortigate-vpn.conf` ou `stormshield-vpn.txt`), à importer après les interfaces, et avant les routes et les règles.
 
@@ -95,6 +98,16 @@ Charger la conf de l'équipement cible, même presque vide (écran « Interfaces
 - Côté Stormshield, « Nom cible » attend le nom d'usage (`in`, `dmz1`), que citent les règles. Les commandes d'interfaces utilisent le nom système (`ethernet1`), retrouvé dans la conf cible.
 
 Sans conf cible, choisir le modèle (`--modele`) donne une liste tirée de la documentation des constructeurs et de [confs d'usine FortiOS](https://github.com/SpyL1nk/fortigate_default_config) : 84 modèles FortiGate F et G sur 113, et le SN2000. **Les 29 autres FortiGate n'ont que des informations partielles** : ils restent en saisie libre, et sont [à confirmer](https://github.com/samhan-io/sw1tch/issues/8). Pour les autres Stormshield, seuls quelques noms d'usage sont publiés, à vérifier sur l'équipement : le numéro `ethernetN` suit alors une règle générale, signalée dans le rapport. Les regroupements d'usine (`internal`, `lan`, `fortilink`) sont signalés quand ils sont connus : vérifier que les ports choisis sont libres. La conf cible, plus sûre, passe toujours avant le modèle.
+
+## FortiGate vers FortiGate
+
+Pour changer de modèle ou de version de FortiOS. Absent de la version 0.3.0, prévu dans la suivante.
+
+```
+sw1tch convertir ancien.conf --vers fortigate --cible nouveau.conf --sortie resultat
+```
+
+Sans `--vers fortigate`, une conf FortiGate est convertie vers Stormshield. La conf est gardée bloc par bloc, tous les VDOM dans un seul `fortigate.conf`, avec le rapport CSV. Les secrets sont à ressaisir. Détails et limites dans le [manuel](https://samhan-io.github.io/sw1tch/manuel/pare-feu/fortigate-fortigate/). Aucun import sur un vrai FortiGate n'a été essayé.
 
 ## FortiGate à plusieurs VDOM
 

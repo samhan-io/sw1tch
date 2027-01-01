@@ -117,7 +117,13 @@ pub fn masquer_lot(textes: &[String], prives: bool) -> (Vec<String>, Masque) {
         controler(t, Some(fgt), &m.interdits, &gardees).into_iter().map(move |r| Refus { ligne: r.ligne + d - 1, ..r })
     }).collect();
     let bon = refus.is_empty();
-    let table = m.table.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
+    // Un nom ou un commentaire d'origine peut reprendre un mot de passe : la table ne le recopie pas.
+    let secrets = Motifs::new(std::mem::take(&mut m.secrets).into_iter().filter(|s| !mot_de_l_outil(s)).map(|s| (s.to_ascii_lowercase(), 0)));
+    let table = m.table.iter().map(|(a, b)| {
+        let note = b.to_lowercase().starts_with(COMM);
+        let tu = secrets.contient(&a.to_ascii_lowercase()) || !formes_de_jeton(a).is_empty() || porte_secret(a, note, false) || (note && annonce_secret(a));
+        (if tu { TU.to_string() } else { a.clone() }, b.clone())
+    }).collect();
     let texte = if bon { sorties.join("\n") } else { String::new() };
     (if bon { sorties } else { vec![] }, Masque { texte, table, rapport: m.rapport, refus })
 }
@@ -137,6 +143,8 @@ pub fn situer(textes: &[String], ligne: usize) -> (usize, usize) {
 /* ---------- ce que la ligne de commande et l'interface disent et écrivent pareil ---------- */
 
 pub const TABLE_NOM: &str = "table-A-NE-PAS-PARTAGER.csv";
+/// Mis à la place d'un original qui contient un mot de passe, ou qui en parle.
+pub const TU: &str = "(non recopié : contient ou annonce un mot de passe)";
 pub const AVERTIR_TABLE: &str = "la table permet de retrouver les vrais noms et adresses. Ne jamais la partager ni la joindre à un ticket.";
 pub const AVERTIR_GUILLEMET: &str = "guillemet jamais refermé, la suite est effacée jusqu'au guillemet suivant. Corriger le fichier puis recommencer.";
 pub const RELIRE: &str = "Relire les copies avant de les partager.";
@@ -261,6 +269,8 @@ struct Masqueur {
     couples: HashMap<String, String>,
     table: Carte<String>,
     interdits: HashSet<String>,
+    /// Secrets d'origine, entiers : la table ne doit en montrer aucun.
+    secrets: HashSet<String>,
     /// Noms de réglages et de sections hors des listes.
     etiquettes: HashMap<(&'static str, String), usize>,
     /// Adresses privées qui auraient dû changer et ne le peuvent pas.
@@ -677,6 +687,9 @@ impl Masqueur {
         }
         let certificat = v.contains("-----BEGIN");
         if certificat { self.rapport.certificats += 1 } else { self.rapport.secrets += 1 }
+        if !certificat {
+            self.secrets.extend(std::iter::once(v.trim()).chain(v.split_whitespace().filter(|w| !w.eq_ignore_ascii_case("ENC"))).filter(|w| w.len() >= 4 && *w != MASQUE).map(str::to_string));
+        }
         // Sur plusieurs lignes, un guillemet oublié peut avoir pris des mots ordinaires de la conf.
         let min = if certificat || v.contains('\n') { 17 } else { 6 };
         self.interdits.extend(v.split_whitespace().filter(|w| w.len() >= min && *w != MASQUE).map(str::to_string));
@@ -746,8 +759,49 @@ fn decouper(v: &str, seps: &[char], mut f: impl FnMut(&str) -> String) -> String
 
 /* ---------- FortiGate ---------- */
 
+/// Secrets reconnaissables à leur seule forme : « Bearer … », « Basic … », jeton `eyJ….….…`, empreinte `SH2…`, adresse d'appel Slack, et `#clé=valeur` au bout d'une adresse.
+pub(crate) fn formes_de_jeton(v: &str) -> Vec<String> {
+    let coupe = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | ',' | ';' | '\\');
+    let mots: Vec<&str> = v.split(coupe).filter(|m| !m.is_empty()).collect();
+    let acces = v.to_ascii_lowercase().contains("authorization");
+    let base64 = |c: char| c.is_ascii_alphanumeric() || "+/=._-".contains(c);
+    let mut o: Vec<&str> = vec![];
+    for (i, m) in mots.iter().enumerate() {
+        let nu = m.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        let fin = nu.rsplit([':', '=']).next().unwrap_or("");
+        if ["bearer", "basic"].iter().any(|x| fin.eq_ignore_ascii_case(x)) {
+            o.extend(mots.get(i + 1).filter(|s| acces || secret_fort(s) || s.ends_with('=')));
+        }
+        for (d, _) in m.match_indices("eyJ").filter(|x| !m[..x.0].ends_with(|c: char| c.is_ascii_alphanumeric())) {
+            let j = m[d..].split(|c: char| !base64(c)).next().unwrap_or("");
+            if j.len() >= 20 && j.split('.').filter(|p| p.len() >= 4).count() >= 2 {
+                o.push(j);
+            }
+        }
+        for (d, _) in m.match_indices("SH2").chain(m.match_indices("AK1")).filter(|x| !m[..x.0].ends_with(|c: char| c.is_ascii_alphanumeric())) {
+            let j = m[d..].split(|c: char| !base64(c)).next().unwrap_or("");
+            if j.len() >= 20 && !j.contains(['_', '-', '.']) {
+                o.push(j);
+            }
+        }
+        let bas = m.to_ascii_lowercase();
+        if let Some((d, x)) = bas.match_indices("hooks.slack.com/").next() {
+            let r = m[d + x.len()..].trim_end_matches('/');
+            if r.contains('/') {
+                o.push(r);
+                o.extend(r.split('/').filter(|p| p.len() >= 8));
+            }
+        }
+        if let Some((_, f)) = m.split_once('#').filter(|x| x.0.contains(['/', '.'])) {
+            o.extend(f.split('&').filter_map(|p| p.split_once('=')).map(|p| p.1).filter(|x| !x.is_empty()));
+        }
+    }
+    o.retain(|x| !x.contains("masque_"));
+    uniq(o.into_iter().map(str::to_string))
+}
+
 /// Mots d'une ligne, avec leur mise entre guillemets. Même découpage que le lecteur.
-fn jetons(l: &str) -> Vec<(String, bool)> {
+pub(crate) fn jetons(l: &str) -> Vec<(String, bool)> {
     let c: Vec<char> = l.chars().collect();
     let (mut o, mut i) = (vec![], 0);
     while i < c.len() {
@@ -779,7 +833,7 @@ fn jetons(l: &str) -> Vec<(String, bool)> {
     }
     o
 }
-fn ecrire_jeton(v: &str, guillemets: bool) -> String {
+pub(crate) fn ecrire_jeton(v: &str, guillemets: bool) -> String {
     if guillemets || v.is_empty() || v.contains(|c: char| c.is_whitespace() || c == '"' || c == '\\') {
         format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""))
     } else {
@@ -882,7 +936,14 @@ impl Masqueur {
                     _ if numero(s, &n) => n.clone(),
                     "system interface" | "system zone" | "vpn ipsec phase1-interface" => self.nom(&n, IFACE),
                     "vdom" => self.nom(&n, VDOM),
-                    _ if s.contains("snmp community") => self.secret(&n),
+                    // Un remplaçant par entrée : deux communautés ne se confondent pas.
+                    _ if s.ends_with("community") => {
+                        self.secret(&n);
+                        let suivant = self.etiquettes.get(&(CLE, n.clone())).copied();
+                        let k = suivant.unwrap_or_else(|| self.suivant(CLE));
+                        self.etiquettes.insert((CLE, n.clone()), k);
+                        format!("{CLE}_{k}")
+                    }
                     _ => self.nom(&n, OBJET),
                 };
                 if reste.is_empty() { "edit".into() } else { format!("edit {}", ecrire_jeton(&v, reste.iter().any(|x| x.1))) }

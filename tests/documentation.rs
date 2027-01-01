@@ -24,7 +24,7 @@ const VISIBLES: &[(&str, &[&str])] = &[
 ];
 /// Rouages : rien à annoncer.
 const INTERNES: &[&str] = &[
-    "audit", "cible", "controle", "convertir", "ecrit_fgt", "ecrit_ifs", "ecrit_sns", "exemples", "fortios", "json", "modele", "modeles", "outils",
+    "audit", "cible", "controle", "convertir", "ecrit_fgt", "ecrit_ifs", "ecrit_sns", "exemples", "fgt_fgt", "fortios", "json", "modele", "modeles", "outils",
     "reseau", "routage_bird", "routage_fgt", "serveur", "verif",
 ];
 

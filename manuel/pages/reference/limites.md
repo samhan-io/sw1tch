@@ -25,5 +25,6 @@
 - Sauvegardes `.na` : illisibles.
 - La contre-vérification essaie une partie des flux et peut rater des erreurs.
 - FortiGate à plusieurs VDOM : un Stormshield par VDOM. Les liens entre VDOM, les ports partagés et le mode transparent sont signalés, à refaire à la main.
+- FortiGate vers FortiGate (prochaine version) : jamais importé sur un vrai FortiGate. HA, commutateur matériel, FortiSwitch, points d'accès, FortiToken, Security Fabric et licences sont à refaire. Un retour à une version plus ancienne n'est pas adapté. Voir [la page](../pare-feu/fortigate-fortigate.md#signale-sans-etre-converti) pour ce qui est seulement signalé.
 - Palo Alto : applications (App-ID), utilisateurs, catégories d'URL, HIP et plannings ne se traduisent pas ; la règle reste active et c'est signalé. Un seul vsys et une seule table de routage à la fois. Panorama et les commandes `set` sont refusés.
 - SonicWall, Sophos : non pris en charge. Il manque un fichier de test ([feuille de route](https://github.com/samhan-io/sw1tch/blob/main/FEUILLE-DE-ROUTE.md)).

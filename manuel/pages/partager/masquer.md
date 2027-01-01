@@ -31,7 +31,7 @@ sw1tch masquer exemples/fortigate.txt --prives --table --sortie copie-2
 
 !!! danger "`--table` : ne jamais partager"
 
-    `table-A-NE-PAS-PARTAGER.csv` redonne les vrais noms et adresses.
+    `table-A-NE-PAS-PARTAGER.csv` redonne les vrais noms et adresses. Un nom ou un commentaire qui contient un mot de passe reconnu n'y est pas recopié.
 
 ## Ce que devient la conf
 

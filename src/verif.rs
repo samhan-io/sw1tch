@@ -196,9 +196,15 @@ fn noter(l: &mut Carte<Ecart>, cle: &str, e: impl FnOnce() -> Ecart) {
     l.get_mut(cle).unwrap().count += 1;
 }
 
+fn inverse(tbl: &[LigneIface]) -> Vec<LigneIface> {
+    tbl.iter().map(|t| LigneIface { src: if t.dst.is_empty() { t.src.clone() } else { t.dst.clone() }, dst: t.src.clone(), ip: t.ip.clone(), wan: t.wan }).collect()
+}
 pub fn verifier(src: &Ir, texte: &str, vers_fgt: bool, tbl: &[LigneIface]) -> Verif {
-    let retour: Vec<LigneIface> = tbl.iter().map(|t| LigneIface { src: if t.dst.is_empty() { t.src.clone() } else { t.dst.clone() }, dst: t.src.clone(), ip: t.ip.clone(), wan: t.wan }).collect();
-    let mut dst = if vers_fgt { lit_fgt::lire(texte, "") } else { lit_sns::lire(texte, &retour) };
+    verifier_lu(src, if vers_fgt { lit_fgt::lire(texte, "") } else { lit_sns::lire(texte, &inverse(tbl)) }, vers_fgt, tbl)
+}
+/// Comme `verifier`, sur une conf produite déjà relue.
+pub(crate) fn verifier_lu(src: &Ir, mut dst: Ir, vers_fgt: bool, tbl: &[LigneIface]) -> Verif {
+    let retour = inverse(tbl);
     if vers_fgt {
         dst.appliquer_ifaces(&retour);
     }

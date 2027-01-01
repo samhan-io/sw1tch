@@ -31,3 +31,5 @@ ATTENTION : FortiOS 7.4 n'est pas dans la branche recommandée pour le modèle 1
 ```
 
 Vérifier la version de l'équipement avec `get system status`. Les commandes sont écrites pour FortiOS 7.6 : sur une branche plus ancienne, relire les messages d'erreur à l'import.
+
+De [FortiGate à FortiGate](fortigate-fortigate.md) (prochaine version), les commandes sont adaptées de FortiOS 6.2 à 7.6.5. Un retour à une version plus ancienne est signalé comme un risque, sans adaptation.

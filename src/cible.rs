@@ -77,6 +77,9 @@ pub struct Cible {
     pub incertain: bool,
     /// Mise en garde propre au modèle.
     pub note: String,
+    /// Modèle et version lus dans l'en-tête de la conf cible. Vides s'ils n'y sont pas.
+    pub equipement: String,
+    pub version: String,
 }
 
 pub const ADMIN: &str = "port d'administration ou HA, à vérifier";
@@ -107,6 +110,23 @@ fn produit(fgt: bool) -> &'static str {
     if fgt { "FortiGate" } else { "Stormshield" }
 }
 
+/// Modèle et version annoncés par « #config-version=FGT60F-7.4.4-… ». `3H0E` est un 300E, `1K5D` un 1500D.
+fn entete(texte: &str) -> (String, String) {
+    let Some(r) = texte.lines().take(20).find_map(|l| l.trim().trim_start_matches('\u{feff}').strip_prefix("#config-version=")) else { return Default::default() };
+    let mut m = r.split([':', '-']);
+    let code = m.next().unwrap_or("");
+    let n = code.trim_start_matches(|c: char| !c.is_ascii_digit());
+    let c: Vec<char> = n.chars().collect();
+    let modele = match c[..] {
+        _ if code.contains("VM") => String::new(),
+        [a, 'H', b, ..] if b.is_ascii_digit() => format!("{a}0{b}{}", &n[3..]),
+        [a, 'K', b, ..] if b.is_ascii_digit() => format!("{a}{b}00{}", &n[3..]),
+        _ => n.to_string(),
+    };
+    let v = m.next().filter(|v| v.split('.').count() == 3 && v.split('.').all(chiffres)).unwrap_or("");
+    (modele, v.into())
+}
+
 /// Lit la conf de la cible. `source_fgt` : la source est un FortiGate, la cible doit donc être un Stormshield.
 pub fn lire(texte: &str, source_fgt: bool) -> Result<Cible, String> {
     let (voulu, trouve) = (produit(!source_fgt), detecter(texte));
@@ -118,7 +138,8 @@ pub fn lire(texte: &str, source_fgt: bool) -> Result<Cible, String> {
         Some(f) if f == source_fgt => return Err(format!("cette conf cible est celle d'un {}, comme la source. Charger celle du {voulu} cible.", produit(f))),
         _ => {}
     }
-    let mut c = Cible { fgt: !source_fgt, ..Default::default() };
+    let (equipement, version) = if source_fgt { Default::default() } else { entete(texte) };
+    let mut c = Cible { fgt: !source_fgt, equipement, version, ..Default::default() };
     if c.fgt {
         let vd = lit_fgt::vdoms(texte);
         if vd.is_empty() {

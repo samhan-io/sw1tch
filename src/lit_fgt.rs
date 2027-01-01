@@ -175,6 +175,11 @@ impl Arbre {
                 }
                 _ => {}
             }
+            // Un équipement n'en ouvre jamais autant : la suite n'est pas lue, et la conf reste douteuse.
+            if pile.len() > 64 {
+                doutes.push(format!("ligne {i} : plus de 64 sections ou entrées ouvertes l'une dans l'autre, la suite n'est pas lue"));
+                break;
+            }
             let (cur, dans_edit, repris, a_part) = pile.last().map(|p| (p.k, p.edit, p.repris, p.a_part)).unwrap();
             let reste = |d: usize| tk.iter().skip(d).cloned().collect::<Vec<_>>();
             let cle = || tk.get(1).cloned().unwrap_or_default();

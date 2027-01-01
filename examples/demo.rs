@@ -34,6 +34,10 @@ fn main() {
         }).collect()).ecrire();
         let conv = demande(p, "POST", "/api/convertir", &format!("{{\"text\":{texte},\"dir\":\"{dir}\",\"ifaces\":{ifaces},\"slot\":9}}"));
         d.push(format!("\"/api/exemple/{origine}\":{brut},\"/api/convertir/{origine}\":{conv}"));
+        // FortiGate vers un autre FortiGate, sans modèle ni conf cible.
+        if origine == "fgt" {
+            d.push(format!("\"/api/fgt-fgt\":{}", demande(p, "POST", "/api/fgt-fgt", &format!("{{\"text\":{texte}}}"))));
+        }
         // Le masquage ne lit pas les fichiers XML.
         if origine != dir {
             continue;

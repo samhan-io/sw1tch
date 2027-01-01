@@ -110,6 +110,6 @@ pub fn trouver<'a>(l: &'a [Modele], nom: &str) -> Option<&'a Modele> {
 impl Modele {
     /// Liste à proposer : ports confirmés par la documentation, ou noms d'usage Stormshield à vérifier.
     pub fn cible(&self) -> Option<Cible> {
-        ((self.confirme || !self.fgt) && !self.ports.is_empty()).then(|| Cible { fgt: self.fgt, ports: self.ports.clone(), zones: vec![], modele: Some(self.nom.clone()), incertain: !self.confirme, note: self.note.clone() })
+        ((self.confirme || !self.fgt) && !self.ports.is_empty()).then(|| Cible { fgt: self.fgt, ports: self.ports.clone(), zones: vec![], modele: Some(self.nom.clone()), incertain: !self.confirme, note: self.note.clone(), ..Default::default() })
     }
 }

@@ -132,7 +132,12 @@ impl<'a> Pf<'a> {
         // Réseaux joints par une connexion de postes nomades : non reprise, elle ne doit pas les laisser partir en clair.
         let mut nets: Vec<Iv> = vec![];
         // `<ipsec><enable>` commande les deux formats. `OPNsense/IPsec/general/enabled` n'en est que le reflet, toujours vide dans une sauvegarde.
-        let eteint = self.opn && !self.un("ipsec").is_some_and(|i| self.vrai(i, "enable"));
+        // pfSense ne l'écrit plus depuis le format 12.9 ; avant, son absence voulait dire arrêté.
+        let avant_12_9 = || {
+            let mut v = x.t("version").trim().splitn(2, '.').map(|n| n.parse::<u32>().ok());
+            v.next().flatten().is_some_and(|a| (a, v.next().flatten().unwrap_or(0)) < (12, 9))
+        };
+        let eteint = (self.opn || avant_12_9()) && !self.un("ipsec").is_some_and(|i| self.vrai(i, "enable"));
         let douteux = |t: &mut Tunnel| if eteint && !t.arret {
             t.flag("manual", "Interrupteur général d'IPsec absent ou vide dans la conf lue : ce tunnel actif était sans doute arrêté. Écrit arrêté, et ses réseaux bloqués : vérifier s'il servait.");
         };

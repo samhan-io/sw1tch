@@ -4,7 +4,7 @@
 
 use crate::json::J;
 use crate::modele::LigneIface;
-use crate::{adc, apm, cible, convertir, detecter, exemples, lit_fgt, masque, modeles, vdom, Options, Resultat};
+use crate::{adc, apm, cible, convertir, detecter, exemples, fgt_fgt, lit_fgt, masque, modeles, vdom, Options, Resultat};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -116,7 +116,7 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
         ("GET", "/api/exemple/adc-apache") => Ok(texte_seul(adc::EXEMPLE_APACHE)),
         ("GET", "/api/exemple/apm") => Ok(texte_seul(apm::EXEMPLE)),
         ("GET", "/api/modeles") => Ok(json(J::O(vec![("fgt", liste_modeles(true)), ("sns", liste_modeles(false))]))),
-        ("POST", "/api/convertir" | "/api/vdoms" | "/api/cible" | "/api/masquer" | "/api/adc" | "/api/apm") => {
+        ("POST", "/api/convertir" | "/api/fgt-fgt" | "/api/vdoms" | "/api/cible" | "/api/masquer" | "/api/adc" | "/api/apm") => {
             if !genre.starts_with("application/json") {
                 return Ok(erreur(400, "Format inattendu."));
             }
@@ -129,6 +129,7 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
             let faire = || {
                 let r = match chemin.as_str() {
                     "/api/cible" => lire_cible(&q),
+                    "/api/fgt-fgt" => meme_marque(&q),
                     "/api/vdoms" => tous_les_vdom(&q),
                     "/api/masquer" => masquage(&q),
                     "/api/adc" => load_balancer(&q),
@@ -154,8 +155,14 @@ fn liste_modeles(fgt: bool) -> J {
     J::L(modeles::tous(fgt).into_iter().map(|m| J::O(vec![("ports", J::B(m.confirme)), ("name", J::T(m.nom)), ("range", J::T(m.gamme))])).collect())
 }
 /// Ports de la conf cible. `dir` est le produit de la source, comme pour une conversion.
+/// `to` à « fgt » : la cible est un FortiGate, quelle que soit la source.
 fn lire_cible(q: &J) -> Result<J, String> {
-    cible::lire(q.get("text").texte(), q.get("dir").texte() == "fgt").map(|c| c.json())
+    cible::lire(q.get("text").texte(), q.get("dir").texte() == "fgt" && q.get("to").texte() != "fgt").map(|c| c.json())
+}
+/// FortiGate vers FortiGate : tous les VDOM restent dans une seule conf.
+fn meme_marque(q: &J) -> Result<J, String> {
+    let opt = Options { ifaces: lignes(q.get("ifaces")), cible: conf_cible(q, false)?, fortios: q.get("fortios").texte().into(), modele: q.get("model").texte().into(), ..Options::default() };
+    fgt_fgt::convertir(q.get("text").texte(), &opt).map(|r| r.json())
 }
 fn lignes(l: &J) -> Vec<LigneIface> {
     l.liste().iter().map(|i| LigneIface {

@@ -1,11 +1,11 @@
 use sw1tch::modele::RISQUE;
 use sw1tch::outils::{chiffres, cidr};
-use sw1tch::{adc, apm, cible, completer, convertir, detecter, masque, serveur, vdom, LigneIface, Options, Resultat};
+use sw1tch::{adc, apm, cible, completer, convertir, detecter, fgt_fgt, masque, serveur, vdom, LigneIface, Options, Resultat};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, et pfSense, OPNsense ou Palo Alto -> FortiGate, en local.
+const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, et pfSense, OPNsense, Palo Alto ou FortiGate -> FortiGate, en local.
 
   sw1tch                               ouvre l'interface dans le navigateur
       --port N                         port local à utiliser (libre par défaut)
@@ -13,6 +13,9 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, et pfSense
 
   sw1tch convertir FICHIER...          convertit sans interface ; le sens est reconnu tout seul
       --sortie DOSSIER                 où écrire le résultat (dossier courant par défaut)
+      --vers CIBLE                     fortigate ou stormshield. Utile pour une conf FortiGate, convertie vers
+                                       Stormshield sans cette option. Avec fortigate : nouveau modèle ou nouvelle
+                                       version, tous les VDOM dans un seul fichier, secrets à ressaisir
       --interfaces FICHIER             une interface par ligne : source;cible;adresse/préfixe;wan ou lan
                                        (adresse et côté vides : ceux de la conf)
       --cible FICHIER                  conf de l'équipement cible, même presque vide : contrôle les noms
@@ -147,13 +150,18 @@ fn interfaces(f: &Path) -> Result<Vec<(LigneIface, Option<bool>)>, String> {
 }
 
 fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
-    let (mut opt, mut sortie, mut ecraser, mut fichiers, mut lignes, mut cibles, mut it) = (Options::default(), PathBuf::from("."), false, vec![], vec![], vec![], args.iter());
+    let (mut opt, mut sortie, mut ecraser, mut fichiers, mut lignes, mut cibles, mut vers, mut it) = (Options::default(), PathBuf::from("."), false, vec![], vec![], vec![], None, args.iter());
     while let Some(a) = it.next() {
         let mut v = || it.next().cloned().ok_or(format!("{a} attend une valeur"));
         match a.as_str() {
             "--sortie" => sortie = v()?.into(),
             "--interfaces" => lignes = interfaces(Path::new(&v()?))?,
             "--cible" => cibles.push(lire(Path::new(&v()?))?),
+            "--vers" => vers = Some(match v()?.to_lowercase().as_str() {
+                "fortigate" => true,
+                "stormshield" => false,
+                x => return Err(format!("--vers attend fortigate ou stormshield, pas « {x} »")),
+            }),
             "--vdom" => opt.vdom = v()?,
             "--politique" => opt.slot = Some(v()?).filter(|x| chiffres(x)).and_then(|x| x.parse().ok()).filter(|n| (1..=10).contains(n)).ok_or("--politique attend un nombre de 1 à 10")?,
             "--fortios" => opt.fortios = v()?,
@@ -178,6 +186,11 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
         return Err(format!("VDOM « {} » absent. Présents : {}.", opt.vdom, if vd.is_empty() { "aucun".into() } else { vd.join(", ") }));
     }
     let fgt = detecter(&texte).ok_or("ni conf FortiGate, ni conf Stormshield, ni sauvegarde pfSense ou OPNsense, ni configuration Palo Alto reconnue")?;
+    match (fgt, vers) {
+        (true, Some(true)) => return meme_marque(&texte, opt, &lignes, &cibles, &sortie, ecraser),
+        (false, Some(false)) => return Err("cette conf se convertit vers FortiGate seulement : --vers fortigate, ou rien".into()),
+        _ => {}
+    }
     if fgt && opt.vdom.is_empty() && vd.len() > 1 {
         if !cibles.is_empty() {
             return Err(format!("--cible décrit un seul équipement, et cette conf en donne {} (un par VDOM : {}). Convertir un VDOM à la fois, avec --vdom NOM", vd.len(), vd.join(", ")));
@@ -195,6 +208,43 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
     }
     ecrire(&sortie, &a_ecrire(&r, &sortie), ecraser)?;
     Ok(bilan(&r, ""))
+}
+
+/// FortiGate vers FortiGate : une seule conf, tous VDOM compris.
+fn meme_marque(texte: &str, mut opt: Options, lignes: &[(LigneIface, Option<bool>)], cibles: &[String], sortie: &Path, ecraser: bool) -> Result<u8, String> {
+    if !opt.vdom.is_empty() {
+        return Err("--vdom ne sert pas avec --vers fortigate : tous les VDOM sont gardés dans la même conf".into());
+    }
+    opt.ifaces = lignes.iter().map(|l| l.0.clone()).collect();
+    if !cibles.is_empty() {
+        opt.cible = Some(cible::lire(&cibles.join("\n"), false)?);
+    }
+    let r = fgt_fgt::convertir(texte, &opt)?;
+    if r.vide() {
+        return Err("aucune section reconnue dans cette conf".into());
+    }
+    let mut ecrits: Vec<(PathBuf, String)> = r.fichiers.iter().filter(|f| !f.texte.is_empty()).map(|f| (sortie.join(f.nom), f.texte.clone())).collect();
+    ecrits.push((sortie.join("rapport-migration.csv"), r.rapport()));
+    ecrire(sortie, &ecrits, ecraser)?;
+    let s = &r.stats;
+    println!("{} règles reprises, {} à vérifier, {} à traiter à la main.", s.reprises, s.a_verifier, s.a_la_main);
+    println!("{} section(s), {} interface(s) dont {} renommée(s).", s.sections, s.interfaces, s.renommees);
+    if s.secrets > 0 {
+        println!("{} secret(s) à ressaisir. Liste dans le rapport.", s.secrets);
+    }
+    let points = r.points.iter().filter(|i| i.sev != "info").count();
+    println!("{points} point(s) d'attention : voir le rapport.");
+    if r.hors_branche {
+        eprintln!("ATTENTION : {}", r.points.iter().find(|i| i.lieu == "Version de FortiOS" && i.msg.contains("branche recommandée")).map_or("", |i| &i.msg));
+    }
+    if r.risques().count() > 0 {
+        eprintln!("ATTENTION : à régler avant tout import :");
+        r.risques().for_each(|p| eprintln!("  {} : {}", p.lieu, p.msg.trim_start_matches(RISQUE)));
+    }
+    if r.code() == 0 {
+        println!("À relire, puis à essayer sur un équipement de test.");
+    }
+    Ok(r.code())
 }
 
 /// Fichiers d'une conversion, rapport compris.

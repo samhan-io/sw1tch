@@ -757,3 +757,36 @@ fn marqueurs_dans_chaque_valeur_et_chaque_cle() {
         }
     }
 }
+
+/* ---------- secrets hors de leur place ---------- */
+
+#[test]
+fn communautes_snmp_des_controleurs() {
+    // Un nom ordinaire (« wan1 ») restait en clair : c'est la communauté, donc un mot de passe.
+    for t in ["config switch-controller snmp-community\n edit 1\n set name \"wan1\"\n next\nend\n", "config wireless-controller snmp\n config community\n edit 1\n set name \"wan1\"\n next\n end\nend\n"] {
+        absent(&bon(t), &["wan1"]);
+    }
+}
+#[test]
+fn la_table_ne_recopie_aucun_secret() {
+    let t = "config user radius\n edit \"r\"\n set secret ZZsecret1\n next\n edit \"q\"\n set secret ZZse\n next\nend\nconfig system zone\n edit \"ZZsecret1\"\n next\nend\n\
+        config firewall address\n edit \"h-ZZsecret1\"\n set comment \"ZZse\"\n next\n edit \"b\"\n set comment \"mot de passe wifi : QQautre22\"\n next\n edit \"c\"\n set comment \"http://h/?x=QQautre22\"\n next\n edit \"d\"\n set comment \"psk chez Paul\"\n next\n edit \"Serveur-Paie\"\n set comment \"Rez-de-chaussee\"\n next\nend\n\
+        config switch-controller snmp-community\n edit 1\n set name \"ZZcomm77\"\n next\nend\nconfig firewall policy\n edit 1\n set name \"psk ZZsecret1\"\n next\nend\n";
+    let m = bon(t);
+    let s = sw1tch::masque::table_csv(&m.table);
+    for x in ["ZZse", "QQautre", "ZZcomm", "Paul"] {
+        assert!(!s.contains(x) && !m.texte.contains(x), "{x} :\n{s}");
+    }
+    // Le reste de la table sert toujours.
+    assert!(s.contains("Serveur-Paie") && s.contains("Rez-de-chaussee") && s.contains(sw1tch::masque::TU));
+}
+#[test]
+fn les_entrees_d_une_section_restent_distinctes() {
+    let t = "config switch-controller snmp-community\n edit 1\n set name \"ZZcomm77\"\n next\n edit 2\n set name \"ZZcomm78\"\n next\n edit \"alpha\"\n next\n edit \"beta\"\n next\n edit \"Beta\"\n next\nend\n\
+        config user radius\n edit \"r\"\n set secret ZZsecret1a\n next\nend\nconfig firewall address\n edit \"ZZsecret1a2\"\n set comment \"Bearer QQjeton1abc\"\n next\n edit \"ZZsecret1a_2\"\n set comment \"x zzSECRET1A\"\n next\n edit \"objet_1\"\n next\nend\n";
+    let m = bon(t);
+    let edits = |t: &str| t.split("end\n").map(|s| s.lines().filter(|l| l.trim_start().starts_with("edit ")).collect::<HashSet<_>>().len()).collect::<Vec<_>>();
+    assert_eq!(edits(t), edits(&m.texte), "{}", m.texte);
+    let s = format!("{:?}{}", m.table, m.texte).to_lowercase();
+    assert!(!s.contains("zzsecret") && !s.contains("qqjeton") && !s.contains("zzcomm") && !s.contains("alpha"), "{s}");
+}

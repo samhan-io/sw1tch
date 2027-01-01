@@ -520,6 +520,18 @@ fn swanctl_l_interrupteur_est_celui_d_ipsec() {
     contient(fichier(&r, "vpn"), PAS_EN_CLAIR);
 }
 #[test]
+fn vieux_pfsense_sans_interrupteur_ipsec_reste_arrete() {
+    let conf = |v: &str| pf(&(format!("<version>{v}</version>") + &ipsec(&p1(""), &simple()) + &regles(&[LAN])));
+    for v in ["12.8", "11.7", "9"] {
+        let r = conf(v);
+        arrete(&r, &["Interrupteur général d'IPsec"]);
+        contient(fichier(&r, "vpn"), PAS_EN_CLAIR);
+    }
+    for v in ["12.9", "12.10", "21.7", "illisible"] {
+        sans(fichier(&conf(v), "vpn"), &["status down"]);
+    }
+}
+#[test]
 fn swanctl_route_a_cote_d_une_autre_phase_2_garde_ses_blocages() {
     let r = opn_route("10.97.0.0/16", &(swan_route(&enfant(2, 1, "10.96.0.0/16", "")) + &regles(&[LAN])));
     refuse(&r, &["une phase 2 routée à côté d'autres phases 2"]);

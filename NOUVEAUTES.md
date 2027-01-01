@@ -2,6 +2,21 @@
 
 ## À venir
 
+**FortiGate vers FortiGate : nouveau modèle ou nouvelle version de FortiOS**
+
+- En ligne de commande : `--vers fortigate`. L'interface propose aussi le choix de la destination. Sans ce choix, une conf FortiGate va vers Stormshield comme avant.
+- La conf est gardée bloc par bloc, tous les VDOM dans un seul `fortigate.conf`, avec le rapport CSV.
+- Les ports sont renommés partout où ils sont cités. Un port absent de la cible est un risque, avec le code 2.
+- Les commandes sont adaptées de FortiOS 6.2 à 7.6.5. Un retour à une version plus ancienne est signalé comme un risque, sans adaptation.
+- Les secrets reconnus sont retirés. La liste à ressaisir est dans le rapport.
+- Jamais importé sur un vrai FortiGate. Essayer d'abord sur un équipement de test.
+
+**Masquage d'une conf : correction**
+
+- Certaines communautés SNMP des contrôleurs de commutateurs et de points d'accès n'étaient pas masquées, quand leur nom ressemblait à celui d'une interface.
+- La table privée (`--table`) recopiait un nom ou un commentaire contenant un mot de passe. Elle ne le fait plus quand le mot de passe est reconnu.
+- Plusieurs communautés SNMP d'une même section recevaient le même nom dans la copie. Chacune a maintenant le sien.
+
 **pfSense et OPNsense vers FortiGate : tunnels IPsec site à site**
 
 - Tunnels par politique et routés (VTI). Formats lus : `phase1` et `phase2` de pfSense, ancien format et Swanctl d'OPNsense.

@@ -291,7 +291,7 @@ fn index(l: &'static [(Classe, &'static str)]) -> HashMap<&'static str, Classe> 
 pub fn classe_fgt(section: &str, k: &str) -> Classe {
     static L: OnceLock<HashMap<&'static str, Classe>> = OnceLock::new();
     match k {
-        "name" if section == "system snmp community" => Secret,
+        "name" if section.ends_with("community") => Secret,
         "name" if section == "firewall policy" => Nom(REGLE),
         "port" if section == "vpn ssl settings" => Clos("#0-65535"),
         "member" if ["system interface", "system zone", "system switch-interface"].contains(&section) => Nom(IFACE),
@@ -380,4 +380,150 @@ pub fn mot_de_l_outil(m: &str) -> bool {
         o
     });
     l.contains(&m.to_lowercase()) || remplacant(m) || generique(m)
+}
+
+/* ---------- secrets reconnus à leur forme ---------- */
+
+/// Mots qui annoncent un mot de passe dans un texte libre.
+const ANNONCES: [&str; 16] = ["mot de passe", "motdepasse", "password", "passwd", "passphrase", "psk", "secret", "mdp", "pwd", "token", "api-key", "api_key", "apikey", "clé", "clÉ", "cle"];
+/// Reste du texte après chaque mot d'annonce, et vrai si ce mot est « clé », trop courant pour compter seul.
+fn annonces(v: &str) -> Vec<(&str, bool)> {
+    let bas = v.to_ascii_lowercase();
+    ANNONCES.iter().flat_map(|a| bas.match_indices(a).map(move |(i, _)| (i, *a)).collect::<Vec<_>>()).filter_map(|(i, a)| {
+        let r = &v[i + a.len()..];
+        let r = r.strip_prefix(['s', 'S']).unwrap_or(r);
+        (!v[..i].ends_with(char::is_alphabetic) && !r.starts_with(char::is_alphabetic)).then_some((r, a.starts_with("cl")))
+    }).collect()
+}
+/// Ce texte parle d'un mot de passe, sans qu'on puisse dire s'il le donne.
+pub fn annonce_secret(v: &str) -> bool {
+    !annonces(v).is_empty()
+}
+fn lettre_et_chiffre(s: &str) -> bool {
+    s.chars().any(|c| c.is_ascii_digit()) && s.chars().any(char::is_alphabetic)
+}
+/// Morceaux d'une valeur qui ont la forme d'un secret : `u:mdp@hôte`, `?x=valeur`, `password=valeur`, `set passwd valeur`, `ENC valeur`.
+/// `libre` : texte écrit par quelqu'un. `motif` : filtre d'adresses, où un paramètre n'est pas un secret s'il n'en a pas le nom.
+pub fn formes_secretes(v: &str, libre: bool, motif: bool) -> Vec<String> {
+    let mut o: Vec<String> = vec![];
+    let coupe = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`');
+    let mots: Vec<&str> = v.split(coupe).filter(|m| !m.is_empty()).collect();
+    for (i, m) in mots.iter().enumerate() {
+        let nu = m.trim_matches(|c: char| !c.is_alphanumeric());
+        let suivant = mots.get(i + 1);
+        if let Some(s) = suivant.filter(|s| nu.eq_ignore_ascii_case("enc") && (nu == "ENC" || s.len() >= 6)) {
+            o.push(s.to_string());
+        }
+        if let (true, Some(k), Some(s)) = (*m == "set", suivant, mots.get(i + 2)) {
+            if *k != "key" && !["ENC", "enable", "disable"].contains(s) && (classe_fgt("", k) == Secret || ["passw", "secret", "psk"].iter().any(|x| k.to_lowercase().contains(x))) {
+                o.push(s.to_string());
+            }
+        }
+        let corps = m.split_once("://").map_or(*m, |x| x.1);
+        if let Some((avant, hote)) = corps.rsplit_once('@') {
+            if let Some((u, p)) = avant.split_once(':') {
+                if !p.is_empty() && !["mailto", "sip", "sips"].contains(&u) && hote.starts_with(|c: char| c.is_alphanumeric() || c == '[') {
+                    o.push(p.into());
+                }
+            }
+        }
+        if let Some((_, suite)) = m.split_once('?').filter(|x| x.0.contains(['/', '.'])) {
+            for (k, x) in suite.split(['&', ';']).filter_map(|p| p.split_once('=')) {
+                let nomme = || ["pass", "pwd", "mdp", "secret", "token", "key", "sig", "auth", "code", "psk"].iter().any(|n| k.to_lowercase().contains(n));
+                if !x.is_empty() && (!motif || nomme()) {
+                    o.push(x.into());
+                }
+            }
+        }
+    }
+    let fin = |c: char| coupe(c) || matches!(c, '&' | ';' | ',' | ')');
+    for (r, cle) in annonces(v) {
+        let r1 = r.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_').trim_start_matches([' ', '"', '\'', '\\']);
+        if let Some(x) = r1.strip_prefix([':', '=']) {
+            let x = x.trim_start_matches([' ', ':', '=', '"', '\'', '\\', '\t']);
+            if x.starts_with(['<', '%', '$', '{', '\n']) {
+                continue;
+            }
+            let x = x.split(fin).next().unwrap_or("");
+            if !x.is_empty() && !["enable", "disable"].contains(&x) {
+                o.push(x.into());
+            }
+        } else if libre {
+            let l: Vec<&str> = r.split(fin).filter(|x| !x.is_empty()).take(6).collect();
+            if let Some(k) = l.iter().position(|x| x.ends_with([':', '='])) {
+                o.extend(l.get(k + 1).map(|x| x.to_string()));
+            }
+            if !cle {
+                o.extend(l.iter().take(4).filter(|x| x.len() >= 6 && lettre_et_chiffre(x)).map(|x| x.to_string()));
+            }
+        }
+    }
+    uniq(o)
+}
+/// Cette valeur contient un secret, quel que soit son réglage.
+pub fn porte_secret(v: &str, libre: bool, motif: bool) -> bool {
+    v == "ENC" || v.contains("PRIVATE KEY") || v.contains("FortinetPasswordMask") || !formes_secretes(v, libre, motif).is_empty()
+}
+/// Réglage inconnu à une lettre près d'un réglage secret : sans doute le même, abîmé.
+pub fn proche_secret(k: &str) -> bool {
+    let a: Vec<char> = k.to_lowercase().chars().collect();
+    let proche = |b: &str| {
+        let b: Vec<char> = b.chars().collect();
+        let d = a.iter().zip(&b).take_while(|x| x.0 == x.1).count();
+        let f = a[d..].iter().rev().zip(b[d..].iter().rev()).take_while(|x| x.0 == x.1).count();
+        a.len().abs_diff(b.len()) <= 1 && a.len().max(b.len()) - d - f <= 1
+    };
+    FGT.iter().filter(|x| x.0 == Secret).flat_map(|x| x.1.split_whitespace()).any(|s| s.len() >= 6 && proche(s))
+}
+/// Assez particulier pour être cherché partout sans tomber sur un mot ordinaire.
+pub fn secret_fort(s: &str) -> bool {
+    let c: Vec<char> = s.chars().collect();
+    let interieure = c.windows(2).any(|w| w[1].is_uppercase() && w[0].is_alphabetic()) && c.iter().any(|x| x.is_lowercase());
+    c.len() >= 4 && c.iter().any(|x| x.is_alphabetic()) && (c.iter().any(|x| x.is_ascii_digit() || !(x.is_alphanumeric() || " -_.".contains(*x))) || interieure)
+        && !mot_de_l_outil(s) && !(s.contains(':') && s.chars().all(|x| x.is_ascii_hexdigit() || ":./%".contains(x)))
+}
+
+/// Recherche de nombreuses valeurs en un seul passage. Une valeur de moins de 8 octets ne compte que comme mot entier.
+#[derive(Default)]
+pub struct Motifs {
+    index: HashMap<[u8; 4], Vec<(String, usize)>>,
+}
+impl Motifs {
+    /// `l` : valeurs d'au moins 4 octets, et leur numéro.
+    pub fn new(l: impl IntoIterator<Item = (String, usize)>) -> Self {
+        let mut index: HashMap<[u8; 4], Vec<(String, usize)>> = HashMap::new();
+        for (s, n) in l {
+            if let Some(d) = s.as_bytes().first_chunk::<4>() {
+                index.entry(*d).or_default().push((s, n));
+            }
+        }
+        index.values_mut().for_each(|v| v.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.cmp(b))));
+        Motifs { index }
+    }
+    /// Première valeur trouvée à partir de `i` : début, fin, numéro.
+    fn suivant(&self, t: &str, i: usize) -> Option<(usize, usize, usize)> {
+        let b = t.as_bytes();
+        let mot = |x: u8| x.is_ascii_alphanumeric() || x == b'_' || x >= 128;
+        (i..b.len()).find_map(|d| {
+            let l = self.index.get(b[d..].first_chunk::<4>()?)?;
+            l.iter().find(|(s, _)| b[d..].starts_with(s.as_bytes()) && (s.len() >= 8 || !((d > 0 && mot(b[d - 1])) || b.get(d + s.len()).is_some_and(|x| mot(*x))))).map(|(s, n)| (d, d + s.len(), *n))
+        })
+    }
+    pub fn contient(&self, t: &str) -> bool {
+        !self.index.is_empty() && self.suivant(t, 0).is_some()
+    }
+    /// Remplace chaque valeur par `debut` et son numéro.
+    pub fn remplacer(&self, t: &str, debut: &str) -> String {
+        let (mut o, mut i) = (String::new(), 0);
+        while let Some((d, f, n)) = if self.index.is_empty() { None } else { self.suivant(t, i) } {
+            o += &t[i..d];
+            o += &format!("{debut}{n}");
+            if t[f..].starts_with(|c: char| c.is_ascii_digit()) {
+                o.push('_');
+            }
+            i = f;
+        }
+        o += &t[i..];
+        o
+    }
 }

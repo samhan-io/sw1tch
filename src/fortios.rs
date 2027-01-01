@@ -17,7 +17,7 @@ const ANCIENS: [(&str, bool, &[&str]); 6] = [
     ("6.0.18", true, &["98D", "240D", "280D"]),
 ];
 /// Aucun VPN SSL en 7.6, même sans client.
-const SANS_VPN_WEB: [&str; 5] = ["40F", "60F", "61F", "90G", "91G"];
+pub(crate) const SANS_VPN_WEB: [&str; 5] = ["40F", "60F", "61F", "90G", "91G"];
 
 fn branche(v: &str) -> Option<(u32, u32)> {
     let i = v.find(|c: char| c.is_ascii_digit())?;
@@ -26,7 +26,7 @@ fn branche(v: &str) -> Option<(u32, u32)> {
     Some((n()?, n()?))
 }
 /// « FortiGate-100F », « FG 100 F », « FWF-60F-3G4G » : seuls le numéro et ses lettres comptent.
-fn modele(m: &str) -> String {
+pub(crate) fn modele(m: &str) -> String {
     let m = m.to_uppercase();
     let m = &m[m.find(|c: char| c.is_ascii_digit()).unwrap_or(m.len())..];
     let n = m.find(|c: char| !c.is_ascii_digit()).unwrap_or(m.len());
@@ -39,8 +39,26 @@ pub(crate) fn visee(version: &str, nom: &str) -> (u32, u32) {
     let m = modele(nom);
     branche(version).or_else(|| branche(ANCIENS.iter().find(|a| a.2.contains(&m.as_str())).map_or(COURANTE, |a| a.0))).unwrap_or_default()
 }
+/// Version conseillée pour ce modèle.
+pub(crate) fn recommandee(nom: &str) -> &'static str {
+    let m = modele(nom);
+    ANCIENS.iter().find(|a| a.2.contains(&m.as_str())).map_or(COURANTE, |a| a.0)
+}
 /// Points à lire avant toute conversion vers FortiGate, et vrai si la version visée n'est pas la bonne.
 pub fn garde(version: &str, nom: &str) -> (Vec<Point>, bool) {
+    let m = modele(nom);
+    let b = branche(recommandee(nom)).unwrap_or_default();
+    let (mut o, refus) = conseil(version, nom);
+    let mut dire = |sev, msg: String| o.push(Point { sev, lieu: "Version de FortiOS".into(), msg });
+    if Some(b) != branche(COURANTE) {
+        dire("verify", format!("Les commandes sont écrites pour FortiOS {}. Sur la branche {}.{}, relire les messages d'erreur à l'import.", &COURANTE[..3], b.0, b.1));
+    } else {
+        dire("info", format!("VPN SSL : le mode tunnel n'existe plus à partir de FortiOS 7.6.3. Celui d'un Stormshield est converti en IPsec IKEv2 ; tout autre accès de postes nomades est à refaire en IPsec{}.", if SANS_VPN_WEB.contains(&m.as_str()) { " ; ce modèle n'a pas non plus le VPN sans client" } else { "" }));
+    }
+    (o, refus)
+}
+/// Ce que Fortinet recommande pour ce modèle, sans rien dire des commandes écrites.
+pub(crate) fn conseil(version: &str, nom: &str) -> (Vec<Point>, bool) {
     let m = modele(nom);
     let (conseil, fini) = ANCIENS.iter().find(|a| a.2.contains(&m.as_str())).map_or((COURANTE, false), |a| (a.0, a.1));
     let (b, pour) = (branche(conseil).unwrap_or_default(), if m.is_empty() { "la plupart des modèles".into() } else { format!("le modèle {m}") });
@@ -55,11 +73,6 @@ pub fn garde(version: &str, nom: &str) -> (Vec<Point>, bool) {
     }
     if fini {
         dire("verify", format!("Le modèle {m} n'a plus de support technique de Fortinet : prévoir un modèle plus récent."));
-    }
-    if Some(b) != branche(COURANTE) {
-        dire("verify", format!("Les commandes sont écrites pour FortiOS {}. Sur la branche {}.{}, relire les messages d'erreur à l'import.", &COURANTE[..3], b.0, b.1));
-    } else {
-        dire("info", format!("VPN SSL : le mode tunnel n'existe plus à partir de FortiOS 7.6.3. Celui d'un Stormshield est converti en IPsec IKEv2 ; tout autre accès de postes nomades est à refaire en IPsec{}.", if SANS_VPN_WEB.contains(&m.as_str()) { " ; ce modèle n'a pas non plus le VPN sans client" } else { "" }));
     }
     (o, refus)
 }

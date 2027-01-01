@@ -364,3 +364,60 @@ fn tous_les_vdom() {
     c.read_to_string(&mut s).unwrap();
     assert!(s.starts_with("HTTP/1.1 413 "), "{s}");
 }
+
+/// FortiGate vers FortiGate, comme la page le demande.
+#[test]
+fn fortigate_vers_fortigate() {
+    let l = serveur::ecouter(0).unwrap();
+    let p = l.local_addr().unwrap().port();
+    std::thread::spawn(|| serveur::servir(l));
+    let t = |s: &str| J::T(s.into());
+    let ici = format!("Host: 127.0.0.1:{p}");
+    let genre = "Content-Type: application/json";
+    let poster = |chemin: &str, champs: Vec<(&'static str, J)>| {
+        let r = demande(p, &format!("POST {chemin} HTTP/1.1\r\n{ici}\r\n{genre}"), &J::O(champs).ecrire());
+        (r.starts_with("HTTP/1.1 200 "), J::lire(r.split("\r\n\r\n").nth(1).unwrap()).unwrap())
+    };
+    let nombre = |j: &J, k: &str| if let J::N(n) = j.get("stats").get(k) { *n } else { panic!("{k} : {}", j.ecrire()) };
+
+    let page = demande(p, &format!("GET / HTTP/1.1\r\n{ici}"), "");
+    for x in ["id=\"v-fgt\"", "id=\"v-sns\" aria-pressed=\"true\"", "/api/fgt-fgt", "to: meme ? 'fgt' : undefined"] {
+        assert!(page.contains(x), "« {x} » absent de la page");
+    }
+
+    let (ok, j) = poster("/api/fgt-fgt", vec![("text", t(sw1tch::exemples::FORTIGATE))]);
+    assert!(ok, "{}", j.ecrire());
+    assert_eq!(j.get("dir").texte(), "fgt-fgt");
+    assert!(matches!(j.get("target"), J::Nul), "sans modèle ni conf cible, pas de ports");
+    let f = j.get("files").liste();
+    assert_eq!((f.len(), f[0].get("name").texte()), (1, "fortigate.conf"));
+    assert!(f[0].get("text").texte().contains("config firewall policy"));
+    assert_eq!(j.get("report").get("name").texte(), "rapport-migration.csv");
+    // Le secret de l'exemple est listé, jamais recopié.
+    assert!(nombre(&j, "secrets") >= 1.0 && !j.get("secrets").liste().is_empty());
+    assert!(!j.ecrire().contains("ZmljdGlm"));
+
+    // La conf cible est lue comme un FortiGate, et le port choisi est renommé partout.
+    let cible = sw1tch::exemples::FORTIGATE.replace("\"wan1\"", "\"port9\"");
+    let (ok, c) = poster("/api/cible", vec![("text", t(&cible)), ("dir", t("fgt")), ("to", t("fgt"))]);
+    assert!(ok && c.get("dir").texte() == "fgt" && c.get("ports").liste().iter().any(|x| x.get("name").texte() == "port9"), "{}", c.ecrire());
+    let ligne = J::O(vec![("src", t("wan1")), ("dst", t("port9")), ("ip", t("")), ("wan", J::B(true))]);
+    let (ok, m) = poster("/api/fgt-fgt", vec![("text", t(sw1tch::exemples::FORTIGATE)), ("target", t(&cible)), ("ifaces", J::L(vec![ligne]))]);
+    assert!(ok && !matches!(m.get("target"), J::Nul) && nombre(&m, "renamed") == 1.0, "{}", m.ecrire());
+    assert!(m.get("files").liste()[0].get("text").texte().contains("port9"));
+
+    // Plusieurs VDOM : un seul fichier, tous gardés.
+    let (ok, m) = poster("/api/fgt-fgt", vec![("text", t(&conf_vdom(&["root", "invites"])))]);
+    assert!(ok, "{}", m.ecrire());
+    assert_eq!(m.get("vdoms").liste().iter().map(J::texte).collect::<Vec<_>>(), ["root", "invites"]);
+    let f = m.get("files").liste();
+    assert!(f.len() == 1 && ["poste-0", "poste-1"].iter().all(|x| f[0].get("text").texte().contains(x)));
+
+    // Autre produit : le refus que la page reconnaît pour revenir à la conversion ordinaire.
+    let (ok, m) = poster("/api/fgt-fgt", vec![("text", t(sw1tch::exemples::STORMSHIELD))]);
+    assert!(!ok && m.get("erreur").texte().contains("pas celle d'un FortiGate"), "{}", m.ecrire());
+    let post = "POST /api/fgt-fgt HTTP/1.1";
+    for (tete, code) in [(format!("{post}\r\n{ici}\r\n{genre}\r\nOrigin: https://example.com"), 403), (format!("{post}\r\n{ici}\r\nContent-Type: text/plain"), 400)] {
+        assert!(demande(p, &tete, "{}").starts_with(&format!("HTTP/1.1 {code} ")), "{tete}");
+    }
+}

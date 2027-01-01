@@ -1,6 +1,6 @@
 # Feuille de route
 
-Où en est chaque conversion. Mise à jour : 27/12/2026.
+Où en est chaque conversion. Mise à jour : 01/01/2027.
 
 ## Lire les jauges
 
@@ -43,6 +43,7 @@ Vers FortiGate seulement.
 |---|---|---|
 | pfSense et OPNsense → FortiGate | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Lecture et conversion codées d'après le code source public, **à confirmer avec un vrai export** : la sauvegarde `config.xml`, sans cocher le chiffrement ([ticket&nbsp;6](https://github.com/samhan-io/sw1tch/issues/6) pour OPNsense, [ticket&nbsp;7](https://github.com/samhan-io/sw1tch/issues/7) pour pfSense). Serveurs et relais DHCP repris. Tunnels IPsec site à site, par politique et routés (VTI), dans la prochaine version, jamais essayés sur un vrai FortiGate. Postes nomades, OpenVPN et WireGuard sont à refaire, leurs réseaux lus sont bloqués. IPv6 non repris |
 | Palo Alto → FortiGate | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Lecture et conversion essayées sur des exemples publiés par l'éditeur (PAN-OS 7.1 à 11.2), **à confirmer avec un vrai export** : le fichier `running-config.xml` ([ticket&nbsp;5](https://github.com/samhan-io/sw1tch/issues/5)). Si le pare-feu est géré par Panorama, donner aussi l'export *device state*. Tunnels IPsec site à site dans la prochaine version, jamais essayés sur un vrai équipement : la clé est à saisir. GlobalProtect, haute disponibilité, routage dynamique, PBF et IPv6 sont seulement signalés ; Panorama et les commandes `set` sont refusés |
+| FortiGate → FortiGate (nouveau modèle ou nouvelle version de FortiOS) | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Un import sur un vrai FortiGate, jamais essayé. Absent de la version 0.3.0, prévu dans la suivante. HA, commutateur matériel, FortiSwitch, points d'accès, FortiToken, Security Fabric et licences sont à refaire |
 
 Load balancers, dans l'interface et en ligne de commande.
 

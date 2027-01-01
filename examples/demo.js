@@ -11,7 +11,7 @@ const vraiRun = run, vraiDessiner = dessiner;
 async function exemple() {
   const s = structuredClone(DEMO['/api/exemple/' + origine]);
   $('keep').checked = false; $('slot').value = 9; for (const k of ['fos', 'mod', 'sns']) $(k).value = '';
-  cible = null; setRows(s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple';
+  cible = null; setRows(meme ? [] : s.ifaces); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple';
   $('m-in').value = DEMO['/api/exemple/' + dir].text; mchange(); mdire('');
   return vraiRun();
 }
@@ -27,6 +27,7 @@ $('pick').onclick = () => msg(AVIS, 'warn'); $('m-pick').onclick = () => mdire(A
 ondrop = e => { e.preventDefault(); document.body.classList.remove('depot'); msg(AVIS, 'warn'); };
 for (const d in V) $('d-' + d).onclick = async () => { if (origine === d) return; setDir(d); await exemple(); dessiner(); };
 $('sample').onclick = async () => { await exemple(); dessiner(); };
+for (const [id, m] of [['v-sns', false], ['v-fgt', true]]) $(id).onclick = async () => { if (meme === m) return; setDest(m); await exemple(); dessiner(); };
 
 // Visite guidée : un écran après l'autre, dans l'ordre d'une conversion.
 const TEXTES = {
@@ -38,6 +39,7 @@ const TEXTES = {
   tunnels: 'Ce que devient chaque tunnel VPN.',
   verification: 'La conf produite est relue, et des flux d\'essai sont comparés avant et après.',
   points: 'Tout ce qui demande un coup d\'œil, hors des règles.',
+  secrets: 'Les secrets ne sont pas recopiés : voici ceux à saisir sur le nouvel équipement.',
   audit: 'Les défauts déjà présents dans la conf de départ : doublons, règles jamais atteintes.',
   renommages: 'Les noms changés parce que la cible ne les accepte pas.',
   fichier: 'Les fichiers produits, à relire puis à importer sur un équipement de test.',

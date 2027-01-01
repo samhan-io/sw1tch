@@ -118,6 +118,8 @@ td>div+div{margin-top:3px}
 .choix{display:flex}.choix input{flex:1;min-width:0}.choix select{flex:0 0 32px;width:32px;height:33px;padding:0 4px;border:0;border-left:1px solid var(--line);text-indent:40px}.choix option,.choix optgroup{text-indent:0}
 .avis{display:flex;gap:6px;padding:4px 9px}.avis svg.i{width:14px;height:14px;margin-top:2px}.avis button{white-space:normal;text-align:left;height:auto;min-height:26px;padding:2px 8px}
 .cible select{height:32px;max-width:100%}.cible>span{overflow-wrap:anywhere;min-width:0}
+#cib{display:grid;gap:8px;min-width:0}#cib select{width:100%}.dest{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.points li{align-items:flex-start}.points li>span{min-width:0;overflow-wrap:anywhere}
 
 #detail{flex:0 0 380px;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--bg);overflow:auto}
 #detail .bar{position:sticky;top:0;flex-wrap:nowrap}#detail h2{overflow-wrap:anywhere}
@@ -146,7 +148,7 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
 #masque .liste li>span{min-width:0;overflow-wrap:anywhere}#masque .bar h2,#masque .bar>span{min-width:0;overflow-wrap:anywhere}
 @media(max-width:1500px){#detail{position:absolute;right:0;top:0;bottom:0;width:min(400px,90%);z-index:4;box-shadow:-6px 0 14px #0003}}
 @media(max-width:1000px){#nav{position:fixed;inset:0 auto 0 0;width:250px;z-index:8;box-shadow:4px 0 14px #0006}#source{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(320px,1fr) auto}.opts>div{grid-auto-flow:row}}
-@media(max-width:640px){#sens{display:none}#vdom{width:112px}.haut{gap:8px;padding-right:8px}
+@media(max-width:640px){.sens .seg{flex-wrap:wrap}.sens .seg button{margin:0 0 -1px -1px;border-left:1px solid var(--ctl)}#sens{display:none}#vdom{width:112px}.haut{gap:8px;padding-right:8px}
 .vd table,.vd tbody{display:block}.vd thead{display:none}.vd tr{display:grid;grid-template-columns:repeat(3,1fr);padding:10px 12px;gap:6px 10px}.vd tr+tr{border-top:1px solid var(--line)}.vd td{display:block;padding:0;border:0!important}.vd td.l{grid-column:1/-1}.vd td.n{text-align:left}.vd td.n::before{content:attr(data-t);display:block;color:var(--mute);font-size:12px}.vd tr[aria-current]{box-shadow:inset 3px 0 var(--acc)}.vd tr[aria-current] td:first-child{box-shadow:none}.chiffres{grid-template-columns:1fr}.chiffres>div+div{border-left:0;border-top:1px solid var(--line)}}
 </style>
 </head>
@@ -195,6 +197,7 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
             <button id="d-opnsense" aria-pressed="false">OPNsense → FortiGate</button>
             <button id="d-panos" aria-pressed="false">Palo Alto → FortiGate</button>
           </div>
+          <div class="dest" id="dest" role="group" aria-labelledby="t-dest" hidden><span id="t-dest">Destination :</span><span class="seg"><button type="button" id="v-sns" aria-pressed="true">Stormshield</button><button type="button" id="v-fgt" aria-pressed="false">Autre FortiGate</button></span></div>
           <span class="mute">Le sens est corrigé tout seul si la conf est reconnue.</span>
         </div>
         <section class="box saisie">
@@ -209,6 +212,7 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
             <label class="fos">Modèle cible <input id="mod" type="text"></label>
             <label id="vsns" class="fos" hidden>SNS visé <input id="sns" type="text" placeholder="4.8"></label>
             <label id="swrap" hidden>Politique n° <input id="slot" type="number" min="1" max="10" value="9"></label>
+            <div id="cib" hidden></div>
           </div>
           <p class="note" id="hint"></p>
         </section>
@@ -253,7 +257,7 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
     </main>
     <aside id="detail" aria-label="Détail" hidden></aside>
   </div>
-  <p class="beta"><span class="warn">Version bêta, jamais testée sur un équipement réel : tout relire avant d'importer.</span> <span class="mute">Une règle impossible à traduire fidèlement reste active, avec « any » à la place de ce qui manque, et elle est signalée.</span></p>
+  <p class="beta"><span class="warn">Version bêta, jamais testée sur un équipement réel : tout relire avant d'importer.</span> <span class="mute" id="b-any">Une règle impossible à traduire fidèlement reste active, avec « any » à la place de ce qui manque, et elle est signalée.</span></p>
 </div>
 <script>
 const $ = i => document.getElementById(i);
@@ -273,11 +277,13 @@ const APPLY = {
   utilisateurs: { sns: 'À relire, puis importer après les interfaces et avant les règles, sur un équipement de test. Saisir d\'abord les secrets à l\'emplacement vide, en fin de ligne. Les comptes locaux sortent désactivés. Sauvegarder la conf avant.', fgt: 'À relire, puis exécuter avant les règles, sur un équipement de test. Créer d\'abord les autorités de certification, saisir les secrets en fin de ligne, et lire dans les points d\'attention ce qui concerne l\'annuaire interne. RADIUS et la politique d\'authentification sortent éteints. Sauvegarder la conf avant.' },
   vpn: { sns: 'À relire, puis importer après les interfaces, et avant les routes et les règles, sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.' + CLES, fgt: 'À relire, puis exécuter après les interfaces et avant les règles, sur un équipement de test. Sauvegarder la conf avant.' + CLES },
 };
-const consigne = id => Object.hasOwn(APPLY, id) && APPLY[id][dir] || APPLY[dir];
+const APPLY_MEME = 'Lire le rapport et saisir les secrets listés dans le fichier, puis importer sur un équipement de test. Garder un accès console et sauvegarder la conf de cet équipement avant.';
+const consigne = id => meme ? APPLY_MEME : Object.hasOwn(APPLY, id) && APPLY[id][dir] || APPLY[dir];
 
 let cible = null, modeles = { fgt: [], sns: [] };
 // `origine` : le produit lu. pfSense, OPNsense et Palo Alto passent par le même sens que Stormshield.
-let dir = 'sns', origine = 'sns', res = null, stale = false, turn = 0, ifs = [], vue = 'source', grille = null, retour = null;
+// `meme` : FortiGate vers un autre FortiGate (autre modèle ou autre version). Seulement quand la source est un FortiGate.
+let meme = false, dir = 'sns', origine = 'sns', res = null, stale = false, turn = 0, ifs = [], vue = 'source', grille = null, retour = null;
 const G = {}, fermes = new Set();
 // Conf à plusieurs VDOM. `vds` : leurs noms ; `vactif` : celui des écrans ; `lot` : bilan et fichiers de tous ; `edite` : tableau des interfaces modifié à la main.
 // `parV` garde les interfaces, la conf cible et le résultat des VDOM qui ne sont pas affichés.
@@ -291,16 +297,29 @@ function msg(t, c, lien) {
 const estVpn = t => t.from.startsWith('VPN ');
 const attenteVerif = () => { const v = res.verify; return v ? { w: v.diffs.filter(d => d.wider && !d.expected).length, o: v.diffs.filter(d => !d.wider && !d.expected).length + v.nat.diffs.filter(d => !d.known).length } : { w: 0, o: 0 }; };
 const aCorriger = () => res ? res.ifaces.filter(i => i.flags.some(f => f.sev === 'manual')).length : 0;
+// Début et fin du menu, communs à toutes les destinations.
+const debut = () => [
+  ['Conversion', 'entree', [['source', 'Conf source'], ['interfaces', 'Interfaces', ifs.length]]],
+  ['Load balancer', 'entree', [['lb', 'Convertir une conf', lres && lres.todo.length || undefined, true]]],
+  ['Accès distant', 'entree', [['ad', 'Convertir un VPN SSL', ares && ares.todo.length || undefined, true]]],
+  ['Partage', 'fichier', [['masquer', 'Masquer une conf']]],
+];
+const produits = r => r ? [['Fichiers produits', 'fichier', r.files.map(f => ['fichier-' + f.id, f.label])]] : [];
 function sections() {
+  if (meme) {
+    const r = res, k = r && aRegler().length;
+    return [...debut(),
+      ['Résultat', 'bilan', [['synthese', 'Synthèse'], ['secrets', 'Secrets à ressaisir', r && r.secrets.length], ['a-regler', 'À régler', r && k, k], ['regles', 'Règles', r && r.rules.length]]],
+      ['Contrôle', 'controle', [['points', 'Points d\'attention', r && remarques().length]]],
+      ...produits(r),
+    ];
+  }
   const r = res, todo = r ? r.trace.filter(t => t.todo).length : 0, vpn = r ? r.trace.filter(estVpn).length : 0, a = r && attenteVerif();
   return [
-    ['Conversion', 'entree', [['source', 'Conf source'], ['interfaces', 'Interfaces', ifs.length]]],
-    ['Load balancer', 'entree', [['lb', 'Convertir une conf', lres && lres.todo.length || undefined, true]]],
-    ['Accès distant', 'entree', [['ad', 'Convertir un VPN SSL', ares && ares.todo.length || undefined, true]]],
-    ['Partage', 'fichier', [['masquer', 'Masquer une conf']]],
+    ...debut(),
     ['Résultat', 'bilan', [...(r && vds.length > 1 ? [['vdom', 'VDOM', vds.length]] : []), ['synthese', 'Synthèse'], ['a-regler', 'À régler', r && todo, todo], ['regles', 'Règles', r && r.trace.length - vpn], ...(vpn ? [['tunnels', 'Tunnels VPN', vpn]] : [])]],
     ['Contrôle', 'controle', [['verification', 'Contre-vérification', r && r.verify && a.w + a.o, r && a.w + a.o], ['points', 'Points d\'attention', r && r.issues.length + r.skipped.length], ['audit', 'Audit de la source', r && r.audit.length], ['renommages', 'Renommages', r && r.renamed.length]]],
-    ...(r ? [['Fichiers produits', 'fichier', r.files.map(f => ['fichier-' + f.id, f.label])]] : []),
+    ...produits(r),
   ];
 }
 function menu() {
@@ -317,23 +336,24 @@ function replier(oui) { document.body.classList.toggle('replie', oui); $('replie
 function aller(id) { const h = '#' + encodeURIComponent(id); if (location.hash === h) ouvrir(true); else location.hash = h; }
 function ouvrir(focus) {
   let id = 'source'; try { id = decodeURIComponent(location.hash.slice(1)) || id; } catch { }
-  const S = sections(), s = S.find(x => x[2].some(y => y[0] === id)) || (id.startsWith('fichier-') || id === 'tunnels' || id === 'vdom' ? null : S[0]);
+  const S = sections(), s = S.find(x => x[2].some(y => y[0] === id)) || (id.startsWith('fichier-') || id === 'tunnels' || id === 'vdom' || id === 'secrets' ? null : S[0]);
   vue = s && s[2].some(y => y[0] === id) ? id : s ? 'source' : 'synthese';
   if (s && fermes.has(s[0]) && focus) fermes.delete(s[0]);
   dessiner(); if (etroit.matches) replier(true);
   if (focus) $('titre').focus();
 }
 function dessiner() {
-  menu(); fermer(); grille = null;
+  menu(); fermer(); grille = null; $('cib').replaceChildren();
   const src = vue === 'source', m = vue === 'masquer', b = vue === 'lb', ad = vue === 'ad', D = $('dyn'); $('source').hidden = !src; D.hidden = src || m || b || ad; D.replaceChildren();
   // Les écrans de masquage, de load balancer et d'accès distant ont leurs propres boutons et messages : ceux de la conversion attendent son retour.
   $('masque').hidden = !m; $('lb').hidden = !b; $('ad').hidden = !ad; $('go').hidden = $('sens').hidden = $('msg').hidden = m || b || ad; $('vwrap').hidden = m || b || ad || vds.length < 2;
   const s = sections().find(x => x[2].some(y => y[0] === vue)) || ['Résultat'], id = vue.startsWith('fichier-') ? 'fichier' : vue;
-  const [titre, desc] = TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || m || b || ad || vue === 'interfaces' || res ? desc : '';
+  const [titre, desc] = meme && TM[id] || TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || m || b || ad || vue === 'interfaces' || res ? desc : '';
   $('fil').textContent = `${s[0]} / ${$('titre').textContent}`; $('main').scrollTop = 0;
+  if (src && meme) barreCible($('cib'));
   if (src || m || b || ad) return;
   if (!res && vue !== 'interfaces') { D.append(el('div', 'box vide', el('p', '', 'Aucune conversion pour l\'instant.')), el('div', '', bouton('Aller à la conf source', () => aller('source')))); return; }
-  VUES[id](D);
+  (meme && VM[id] || VUES[id])(D);
 }
 
 // ---- Tableau : recherche, filtres, groupes, tri. Les lignes sont créées au fil du défilement.
@@ -431,6 +451,7 @@ const TITRES = {
   synthese: ['Synthèse', 'Bilan de la dernière conversion.'],
   'a-regler': ['À régler avant la mise en production', 'Éléments sans traduction fidèle. Les règles restent actives : la colonne « Effet » dit si l\'accès est élargi, coupé ou plus bloqué. Tout régler avant de basculer.'],
   regles: ['Règles', 'Devenir de chaque règle source. Cliquer sur une ligne pour le détail.'],
+  secrets: ['Secrets à ressaisir', ''],
   tunnels: ['Tunnels VPN', 'Devenir de chaque tunnel source. Cliquer sur une ligne pour le détail. Les clés prépartagées ne sont jamais recopiées.'],
   verification: ['Contre-vérification', 'Simulation interne sur source, destination, service, interfaces et NAT. Elle ne couvre ni l\'inspection, ni le comportement réel des équipements.'],
   points: ['Points d\'attention', 'Remarques en dehors des règles, et contenu de la source non repris.'],
@@ -442,6 +463,83 @@ const TITRES = {
   masquer: ['Masquer une conf', 'Obtenir une copie sans secrets, noms ni adresses publiques, pour la partager. Donner ensemble les fichiers d\'une même conf, une marque à la fois. sw1tch n\'écrit rien sur le disque.'],
 };
 const rapport = () => bouton('Exporter le rapport (CSV)', report);
+
+// ---- FortiGate vers FortiGate : un seul fichier, la conf gardée bloc par bloc.
+const TM = {
+  interfaces: ['Interfaces', 'Choisir le port du nouvel équipement pour chaque interface. Nom cible vide ou identique : le nom est gardé. Les adresses ne sont pas modifiées. Après une modification, cliquer sur Convertir.'],
+  synthese: TITRES.synthese,
+  secrets: ['Secrets à ressaisir', 'Les secrets reconnus sont retirés du fichier. Relire les noms et les commentaires avant de le partager. La conf ne fonctionne pas complètement tant que ces secrets ne sont pas saisis sur le nouvel équipement.'],
+  'a-regler': ['À régler avant la mise en production', 'Risques, ports à corriger, et éléments à traiter à la main.'],
+  regles: ['Règles', 'Devenir de chaque règle de la conf lue.'],
+  points: ['Points d\'attention', 'Remarques à vérifier ou à connaître, et sections gardées sans être comprises.'],
+};
+const bloquantes = () => res.ifaces.filter(i => i.flags.some(f => f.blocking));
+const remarques = () => res.issues.filter(i => !i.risk && i.sev !== 'manual');
+const ou = (v, x) => (v && v !== 'global' ? `VDOM ${v}, ` : '') + x;
+function aRegler() {
+  return [
+    ...res.issues.filter(i => i.risk).map(i => ({ type: 'Risque', ou: i.where, msg: [i.msg] })),
+    ...bloquantes().map(i => ({ type: 'Port à corriger', ou: ou(i.vdom, i.src), msg: i.flags.filter(f => f.blocking).map(f => f.msg) })),
+    ...res.issues.filter(i => !i.risk && i.sev === 'manual').map(i => ({ type: 'À la main', ou: i.where, msg: [i.msg] })),
+    ...res.rules.filter(r => r.state === 'À la main').map(r => ({ type: 'Règle', ou: ou(r.vdom, `${r.section} ${r.from}${r.name ? ' : ' + r.name : ''}`), msg: r.flags.map(f => f.msg) })),
+  ];
+}
+const NOMS_SANS_PORTS = 'Les ports ne sont pas contrôlés.';
+const sansCible = () => !cible && !$('mod').value.trim() ? 'Ni modèle ni conf cible : ' + NOMS_SANS_PORTS.toLowerCase() : res && !res.target ? 'Ports de ce modèle non connus : ' + NOMS_SANS_PORTS.toLowerCase() : '';
+const puces = l => { const u = points(l); u.classList.add('points'); return u; };
+const produitsListe = () => {
+  const f = el('ul', 'liste'); res.files.forEach(x => { const plein = !!x.text.trim(), dl = bouton('Télécharger', () => save(x.name, x.text)); dl.disabled = !plein; dl.setAttribute('aria-label', 'Télécharger ' + x.name);
+    f.append(el('li', '', icone('fichier'), el('span', '', bouton(x.label, () => aller('fichier-' + x.id), 'lien'), el('div', 'mute', plein ? `${x.name}, ${pl(x.text.trimEnd().split('\n').length, 'ligne')}` : 'Fichier non produit : voir les risques.')), dl)); });
+  const csv = bouton('Télécharger', report); csv.setAttribute('aria-label', 'Télécharger ' + res.report.name);
+  f.append(el('li', '', icone('fichier'), el('span', '', 'Rapport', el('div', 'mute', res.report.name)), csv));
+  return boite('Fichiers produits', f);
+};
+const VM = {
+  synthese(D) {
+    const s = res.stats, v = res.verify, S = (n, t, c) => el('div', '', el('b', n ? c : 'mute', icone(n ? c : 'ok'), nb(n)), t);
+    const risques = res.issues.filter(i => i.risk);
+    if (risques.length) D.append(boite('Risques à lire avant tout import', puces(risques.map(i => ['bad', `${i.where} : ${i.msg}`]))));
+    D.append(el('div', 'chiffres', S(s.ok, 'règles reprises', 'ok'), S(s.check, 'règles à vérifier', 'warn'), S(s.manual, 'règles à traiter à la main', 'bad')));
+    D.append(el('div', 'chiffres', S(s.ports, 'ports cibles à corriger', 'bad'), S(s.secrets, 'secrets à ressaisir', 'warn'), S(s.renamed, 'ports renommés', 'mute')));
+    const L = [], sans = sansCible();
+    if (s.ports) L.push(['bad', `${pl(s.ports, 'port cible', 'ports cibles')} à corriger : absent, déjà pris ou donné deux fois.`, 'Interfaces', 'interfaces']);
+    if (s.secrets) L.push(['warn', `${pl(s.secrets, 'secret')} à ressaisir : la conf ne marche pas complètement avant la saisie.`, 'Secrets', 'secrets']);
+    res.issues.filter(i => !i.risk && i.where === 'Accès à l\'équipement').forEach(i => L.push([niv(NIV, i.sev)[1] === 'mute' ? 'mute' : 'warn', `${i.where} : ${i.msg}`, i.sev === 'manual' ? 'À régler' : 'Points d\'attention', i.sev === 'manual' ? 'a-regler' : 'points']));
+    res.issues.filter(i => !i.risk && i.where === 'Version de FortiOS').forEach(i => L.push([niv(NIV, i.sev)[1], i.msg, 'Détail', i.sev === 'manual' ? 'a-regler' : 'points']));
+    if (sans) L.push(['warn', sans, 'Interfaces', 'interfaces']);
+    const k = aRegler().length; if (k) L.push(['bad', `${pl(k, 'élément')} à régler avant la mise en production.`, 'À régler', 'a-regler']);
+    if (v.gaps) L.push(['bad', `${pl(v.gaps, 'écart inexpliqué', 'écarts inexpliqués')} entre la conf lue et la conf produite.`, 'À régler', 'a-regler']);
+    if (remarques().length) L.push(['mute', `${pl(remarques().length, 'point')} à vérifier ou à connaître.`, 'Points d\'attention', 'points']);
+    if (!L.length) L.push(['ok', 'Rien de signalé. Relire le fichier avant de l\'importer.', 'Règles', 'regles']);
+    const u = el('ul', 'liste points'); L.forEach(([c, t, l, id]) => { const i = icone(c); i.classList.add(c); u.append(el('li', '', i, el('span', '', t), bouton(l, () => aller(id)))); });
+    D.append(el('section', 'box', el('div', 'bar', el('h2', '', 'À faire avant d\'importer'), el('span', 'sp'), rapport()), u));
+    D.append(produitsListe());
+    D.append(boite('Contre-vérification', el('p', 'lus', `${pl(v.n, 'réglage ou entrée comparé', 'réglages et entrées comparés')}, ${pl(v.same, 'juste')}, ${pl(v.gaps, 'écart inexpliqué', 'écarts inexpliqués')}. ${v.flows ? `${pl(v.flows, 'flux d\'essai rejoué', 'flux d\'essai rejoués')} sur les deux confs, ${nb(v.flows_same)} de même issue.` : 'Aucun flux d\'essai à rejouer.'}`)));
+    D.append(boite('Lu dans la source', el('p', 'lus', ...[`FortiOS ${res.from || 'non précisé'} → ${res.to}`, ...(res.vdoms.length ? [`${pl(res.vdoms.length, 'VDOM', 'VDOM')} gardés dans un seul fichier : ${res.vdoms.join(', ')}`] : []), pl(s.rules, 'règle'), pl(s.sections, 'section'), pl(s.ifaces, 'interface'), ...(s.unknown ? [pl(s.unknown, 'section inconnue gardée', 'sections inconnues gardées')] : [])].map(x => el('span', '', x)))));
+  },
+  secrets(D) {
+    tableau(D, { id: 'secrets', titre: 'Secrets à ressaisir', rows: res.secrets, vide: 'Aucun secret à ressaisir.', large: 640, outils: [rapport()],
+      cols: [{ t: 'Endroit', w: 230, v: x => x.where }, { t: 'Réglages', w: 170, v: x => x.names.join(', ') }, { t: 'Conséquence', v: x => x.effect }] });
+  },
+  'a-regler'(D) {
+    const rows = aRegler();
+    tableau(D, { id: 'a-regler', titre: 'À régler', rows, vide: 'Rien à régler.', large: 700, outils: [rapport()],
+      filtres: [['Tout'], ...[...new Set(rows.map(x => x.type))].map(t => [t, x => x.type === t])],
+      cols: [{ t: 'Type', w: 150, v: x => x.type, c: x => etat(x.type, 'bad') }, { t: 'Élément', w: 230, v: x => x.ou }, { t: 'À faire', v: x => x.msg.join(' '), c: x => lines(x.msg) }] });
+  },
+  regles(D) {
+    const E = r => [r.state, r.state === 'À la main' ? 'bad' : r.state === 'À vérifier' ? 'warn' : 'ok'], v = res.vdoms.length > 1;
+    tableau(D, { id: 'regles', titre: 'Règles', rows: res.rules, vide: 'Aucune règle dans la source.', large: 760, outils: [rapport()],
+      filtres: [['Tout'], ...['À la main', 'À vérifier', 'Reprise'].map(e => [e, r => r.state === e])],
+      cols: [...(v ? [{ t: 'VDOM', w: 100, v: r => r.vdom }] : []), { t: 'Section', w: 150, v: r => r.section }, { t: 'Source', w: 80, v: r => r.from }, { t: 'Nom', w: 170, v: r => r.name }, { t: 'Écrite', w: 80, v: r => r.to }, { t: 'État', w: 112, v: r => r.state, c: r => etat(...E(r)) }, { t: 'Détail', v: r => r.flags.map(f => f.msg).join(' '), c: r => lines(r.flags.map(f => f.msg)) }] });
+  },
+  points(D) {
+    const N = 'Section inconnue', rows = [...remarques(), ...res.unknown.map(x => ({ sev: 'verify', where: x, msg: 'Gardée telle quelle, sans être comprise. À relire.', inconnue: true }))];
+    const E = x => x.inconnue ? [N, 'warn'] : niv(NIV, x.sev);
+    tableau(D, { id: 'points', titre: TITRES.points[0], rows, vide: 'Rien à signaler.', large: 640, groupe: x => E(x)[0], ordre: ['À vérifier', N, 'Info'], outils: [rapport()],
+      cols: [{ t: 'Niveau', w: 150, v: x => E(x)[0], c: x => etat(...E(x)) }, { t: 'Élément', w: 230, v: x => x.where }, { t: 'Détail', v: x => x.msg }] });
+  },
+};
 function vueTrace(D, id, rows, vide) {
   tableau(D, { id, titre: TITRES[id][0], rows, vide, large: 980, detail: detailTrace, off: t => !t.on, outils: [rapport()],
     groupe: t => t.on ? ST(t)[0] : 'Désactivées à l\'origine', ordre: ['À la main', 'À vérifier', 'Reprise'].concat('Désactivées à l\'origine'),
@@ -496,13 +594,13 @@ const VUES = {
       const ids = o.slice(1).map(x => x.id).filter(Boolean); if (ids.length) i.setAttribute('aria-describedby', ids.join(' '));
       return o;
     };
-    const genre = r => r.neuf ? 'Ajoutées' : /^VLAN/.test(r.kind) ? 'VLAN' : /^Agrégat/.test(r.kind) ? 'Agrégats' : /^Tunnel IPsec/.test(r.kind) ? 'Tunnels IPsec' : /^(Pont :|PPPoE sur)/.test(r.kind) ? 'Ponts et PPPoE' : r.kind === 'Port' ? 'Ports' : r.kind === 'Loopback' ? 'Loopback' : r.kind ? 'Autres' : 'Type inconnu';
-    grille = tableau(D, { id: 'interfaces', titre: 'Interfaces', rows: ifs, classe: 'saisir', vide: 'Aucune interface. Convertir une conf pour les lire, ou en ajouter une.', groupe: genre, ordre: ['Ajoutées', 'Ports', 'Agrégats', 'VLAN', 'Ponts et PPPoE', 'Tunnels IPsec', 'Loopback', 'Autres', 'Type inconnu'],
+    const genre = r => meme && r.avis && r.avis.some(a => a.blocking) ? 'Port à corriger' : r.neuf ? 'Ajoutées' : /^VLAN/.test(r.kind) ? 'VLAN' : /^Agrégat/.test(r.kind) ? 'Agrégats' : /^Tunnel IPsec/.test(r.kind) ? 'Tunnels IPsec' : /^(Pont :|PPPoE sur)/.test(r.kind) ? 'Ponts et PPPoE' : r.kind === 'Port' ? 'Ports' : r.kind === 'Loopback' ? 'Loopback' : r.kind ? 'Autres' : 'Type inconnu';
+    grille = tableau(D, { id: 'interfaces', titre: 'Interfaces', rows: ifs, classe: 'saisir', vide: meme ? 'Aucune interface. Convertir une conf pour les lire.' : 'Aucune interface. Convertir une conf pour les lire, ou en ajouter une.', groupe: genre, ordre: ['Port à corriger', 'Ajoutées', 'Ports', 'Agrégats', 'VLAN', 'Ponts et PPPoE', 'Tunnels IPsec', 'Loopback', 'Autres', 'Type inconnu'],
       filtres: [['Toutes'], ['Sans adresse', r => !r.ip.trim() && !/^Tunnel IPsec/.test(r.kind)], ['WAN', r => r.wan], ['Port à corriger', r => !!(r.avis && r.avis.some(a => a.sev === 'manual'))]],
       plus: r => (r.avis || []).map(a => a.msg),
-      outils: [bouton('Ajouter une interface', () => { const r = { src: '', dst: '', ip: '', wan: false, kind: '', neuf: true }; ifs.push(r); menu(); const tr = grille.voir(r); if (tr) tr.querySelector('input').focus(); })],
-      cols: [{ t: 'Nom source', v: r => r.src, c: r => champ(r, 'src', 'Nom source') }, { t: 'Nom cible', v: r => r.dst, c: nomCible }, { t: 'Adresse IP / préfixe', w: 190, v: r => r.ip, c: r => /^Tunnel IPsec/.test(r.kind) ? el('span', 'mute', '—') : champ(r, 'ip', 'Adresse', '10.0.0.1/24') }, { t: 'Type', k: 'k', v: r => r.kind },
-        { t: 'WAN', w: 76, v: r => r.wan ? 'WAN' : '', c: r => { if (/^Tunnel IPsec/.test(r.kind)) return el('span', 'mute', '—'); const w = el('input'); w.type = 'checkbox'; w.checked = r.wan; w.setAttribute('aria-label', `Interface WAN${r.src ? ', ' + r.src : ''}`); w.onchange = () => { r.wan = w.checked; saisi(); }; return w; } }] });
+      outils: meme ? [] : [bouton('Ajouter une interface', () => { const r = { src: '', dst: '', ip: '', wan: false, kind: '', neuf: true }; ifs.push(r); menu(); const tr = grille.voir(r); if (tr) tr.querySelector('input').focus(); })],
+      cols: [...(meme && res && res.vdoms.length > 1 ? [{ t: 'VDOM', w: 100, k: 'k', v: r => r.vdom }] : []), { t: 'Nom source', k: meme ? 'k' : '', v: r => r.src, c: r => meme ? r.src : champ(r, 'src', 'Nom source') }, { t: 'Nom cible', v: r => r.dst, c: nomCible }, { t: 'Adresse IP / préfixe', w: 190, k: meme ? 'k' : '', v: r => r.ip, c: r => meme ? r.ip || '–' : /^Tunnel IPsec/.test(r.kind) ? el('span', 'mute', '—') : champ(r, 'ip', 'Adresse', '10.0.0.1/24') }, { t: 'Type', k: 'k', v: r => r.kind },
+        { t: 'WAN', w: 76, k: meme ? 'k' : '', v: r => r.wan ? 'WAN' : '', c: r => { if (meme) return r.wan ? 'Oui' : '–'; if (/^Tunnel IPsec/.test(r.kind)) return el('span', 'mute', '—'); const w = el('input'); w.type = 'checkbox'; w.checked = r.wan; w.setAttribute('aria-label', `Interface WAN${r.src ? ', ' + r.src : ''}`); w.onchange = () => { r.wan = w.checked; saisi(); }; return w; } }] });
   },
   synthese(D) {
     const s = res.stats, v = res.verify, { w, o } = attenteVerif(), todo = res.trace.filter(t => t.todo), kv = todo.filter(estVpn).length, kr = todo.length - kv, ko = todo.filter(ouvre).length, pts = res.issues.filter(i => i.sev !== 'info').length, cles = res.files.find(f => f.id === 'vpn' && f.text.trim()), tun = res.trace.filter(estVpn);
@@ -559,15 +657,17 @@ const VUES = {
   },
   renommages(D) { tableau(D, { id: 'renommages', titre: 'Renommages', rows: res.renamed, vide: 'Aucun objet renommé.', large: 500, cols: [{ t: 'Nom d\'origine', v: r => r[0] }, { t: 'Nom produit', v: r => r[1] }] }); },
   fichier(D) {
-    const f = cur(), plein = !!f.text.trim(), out = el('pre', '', plein ? f.text : 'Rien à convertir dans cette catégorie.'), c = bouton('Copier', () => copier(out)), d = bouton('Télécharger', () => save(nomF(f.name), f.text)), ap = consigne(f.id);
+    const f = cur(), plein = !!f.text.trim(), out = el('pre', '', plein ? f.text : meme ? 'Fichier non produit : un secret restait dans la sortie. Voir les risques.' : 'Rien à convertir dans cette catégorie.'), c = bouton('Copier', () => copier(out)), d = bouton('Télécharger', () => save(nomF(f.name), f.text)), ap = consigne(f.id);
     out.id = 'out'; out.tabIndex = 0; out.setAttribute('aria-label', f.label); c.disabled = d.disabled = !plein;
     D.append(el('section', 'box fich', el('div', 'bar', el('h2', '', nomF(f.name)), plein ? el('span', 'mute', pl(f.text.trimEnd().split('\n').length, 'ligne')) : null, el('span', 'sp'), c, d), out, el('div', 'appl', el('h2', '', 'Avant d\'appliquer'), el('p', '', ap))));
   },
 };
 // Conf ou modèle de l'équipement cible : liste des vrais ports, et contrôle des noms choisis.
 const ports = () => cible ? cible.info : res && res.target;
+// Produit de l'équipement cible.
+const versCible = () => meme ? 'fgt' : autre(dir);
 function barreCible(D) {
-  const c = autre(dir), b = el('div', 'outils cible'), l = ports(), f = el('input'); f.type = 'file'; f.multiple = true; f.hidden = true;
+  const c = versCible(), b = el('div', 'outils cible'), l = ports(), f = el('input'); f.type = 'file'; f.multiple = true; f.hidden = true;
   f.onchange = () => chargerCible([...f.files]);
   const t = cible ? `Conf cible : ${cible.nom}, ${pl(l.ports.length, 'interface')}.` : l && l.model ? `${l.sure ? 'Ports du modèle ' + l.model : 'Noms publiés pour le modèle ' + l.model + ', à vérifier sur l\'équipement'}. Charger la conf cible reste plus sûr.` : `Pour choisir les ports dans une liste : charger la conf du ${V[c]} cible, même presque vide (recommandé), ou choisir son modèle.`;
   const s = el('select'); s.setAttribute('aria-label', 'Modèle de l\'équipement cible'); s.append(new Option('Modèle non précisé', ''));
@@ -580,35 +680,51 @@ function barreCible(D) {
   if (c === 'sns') D.append(el('p', 'mute', 'Nom cible attendu : le nom d\'usage du port (in, dmz1…), que citent les règles. Son nom système (ethernet1…), utilisé par les commandes d\'interfaces, est retrouvé tout seul.'));
   if (vds.length > 1) D.append(el('p', 'mute', `Tableau du VDOM « ${court(vactif)} ». La conf cible vaut pour lui seul, le modèle pour tous les VDOM.`));
   if (l && l.note) D.append(el('p', 'warn', l.note));
+  const sans = meme && sansCible(); if (sans) D.append(el('p', 'warn', sans));
 }
 async function chargerCible(files) {
   const me = ++turn;
   try {
     const text = await textes(files); if (text === undefined) return;
-    const info = await api('/api/cible', { text, dir }); if (me !== turn) return;
+    const info = await api('/api/cible', { text, dir, to: meme ? 'fgt' : undefined }); if (me !== turn) return;
     cible = { text, info, nom: files.map(f => f.name).join(', ') }; touched(); await apresCible();
     const n = document.querySelector('.cible .charger'); if (n) n.focus();
   } catch (e) { msg('Conf cible refusée : ' + e.message, 'bad'); }
 }
-async function apresCible() { if ($('in').value.trim()) { if (await run() !== true) return; } dessiner(); }
+// Sur la page de départ, on ne convertit pas encore : on met seulement la page à jour.
+async function apresCible() { if ($('in').value.trim() && (res || vue !== 'source')) { if (await run() !== true) return; } dessiner(); }
 const cur = () => res.files.find(f => 'fichier-' + f.id === vue);
 
 // ---- Conversion
-const setRows = l => { ifs = l.map(r => ({ src: r.src || '', dst: r.dst || '', ip: r.ip || '', wan: !!r.wan, kind: r.kind || '', avis: r.flags || [], offre: r.offer || null })); };
+const setRows = l => { ifs = l.map(r => ({ vdom: r.vdom || '', src: r.src || '', dst: r.dst || '', ip: r.ip || '', wan: !!r.wan, kind: r.kind || '', avis: r.flags || [], offre: r.offer || null })); };
 const PERIME = 'Modifications non prises en compte : cliquer sur Convertir.';
 const saisi = () => { edite = true; touched(); };
 function touched() { turn++; if (res && !stale) { stale = true; msg(PERIME, 'warn'); } }
 function nommer(o) {
   origine = o; dir = o === 'fgt' ? 'fgt' : 'sns'; for (const k in V) $('d-' + k).setAttribute('aria-pressed', k === o);
-  $('t-in').textContent = 'Conf ' + V[o]; $('hint').textContent = HINT[o]; $('sens').textContent = `${V[o]} → ${V[autre(dir)]}`;
+  $('t-in').textContent = 'Conf ' + V[o]; if (o !== 'fgt') meme = false; majDest();
+}
+// Options et libellés selon la source et la destination.
+function majDest() {
+  const vers = V[versCible()], f = dir === 'fgt';
+  $('sens').textContent = `${V[origine]} → ${vers}`; $('d-fgt').textContent = `${V.fgt} → ${V[meme ? 'fgt' : 'sns']}`;
+  $('hint').textContent = HINT[origine] + (meme ? ' Avec plusieurs VDOM, un seul fichier est produit et tous sont gardés.' : '');
+  $('dest').hidden = !f; $('v-sns').setAttribute('aria-pressed', !meme); $('v-fgt').setAttribute('aria-pressed', meme);
+  $('keep').parentNode.hidden = meme; $('swrap').hidden = !f || meme; $('fos').parentNode.hidden = f && !meme; $('vsns').hidden = !f || meme; $('mod').parentNode.hidden = meme; $('cib').hidden = !meme; $('b-any').hidden = meme;
+  $('mod').placeholder = f ? '' : '100F';
+}
+// Autre destination : le modèle, la conf cible et le tableau des ports ne valent plus. La conf source reste.
+function setDest(m) {
+  if (meme === m) return;
+  const avait = !!res; meme = m; cible = null; $('mod').value = $('fos').value = $('sns').value = ''; setRows([]); oublier(); majDest(); clear();
+  if (avait) msg('Destination modifiée : cliquer sur Convertir.', 'warn');
 }
 function setDir(d, keep) {
-  nommer(d); d = dir;
-  $('swrap').hidden = d === 'sns'; $('fos').parentNode.hidden = d !== 'sns'; $('vsns').hidden = d === 'sns';
-  $('mod').placeholder = d === 'sns' ? '100F' : '';
+  if (!keep) meme = false;
+  nommer(d);
   if (!keep) { cible = null; $('mod').value = ''; $('in').value = ''; $('noms').textContent = ''; setRows([]); oublier(); } clear();
 }
-function clear() { turn++; res = lot = null; stale = false; for (const e of parV.values()) e.res = null; for (const k in G) delete G[k]; msg(''); if (vue.startsWith('fichier-') || vue === 'tunnels' || vue === 'vdom') aller('source'); else dessiner(); }
+function clear() { turn++; res = lot = null; stale = false; for (const e of parV.values()) e.res = null; for (const k in G) delete G[k]; msg(''); if (vue.startsWith('fichier-') || vue === 'tunnels' || vue === 'vdom' || vue === 'secrets') aller('source'); else dessiner(); }
 
 const etatV = v => v === vactif ? { ifs, edite, cible } : parV.get(v) || { ifs: [], edite: false, cible: null };
 function majV() { $('vdom').replaceChildren(...vds.map(x => new Option(x, x))); $('vdom').value = $('vdom').title = vactif; $('vwrap').hidden = vds.length < 2; }
@@ -672,6 +788,7 @@ async function api(path, body) {
 // `v` : VDOM à afficher. L'écran ne change de VDOM qu'une fois son résultat reçu.
 async function run(v = vactif) {
   const text = $('in').value; if (!text.trim()) return msg('Coller une conf ou charger un exemple.', 'warn', vue === 'source' ? null : ['Conf source', 'source']);
+  if (meme) return runMeme(text);
   const faux = ifs.find(r => r.ip.trim() && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(r.ip.trim()));
   if (faux) {
     faux.err = true; msg('Adresse d\'interface invalide : ' + faux.ip.trim() + '. Format attendu : 10.0.0.1/24.', 'bad');
@@ -707,6 +824,27 @@ async function run(v = vactif) {
   else if (k) msg(`${pre}Conversion terminée. ${quoi} à régler avant la mise en production${k > kv && todo.some(ouvre) ? ', avec accès élargi' : ''}.`, 'warn', ['À régler', 'a-regler']);
   else if (aCorriger()) msg(`${pre}Conversion terminée. ${pl(aCorriger(), 'interface')} avec un port cible à corriger.`, 'warn', vue === 'interfaces' ? null : ['Interfaces', 'interfaces']);
   else msg(pre + 'Conversion terminée.', 'ok');
+  return true;
+}
+async function runMeme(text) {
+  const me = encours = ++turn; let j; msg('Conversion en cours…');
+  const q = { text, ifaces: ifs.map(r => ({ src: r.src, dst: r.dst.trim(), ip: r.ip, wan: r.wan })).filter(r => r.src), target: cible ? cible.text : '', model: cible ? '' : $('mod').value.trim(), fortios: $('fos').value.trim() };
+  try { j = await api('/api/fgt-fgt', q); }
+  catch (e) {
+    if (me !== turn) return;
+    // Ce n'est pas un FortiGate : la conversion ordinaire reconnaît la source et corrige le sens.
+    if (e.message.includes('pas celle d\'un FortiGate')) { setDest(false); return run(); }
+    clear(); return msg('La conversion a échoué : ' + e.message, 'bad');
+  }
+  if (me !== turn) { if (encours === me && $('msg').textContent === 'Conversion en cours…') msg(PERIME, 'warn'); return; }
+  res = { ...j, rapport: j.report.text }; stale = false; nommer('fgt'); setRows(j.ifaces);
+  const s = j.stats;
+  if (s.risks) msg(`${pl(s.risks, 'risque')} à lire avant tout import.`, 'bad', ['Synthèse', 'synthese']);
+  else if (s.ports) msg(`Conversion terminée. ${pl(s.ports, 'port cible', 'ports cibles')} à corriger.`, 'warn', ['Interfaces', 'interfaces']);
+  else if (j.state === 'empty') msg('Aucune section reconnue dans ce texte.', 'bad');
+  else if (aRegler().length) msg(`Conversion terminée. ${pl(aRegler().length, 'élément')} à régler avant la mise en production.`, 'warn', ['À régler', 'a-regler']);
+  else if (s.secrets) msg(`Conversion terminée. ${pl(s.secrets, 'secret')} à ressaisir.`, 'warn', ['Secrets', 'secrets']);
+  else msg('Conversion terminée.', j.state === 'check' ? 'warn' : 'ok', j.state === 'check' ? ['Points d\'attention', 'points'] : null);
   return true;
 }
 // Depuis la page de départ, on ouvre la synthèse ; ailleurs, on reste sur la vue en cours.
@@ -888,7 +1026,8 @@ $('ad-in').oninput = () => { $('ad-noms').textContent = $('ad-noms').title = '';
 $('ad-sample').onclick = async () => { try { asaisie((await api('/api/exemple/apm')).text, 'Exemple'); await aconvertir(); } catch (e) { adire(e.message, 'bad'); } };
 
 for (const o in V) $('d-' + o).onclick = () => origine !== o && setDir(o);
-$('sample').onclick = async () => { try { const s = await api('/api/exemple/' + origine); setRows(s.ifaces); oublier(); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; await convertir(); } catch (e) { msg(e.message, 'bad'); } };
+$('v-sns').onclick = () => setDest(false); $('v-fgt').onclick = () => setDest(true);
+$('sample').onclick = async () => { try { const s = await api('/api/exemple/' + origine); setRows(meme ? [] : s.ifaces); oublier(); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; await convertir(); } catch (e) { msg(e.message, 'bad'); } };
 $('go').onclick = convertir; let toutRemplace = false;
 // Tout le texte (ou presque) est remplacé, ou vidé, après une conversion : c'est une autre conf, rien de l'ancienne ne doit y entrer.
 $('in').onbeforeinput = e => { const t = e.target; toutRemplace = t.value.length > 0 && t.selectionEnd - t.selectionStart > .9 * t.value.length; };

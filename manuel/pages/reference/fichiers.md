@@ -15,6 +15,8 @@ Un fichier n'est écrit que s'il a un contenu. Le rapport `rapport-migration.csv
 | 3 | `fortigate-regles.conf` | Objets et règles |
 | 4 | `fortigate-routage.conf` | BGP et OSPF |
 
+De FortiGate à FortiGate (prochaine version), un seul fichier de conf sort : `fortigate.conf`, avec tous les VDOM.
+
 ## Vers Stormshield
 
 | Ordre | Fichier | Contenu |

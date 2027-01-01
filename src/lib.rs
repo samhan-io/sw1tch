@@ -20,6 +20,7 @@ pub mod ecrit_fgt;
 pub mod ecrit_ifs;
 pub mod ecrit_sns;
 pub mod exemples;
+pub mod fgt_fgt;
 pub mod fortios;
 pub mod json;
 pub(crate) mod juge_panos;
