@@ -96,12 +96,28 @@ fn le_manuel_explique_chaque_option() {
     }
 }
 
-/// Le comparatif parle de la version actuelle, et l'accueil y mène.
+/// Le site suit l'outil : version, produits lus et écrits, sur l'accueil et dans le comparatif.
 #[test]
-fn le_comparatif_suit_la_version() {
+fn le_site_est_a_jour() {
     let page = include_str!("../site/comparatif/index.html");
-    assert!(page.contains(&format!("Version {}", env!("CARGO_PKG_VERSION"))), "site/comparatif/index.html : mettre à jour la colonne sw1tch.");
+    let v = env!("CARGO_PKG_VERSION");
     assert!(SITE.contains("href=\"comparatif/\""), "L'accueil du site ne mène plus au comparatif.");
+    assert!(SITE.contains(&format!("version {v}")), "site/index.html ne propose pas la version {v}.");
+    let formats = SITE.split("<section id=\"formats\">").nth(1).unwrap().split("</table>").next().unwrap().to_lowercase();
+    // Chaque tableau du comparatif a sa colonne sw1tch, la première.
+    let tables: Vec<&str> = page.split("<table>").skip(1).collect();
+    assert_eq!(tables.len(), 2, "Comparatif : deux tableaux attendus.");
+    for t in tables {
+        let ligne = |titre: &str| t.split(&format!("<th scope=\"row\">{titre}</th><td>")).nth(1).unwrap_or_else(|| panic!("Comparatif : ligne « {titre} » absente.")).split("</td>").next().unwrap().to_lowercase();
+        assert!(ligne("État").starts_with(&format!("version {v},")), "Comparatif : la colonne sw1tch ne parle pas de la version {v}.");
+        let (lit, tout) = (ligne("Lit"), format!("{} {} {}", ligne("Lit"), ligne("Écrit"), ligne("Load balancers")));
+        for (module, mots) in VISIBLES.iter().filter(|m| m.0.starts_with("lit_") || m.0 == "adc") {
+            for mot in mots.iter().map(|m| m.to_lowercase()).filter(|m| m != "load balancer") {
+                assert!(if *module == "adc" && !["haproxy", "nginx", "apache"].contains(&mot.as_str()) { &tout } else { &lit }.contains(&mot), "Comparatif, colonne sw1tch : « {mot} » manque.");
+                assert!(formats.contains(&mot), "site/index.html, tableau des formats : « {mot} » manque.");
+            }
+        }
+    }
 }
 
 /// Tournures lourdes ou publicitaires, refusées dans tous les textes publics.
