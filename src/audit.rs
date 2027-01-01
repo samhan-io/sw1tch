@@ -18,8 +18,10 @@ pub fn auditer(ir: &Ir) -> Vec<Constat> {
     let mut f: Vec<Constat> = vec![];
     let mut dire = |genre, sev, id: &str, msg: String| f.push(Constat { genre, sev, id: id.into(), msg });
     let m: Vec<_> = ir.rules.iter().filter(|x| x.on && x.qui.is_none() && !manuel(&x.flags)).map(|x| (x, r.cote(&x.src, x.src_neg), r.cote(&x.dst, x.dst_neg), r.svcs(&x.svc))).collect();
+    // Palo Alto : la part d'une règle propre à une redirection ne dit rien de la règle entière.
+    let entiere = |x: &Regle| ir.source != crate::lit_panos::NOM || !matches!(x.lien, Lien::Vip(_));
     for (j, (x, s, d, v)) in m.iter().enumerate() {
-        let avant = m[..j].iter().find(|(y, ys, yd, yv)| if_cov(&y.sif, &x.sif) && if_cov(&y.dif, &x.dif) && s_cov(sl(yv), sl(v)) && covers(ys, s) && covers(yd, d));
+        let avant = m[..j].iter().find(|(y, ys, yd, yv)| entiere(x) && entiere(y) && if_cov(&y.sif, &x.sif) && if_cov(&y.dif, &x.dif) && s_cov(sl(yv), sl(v)) && covers(ys, s) && covers(yd, d));
         if let Some((y, ..)) = avant {
             if y.pass == x.pass {
                 dire("Redondante", "info", &x.id, format!("Déjà couverte par la règle {}.", y.id));

@@ -10,7 +10,7 @@ sw1tch traduit la configuration d'un pare-feu ou d'un load balancer vers un autr
 |---|---|
 | Stormshield | FortiGate |
 | FortiGate | Stormshield |
-| pfSense, OPNsense | FortiGate |
+| pfSense, OPNsense, Palo Alto | FortiGate |
 | HAProxy, nginx, Apache | F5 LTM, FortiADC |
 
 ![Synthèse d'une conversion FortiGate vers Stormshield](images/conversion.jpg)

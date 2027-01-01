@@ -139,7 +139,7 @@ fn load_balancer() {
     let r = demande(p, &format!("GET /api/exemple/adc HTTP/1.1\r\n{ici}"), "");
     assert_eq!(corps(&r).get("text").texte(), ex);
     // Chaque source du menu a son exemple, reconnu, et dont toutes les interfaces du tableau existent.
-    for (o, nom) in [("pfsense", "pfSense"), ("opnsense", "OPNsense")] {
+    for (o, nom) in [("pfsense", "pfSense"), ("opnsense", "OPNsense"), ("panos", "Palo Alto")] {
         let e = corps(&demande(p, &format!("GET /api/exemple/{o} HTTP/1.1\r\n{ici}"), ""));
         let champ = |i: &J, k: &'static str| (k, J::T(i.get(k).texte().into()));
         let l = e.get("ifaces").liste().iter().map(|i| J::O(vec![champ(i, "src"), champ(i, "dst"), champ(i, "ip"), ("wan", J::B(i.get("wan").vrai()))])).collect();
@@ -342,7 +342,7 @@ fn tous_les_vdom() {
     assert_eq!(m.get("vdoms").liste().iter().map(|v| v.get("name").texte()).collect::<Vec<_>>(), noms);
 
     // Zéro ou un VDOM, autre source : rien à lister. Load balancer : même renvoi que la conversion.
-    for texte in [sw1tch::exemples::FORTIGATE, sw1tch::exemples::STORMSHIELD, sw1tch::exemples::PFSENSE, sw1tch::exemples::OPNSENSE, &conf_vdom(&["root"]), ""] {
+    for texte in [sw1tch::exemples::FORTIGATE, sw1tch::exemples::STORMSHIELD, sw1tch::exemples::PFSENSE, sw1tch::exemples::OPNSENSE, sw1tch::exemples::PANOS, &conf_vdom(&["root"]), ""] {
         let (ok, m) = poster("/api/vdoms", vec![("text", t(texte)), ("dir", t("fgt"))]);
         assert!(ok && m.get("vdoms").liste().is_empty(), "{}", m.ecrire());
     }

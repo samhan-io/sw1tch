@@ -354,6 +354,8 @@ struct Vip {
     ext: Iv,
     map: Iv,
     ports: Option<(Atom, Atom)>,
+    /// « srcintf-filter » : seules interfaces où la VIP s'applique. Vide : toutes, quel que soit « extintf ».
+    filtre: Vec<String>,
 }
 
 fn intervalle(s: &str) -> Option<Iv> {
@@ -457,7 +459,7 @@ pub(crate) fn lire_arbre(t: &Arbre, vdom: &str) -> Ir {
 
     let mut vips: Carte<Vip> = Carte::new();
     for e in sec("firewall vip") {
-        let mut v = Vip { bad: String::new(), extif: e.ou("extintf", "any"), ext: (0, 0), map: (0, 0), ports: None };
+        let mut v = Vip { bad: String::new(), extif: e.ou("extintf", "any"), ext: (0, 0), map: (0, 0), ports: None, filtre: uniq(e.liste("srcintf-filter").into_iter().filter(|n| n != "any").flat_map(|n| zones.get(&n).cloned().unwrap_or_else(|| vec![n]))) };
         let mi = e.liste("mappedip");
         match (intervalle(&e.ou("extip", "")), mi.first().and_then(|s| intervalle(s))) {
             (Some(x), Some(m)) if mi.len() == 1 => (v.ext, v.map) = (x, m),
@@ -1039,6 +1041,22 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
             q.dst = vec![];
             parts.push((q, None));
             continue;
+        }
+        if !if_cov(&v.filtre, &q.sif) {
+            if q.sif.is_empty() {
+                q.sif = v.filtre.clone();
+            } else {
+                q.sif.retain(|i| v.filtre.contains(i));
+            }
+            if q.sif.is_empty() {
+                // Aucune interface commune : la VIP ne s'appliquait jamais à cette politique.
+                q.sif = r.sif.clone();
+                q.flag("verify", format!("La VIP « {n} » est limitée à d'autres interfaces (srcintf-filter : {}) : la politique n'y laissait rien passer.", v.filtre.join(", ")));
+                (q.dst, q.vide) = (vec![], true);
+                parts.push((q, None));
+                continue;
+            }
+            q.flag("info", format!("Entrée limitée à {} par la VIP « {n} » (srcintf-filter).", q.sif.join(", ")));
         }
         let fw = ir.ifaces.values().find(|i| i.ip.is_some_and(|x| x.0 == v.ext.0)).map(|i| i.name.clone());
         if v.ext.0 == 0 {

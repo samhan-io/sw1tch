@@ -225,6 +225,16 @@ pub fn manuel(l: &[Marque]) -> bool {
     l.iter().any(|f| f.sev == "manual")
 }
 
+/// Traduction qui vaut pour les flux d'une règle, connue dès la lecture (Palo Alto, pfSense, OPNsense).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Lien {
+    #[default]
+    Libre,
+    /// Règle propre à une redirection, donnée par son identifiant : elle seule vise la VIP.
+    Vip(String),
+    /// NAT source à appliquer. `None` : aucun.
+    Source(Option<String>),
+}
 /// Règle de filtrage ou de NAT.
 #[derive(Clone, Debug)]
 pub struct Regle {
@@ -267,6 +277,7 @@ pub struct Regle {
     pub chemins: Vec<crate::sdwan::Chemin>,
     /// Condition sur l'utilisateur ou le groupe.
     pub qui: Option<crate::utilisateurs::Qui>,
+    pub lien: Lien,
 }
 impl Default for Regle {
     fn default() -> Self {
@@ -274,7 +285,7 @@ impl Default for Regle {
         Regle {
             id: String::new(), name: String::new(), on: true, pass: true, reset: false, src: any(), dst: any(), svc: any(),
             src_neg: false, dst_neg: false, sif: vec![], dif: vec![], log: false, comment: String::new(), flags: vec![], vide: false, effet: "", origine: String::new(),
-            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None, via_ipsec: false, avant_vpn: false, route: None, chemins: vec![], qui: None,
+            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None, via_ipsec: false, avant_vpn: false, route: None, chemins: vec![], qui: None, lien: Lien::Libre,
         }
     }
 }
@@ -297,7 +308,7 @@ pub fn point(sev: &'static str, lieu: impl Into<String>, msg: impl Into<String>)
 #[derive(Clone, Debug, Default)]
 pub struct Ir {
     pub fgt: bool,
-    /// Produit lu, quand ce n'est ni un Stormshield ni un FortiGate : « pfSense » ou « OPNsense ».
+    /// Produit lu, quand ce n'est ni un Stormshield ni un FortiGate : « pfSense », « OPNsense » ou « Palo Alto ».
     pub source: &'static str,
     pub addr: Carte<Addr>,
     pub agrp: Carte<Groupe>,
@@ -355,6 +366,14 @@ impl Ir {
             Some(i) if !i.to.is_empty() => i.to.clone(),
             _ => n.to_string(),
         }
+    }
+    /// Interfaces en service dont l'adresse est inconnue, ou citées par les règles sans être décrites.
+    /// Un port qui ne fait que porter des VLAN, un agrégat ou un pont n'a pas d'adresse : rien ne manque.
+    pub fn sans_adresse(&self) -> Vec<String> {
+        let porte = |n: &str| self.ifaces.values().any(|i| i.parent == n || i.membres.iter().any(|m| m == n));
+        let lues = self.ifaces.values().filter(|i| !i.off && !i.dhcp && i.ip.is_none() && !porte(&i.name)).map(|i| i.name.clone());
+        let citees = self.rules.iter().chain(&self.nats).filter(|r| r.on).flat_map(|r| r.sif.iter().chain(&r.dif));
+        uniq(lues.chain(citees.filter(|n| *n != "any" && !self.ifaces.has(n) && self.tunnel(n).is_none()).cloned()).collect::<Vec<_>>())
     }
     pub fn est_wan(&self, n: &str) -> bool {
         self.ifaces.get(n).is_some_and(|i| i.wan)
@@ -875,6 +894,19 @@ impl Routage {
             }
         }
         None
+    }
+    /// Un réseau raccordé ou une route, autre que celle par défaut, mène-t-il à cette adresse ?
+    pub fn precis(&self, n: i64) -> bool {
+        self.0.iter().any(|(s, l, _)| *l > 0 && n >= *s && n < s + taille(*l))
+    }
+    /// La déduction peut-elle se tromper, parce que l'adresse de certaines interfaces est inconnue ?
+    /// Une adresse qui ne suit que la route par défaut est peut-être derrière l'une d'elles ; avec une route plus large aussi.
+    pub fn doute(&self, r: &Resolveur, noms: &[String], sans_adresse: &[String]) -> bool {
+        if noms.iter().any(|n| n == "any" || n == "internet") {
+            return false;
+        }
+        let c = r.cote(noms, false);
+        !sans_adresse.is_empty() || c.iv.iter().any(|&(a, b)| !self.precis(a) || !self.precis(b))
     }
     pub fn deduire(&self, ir: &Ir, r: &Resolveur, noms: &[String], neg: bool) -> Vec<String> {
         if neg || noms.iter().any(|n| n == "any") {

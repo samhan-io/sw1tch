@@ -6,7 +6,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{acces_cible, controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, lit_fgt, lit_pf, lit_sns, modeles, reseau, routage, sdwan, utilisateurs, vpn};
+use crate::{acces_cible, controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, juge_panos, juge_vip, lit_fgt, lit_panos, lit_pf, lit_sns, modeles, reseau, routage, sdwan, utilisateurs, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -64,6 +64,10 @@ pub struct Resultat {
 
 /// `Some(true)` pour FortiGate, `Some(false)` pour Stormshield.
 pub fn detecter(t: &str) -> Option<bool> {
+    // En premier : une description peut contenir une ligne d'un autre produit.
+    if lit_panos::produit(t).is_some() {
+        return Some(false);
+    }
     // pfSense et OPNsense vont vers FortiGate, comme un Stormshield.
     if lit_pf::produit(t).is_some() {
         return Some(false);
@@ -91,6 +95,8 @@ pub fn detecter(t: &str) -> Option<bool> {
 fn lire(texte: &str, de_fgt: bool, vdom: &str, ifaces: &[LigneIface]) -> Ir {
     if de_fgt {
         lit_fgt::lire(texte, vdom)
+    } else if lit_panos::produit(texte).is_some() {
+        lit_panos::lire(texte, vdom, ifaces)
     } else if lit_pf::produit(texte).is_some() {
         lit_pf::lire(texte, ifaces)
     } else {
@@ -183,6 +189,10 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
         let (p, h) = fortios::garde(&opt.fortios, &opt.modele);
         s.points.splice(0..0, p);
         hors_branche = h;
+        let b = fortios::visee(&opt.fortios, &opt.modele);
+        if b < (7, 4) && s.fichiers[0].texte.contains("\n        set srcintf-filter ") {
+            s.points.push(point("manual", "VIP", format!("{RISQUE}des redirections ne valent que pour certaines interfaces, limite portée par « srcintf-filter ». Son effet n'est confirmé par Fortinet qu'à partir de FortiOS 7.4, et avant 7.2 deux VIP de même adresse et de mêmes ports sont refusées. Sur la branche {}.{}, contrôler chaque VIP avant la mise en service.", b.0, b.1)));
+        }
     }
     ir.issues.extend(s.points);
     let (avis, propositions) = cible::verifier(&ir, cible.as_ref());
@@ -206,6 +216,12 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
     let mut croises = controle::controler_lu(texte, arbre, &opt.vdom, &lu, &ir, &s.fichiers);
     croises.extend(utilisateurs::controler(&ir, &s.fichiers));
     croises.extend(acces_cible::controler(&ir, &s.fichiers));
+    if !de_fgt {
+        let conf = &s.fichiers[0].texte;
+        let (ecarts, points) = if ir.source == lit_panos::NOM { juge_panos::controler(texte, &opt.vdom, &ir, conf, &tbl, &s.trace) } else { juge_vip::controler(&ir, conf, &tbl, &s.trace) };
+        croises.extend(ecarts);
+        ir.issues.extend(points);
+    }
     if !croises.is_empty() {
         verif.get_or_insert_default().diffs.extend(croises);
     }

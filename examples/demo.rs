@@ -23,7 +23,7 @@ fn main() {
     std::thread::spawn(|| serveur::servir(l));
 
     let mut d = vec![format!("\"/api/modeles\":{}", demande(p, "GET", "/api/modeles", ""))];
-    for origine in ["sns", "fgt", "pfsense", "opnsense"] {
+    for origine in ["sns", "fgt", "pfsense", "opnsense", "panos"] {
         let dir = if origine == "fgt" { "fgt" } else { "sns" };
         let brut = demande(p, "GET", &format!("/api/exemple/{origine}"), "");
         let ex = J::lire(&brut).unwrap();

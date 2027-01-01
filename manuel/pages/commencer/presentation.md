@@ -11,6 +11,7 @@ L'interface s'affiche dans le navigateur, mais elle ne parle qu'à sw1tch, sur l
 | [Stormshield vers FortiGate](../pare-feu/stormshield-fortigate.md) | CSV et commandes CLI | Script FortiOS |
 | [FortiGate vers Stormshield](../pare-feu/fortigate-stormshield.md) | Sauvegarde `.conf` | Commandes CLI et CSV |
 | [pfSense, OPNsense vers FortiGate](../pare-feu/pfsense-opnsense.md) | Sauvegarde `config.xml` | Script FortiOS |
+| [Palo Alto vers FortiGate](../pare-feu/palo-alto.md) | `running-config.xml` | Script FortiOS |
 | [HAProxy](../load-balancers/haproxy.md), [nginx](../load-balancers/nginx.md), [Apache](../load-balancers/apache.md) | Fichiers de conf | Conf F5 LTM ou FortiADC |
 
 On peut aussi [masquer une conf](../partager/masquer.md) avant de la partager.

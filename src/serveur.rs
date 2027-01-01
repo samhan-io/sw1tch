@@ -110,6 +110,7 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
         ("GET", "/api/exemple/fgt") => Ok(json(exemple(exemples::FORTIGATE, exemples::ifaces(true)))),
         ("GET", "/api/exemple/pfsense") => Ok(json(exemple(exemples::PFSENSE, exemples::ifaces_pf(false)))),
         ("GET", "/api/exemple/opnsense") => Ok(json(exemple(exemples::OPNSENSE, exemples::ifaces_pf(true)))),
+        ("GET", "/api/exemple/panos") => Ok(json(exemple(exemples::PANOS, exemples::ifaces_panos()))),
         ("GET", "/api/exemple/adc") => Ok(texte_seul(adc::EXEMPLE_HAPROXY)),
         ("GET", "/api/exemple/adc-nginx") => Ok(texte_seul(adc::EXEMPLE_NGINX)),
         ("GET", "/api/exemple/adc-apache") => Ok(texte_seul(adc::EXEMPLE_APACHE)),
@@ -189,7 +190,7 @@ fn conversion(q: &J) -> Result<J, String> {
     let (fgt, opt) = reglages(q)?;
     let opt = Options { ifaces: lignes(q.get("ifaces")), cible: conf_cible(q, fgt)?, ..opt };
     let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
-    Ok(J::O(vec![("dir", nom(fgt)), ("source", J::T(crate::lit_pf::produit(texte).unwrap_or("").into())), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))
+    Ok(J::O(vec![("dir", nom(fgt)), ("source", J::T(crate::lit_pf::produit(texte).or_else(|| crate::lit_panos::produit(texte).filter(|_| !fgt)).unwrap_or("").into())), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))
 }
 /// Tous les VDOM d'une conf FortiGate, chacun vers son Stormshield : bilan, fichiers et rapport, sans le détail par règle.
 /// `edits` : interfaces et conf cible propres à un VDOM. Celles de la demande vont au VDOM nommé par `vdom`,

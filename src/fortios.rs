@@ -34,6 +34,11 @@ fn modele(m: &str) -> String {
     format!("{}{}", &m[..n], if lettres.len() <= 2 { &lettres } else { "" })
 }
 
+/// Branche visée : celle de la version donnée, sinon celle conseillée pour ce modèle.
+pub(crate) fn visee(version: &str, nom: &str) -> (u32, u32) {
+    let m = modele(nom);
+    branche(version).or_else(|| branche(ANCIENS.iter().find(|a| a.2.contains(&m.as_str())).map_or(COURANTE, |a| a.0))).unwrap_or_default()
+}
 /// Points à lire avant toute conversion vers FortiGate, et vrai si la version visée n'est pas la bonne.
 pub fn garde(version: &str, nom: &str) -> (Vec<Point>, bool) {
     let m = modele(nom);

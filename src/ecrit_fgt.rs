@@ -30,6 +30,8 @@ struct Pol<'a> {
     effet: &'static str,
     /// Négation de la source et de la destination.
     neg: (bool, bool),
+    /// Copie, avec l'adresse simple, d'une règle qui a aussi sa politique de VIP.
+    copie: bool,
 }
 impl Pol<'_> {
     /// Condition perdue : on garde l'accès ouvert, mais jamais un blocage plus large que l'original.
@@ -106,6 +108,10 @@ fn redirections<'a>(ir: &'a Ir, r: &Resolveur, points: &mut Vec<Point>) -> (Vec<
     for (i, n) in ir.nats.iter().enumerate().filter(|(_, n)| n.on) {
         let Some(vers) = &n.to_dst else { continue };
         let lieu = format!("Règle {}", n.id);
+        if let Some(y) = ir.nats[..i].iter().find(|y| ir.source.is_empty() && masque(r, y, n)) {
+            points.push(point("info", lieu, format!("Redirection jamais atteinte : la règle {} prend avant elle tous ses flux. VIP non écrite.", y.id)));
+            continue;
+        }
         let (e, t, at) = (r.cote(&n.dst, n.dst_neg), r.un(vers), r.svcs(&n.svc));
         // Port « any » : port inchangé.
         let pt = n.to_dst_port.as_ref().and_then(|p| r.svcs(std::slice::from_ref(p))).map(|v| v.to_vec());
@@ -145,6 +151,49 @@ fn redirections<'a>(ir: &'a Ir, r: &Resolveur, points: &mut Vec<Point>) -> (Vec<
         }
     }
     (vips, perdues)
+}
+
+/// Stormshield : la première règle de NAT qui correspond l'emporte, une plus bas sur les mêmes flux ne sert jamais.
+fn masque(r: &Resolveur, y: &Regle, n: &Regle) -> bool {
+    y.on && (y.to_dst.is_some() || y.dif.is_empty()) && if_cov(&y.sif, &n.sif) && r.cote(&y.src, y.src_neg).all
+        && covers(&r.cote(&y.dst, y.dst_neg), &r.cote(&n.dst, n.dst_neg)) && s_cov(sl(&r.svcs(&y.svc)), sl(&r.svcs(&n.svc)))
+}
+
+/// Interfaces à écrire dans « srcintf-filter », seul réglage qui limite une VIP. Vide : aucune limite écrite.
+/// Aucune page de Fortinet ne dit si un lien SD-WAN peut y figurer : pas de limite dans ce cas.
+fn filtre<'a>(ir: &Ir, v: &'a Vip) -> &'a [String] {
+    let lien = |n: &String| ir.sdwan.plan.as_ref().is_some_and(|p| p.zone(n).is_some());
+    if v.sif.iter().any(lien) { &[] } else { &v.sif }
+}
+/// Une règle vise-t-elle, pour cette adresse, un flux qu'aucune VIP ne prend ? Il lui faut alors aussi une politique ordinaire.
+/// `sif` : ses interfaces d'entrée, vide pour toutes. Un blocage doit garder tous ses ports ; pour le reste, seules les interfaces comptent.
+fn deborde(vips: &[&Vip], pass: bool, sif: &[String], at: Option<&[Atom]>) -> bool {
+    let couvre = |l: Vec<&&Vip>| l.iter().any(|v| v.sif.is_empty()) || (!l.is_empty() && !sif.is_empty() && sif.iter().all(|i| l.iter().any(|v| v.sif.contains(i))));
+    if pass {
+        return !couvre(vips.iter().collect());
+    }
+    match at {
+        None => !couvre(vips.iter().filter(|v| v.ports.is_none()).collect()),
+        Some(l) => l.iter().any(|a| !couvre(vips.iter().filter(|v| s_cov(v.ports.as_ref().map(|p| std::slice::from_ref(&p.0)), Some(&[*a]))).collect())),
+    }
+}
+
+/// VIP qui se disputent les mêmes flux : FortiGate n'en choisit qu'une, sans regarder la source.
+fn conflits(ir: &Ir, r: &Resolveur, vips: &[Vip], points: &mut Vec<Point>) {
+    for (k, v) in vips.iter().enumerate() {
+        let ports = |v: &Vip| v.ports.map(|p| vec![p.0]);
+        if let Some(w) = vips[..k].iter().find(|w| w.nat != v.nat && w.ext.0 <= v.ext.1 && v.ext.0 <= w.ext.1 && if_over(filtre(ir, w), filtre(ir, v)) && s_over(ports(w).as_deref(), ports(v).as_deref())) {
+            let n = &ir.nats[w.nat];
+            // La première prend ses ports à tout le monde : la seconde ne garde que les autres. Un filtre n'y changerait rien.
+            let ports_seuls = r.cote(&n.src, n.src_neg).all && if_cov(filtre(ir, w), filtre(ir, v)) && w.ports.is_some() && !s_cov(ports(w).as_deref(), ports(v).as_deref());
+            let remede = if ports_seuls {
+                format!("À séparer : limiter « {} » aux ports que « {} » ne prend pas (« portforward », « extport » et « mappedport »).", v.nom, w.nom)
+            } else {
+                "À séparer, avec « src-filter » pour des sources différentes ou « srcintf-filter » pour des interfaces différentes.".into()
+            };
+            points.push(point("manual", format!("Règle {}", ir.nats[v.nat].id), format!("{RISQUE}les VIP « {} » et « {} » publient la même adresse et les mêmes ports sur des interfaces communes : FortiGate peut envoyer un flux au mauvais serveur. {remede}", w.nom, v.nom)));
+        }
+    }
 }
 
 /// Tunnels créés qui transportent une partie de ce flux.
@@ -249,16 +298,29 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     let mixte = |n: &String| ir.ifaces.get(n).is_some_and(|i| i.mixte);
     let internes: Vec<String> = merge(&ir.internes()).iter().filter_map(|v| ir.addr.values().find(|o| o.genre == Genre::Ip(v.0, v.1)).map(|o| o.name.clone())).collect();
     let mut ports_vip: Carte<Atom> = Carte::new();
+    let panos = ir.source == crate::lit_panos::NOM;
+    // Stormshield filtre avant le NAT. Pour les autres sources, la lecture a déjà donné à chaque redirection ses propres règles.
+    let avant_nat = ir.source.is_empty();
+    conflits(ir, &r, &vips, &mut points);
+    let prives = merge(&ir.internes());
 
     // Règles vers politiques
     let mut pol: Vec<Pol> = vec![];
     for x in &ir.rules {
         let at = r.svcs(&x.svc);
+        // Interfaces d'entrée de la règle, ou celles derrière ses sources. Vide : toutes.
+        let entrees = if x.sif.is_empty() { rt.deduire(ir, &r, &x.src, x.src_neg) } else { x.sif.clone() };
         let touche = |v: &Vip| {
             let e = Cote::de(v.ext);
-            x.dst.iter().any(|n| n != "any" && n != "internet" && covers(&r.un(n), &e))
+            // Un blocage large s'écrit « all » avec match-vip, mais FortiGate le compare au port et à l'interface d'après NAT.
+            let echappe = |n: &str| avant_nat && !x.pass && match n {
+                "any" => (!x.dif.is_empty() && rt.iface(v.ext.0, v.ext.1).is_none_or(|i| x.dif.contains(&i))) || (x.dif.is_empty() && at.is_some() && v.ports.is_some_and(|(e, m)| e.a != m.a)),
+                _ => !overlaps(&Cote { iv: prives.clone(), ..Default::default() }, &e),
+            };
+            x.dst.iter().any(|n| if n == "any" || n == "internet" { echappe(n) } else { covers(&r.un(n), &e) })
                 && s_over(sl(&at), v.ports.as_ref().map(|p| std::slice::from_ref(&p.0)))
-                && if_over(&x.sif, &v.sif)
+                && if_over(&entrees, &v.sif)
+                && (avant_nat || x.lien == Lien::Vip(ir.nats[v.nat].id.clone()))
         };
         let hits: Vec<usize> = if x.dst_neg || x.vide { vec![] } else { (0..vips.len()).filter(|&i| touche(&vips[i])).collect() };
         // Sans la redirection, l'adresse publiée ne mène plus au serveur.
@@ -267,10 +329,14 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             n != "any" && n != "internet" && perdues.iter().any(|(e, v, i)| if_over(&x.sif, i) && s_over(sl(&at), sl(v)) && (covers(e, &c) || covers(&c, e)))
         };
         let coupes = x.pass && !x.vide && !x.dst_neg && hits.is_empty() && x.dst.iter().any(sans_vip);
-        let base = || Pol { r: x, src: x.src.clone(), dst: x.dst.clone(), svc: x.svc.clone(), sif: x.sif.clone(), dif: x.dif.clone(), vip: None, flags: vec![], nat: None, pool: None, apart: vec![], vide: x.vide, effet: x.effet, neg: (x.src_neg, x.dst_neg) };
+        let base = || Pol { r: x, src: x.src.clone(), dst: x.dst.clone(), svc: x.svc.clone(), sif: x.sif.clone(), dif: x.dif.clone(), vip: None, flags: vec![], nat: None, pool: None, apart: vec![], vide: x.vide, effet: x.effet, neg: (x.src_neg, x.dst_neg), copie: false };
         for &i in &hits {
             let v = &vips[i];
             let mut p = Pol { vip: Some(i), dif: vec![], ..base() };
+            // Une VIP ne vaut que pour les interfaces de sa redirection.
+            if !if_cov(&v.sif, &entrees) {
+                p.sif = if entrees.is_empty() { v.sif.clone() } else { entrees.iter().filter(|n| v.sif.contains(n)).cloned().collect() };
+            }
             if let Some((ep, mp)) = v.ports {
                 let cle = format!("\u{1}{}", mp.nom());
                 if !ports_vip.has(&cle) {
@@ -294,10 +360,14 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             p.dif.extend(rt.iface(v.map.0, v.map.1));
             pol.push(p);
         }
-        // Les adresses publiées ont leur politique VIP ; le reste garde une politique ordinaire.
-        let reste: Vec<String> = x.dst.iter().filter(|n| !hits.iter().any(|&i| ir.addr.get(n).and_then(Addr::ip) == Some(vips[i].ext))).cloned().collect();
+        // Les adresses publiées ont leur politique VIP ; le reste garde une politique ordinaire, au même rang :
+        // autres destinations, interfaces où la VIP ne vaut pas, ports qu'un blocage visait en plus.
+        let reste: Vec<String> = x.dst.iter().filter(|n| {
+            let siennes: Vec<&Vip> = hits.iter().map(|&i| &vips[i]).filter(|v| ir.addr.get(n).and_then(Addr::ip) == Some(v.ext)).collect();
+            siennes.is_empty() || (x.lien == Lien::Libre && deborde(&siennes, x.pass, &entrees, sl(&at)))
+        }).cloned().collect();
         if hits.is_empty() || !reste.is_empty() {
-            let mut p = Pol { dst: if hits.is_empty() { x.dst.clone() } else { reste }, ..base() };
+            let mut p = Pol { dst: if hits.is_empty() { x.dst.clone() } else { reste }, copie: !hits.is_empty(), ..base() };
             if coupes {
                 marque(&mut p.flags, "manual", "La redirection (DNAT) de cette destination n'a pas pu être convertie : le serveur publié n'est plus joignable par cette règle.");
                 p.effet = "Flux coupé";
@@ -318,13 +388,24 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     let creees = |l: Vec<String>| l.into_iter().filter(|n| ir.tunnel(n).is_none_or(|t| t.refus.is_empty())).collect::<Vec<_>>();
     let mut noms_pool = Nommeur::new(35, false);
     let mut pools: Carte<(String, Iv)> = Carte::new();
+    let sans_adresse = ir.sans_adresse();
     for p in pol.iter_mut() {
         let x = p.r;
-        if p.sif.is_empty() {
+        // Dans le doute, un blocage écrit sans interface le reste : sur la mauvaise interface, il ne jouerait pas.
+        let sur = |noms: &[String]| x.pass || !rt.doute(&r, noms, &sans_adresse);
+        if p.sif.is_empty() && sur(&p.src) {
             p.sif = creees(rt.deduire(ir, &r, &p.src, x.src_neg));
+        } else if let (true, Some(i)) = (p.sif.is_empty(), p.vip) {
+            // Une VIP ne vaut que pour ses interfaces : une politique plus large serait refusée à l'import.
+            p.sif = vips[i].sif.clone();
         }
-        if p.dif.is_empty() && p.vip.is_none() {
+        if p.dif.is_empty() && p.vip.is_none() && sur(&p.dst) {
             p.dif = creees(rt.deduire(ir, &r, &p.dst, x.dst_neg));
+            // La sortie elle-même sans adresse (WAN) ne fait douter de rien.
+            let autres: Vec<String> = sans_adresse.iter().filter(|n| !p.dif.contains(n)).take(6).map(|n| format!("« {n} »")).collect();
+            if x.pass && !p.dif.is_empty() && !autres.is_empty() && rt.doute(&r, &p.dst, &[]) && !p.dif.iter().any(|n| ir.tunnel(n).is_some()) {
+                marque(&mut p.flags, "verify", format!("Sortie « {} » déduite de la route par défaut, mais l'adresse de {} est inconnue. Si la destination est derrière, le flux est coupé : donner son adresse dans le tableau des interfaces, puis convertir à nouveau.", p.dif.join(", "), autres.join(", ")));
+            }
         }
         for (l, i, neg, nom) in [(&mut p.src, &p.sif, &mut p.neg.0, "source"), (&mut p.dst, &p.dif, &mut p.neg.1, "destination")] {
             if !l.iter().any(|n| n == "internet") {
@@ -360,17 +441,22 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             }
         }
         if p.vip.is_none() && !p.dst.is_empty() && p.dst.iter().all(|n| n == "Firewall_all" || ir.addr.get(n).is_some_and(|o| o.fw)) {
-            marque(&mut p.flags, "manual", "Trafic vers le pare-feu lui-même : à régler avec allowaccess ou une local-in-policy, pas une politique.");
+            // Copie d'une règle dont la redirection est bien écrite : il ne manque que l'accès au pare-feu, à signaler sans plus.
+            let sev = if p.copie && x.pass { "verify" } else { "manual" };
+            marque(&mut p.flags, sev, "Trafic vers le pare-feu lui-même : à régler avec allowaccess ou une local-in-policy, pas une politique.");
         }
         if !x.pass {
             continue;
         }
         let svc = r.svcs(&x.svc);
-        if p.vip.is_none() && !p.vide && (p.neg.1 || p.dst.iter().any(|n| n == "any")) && vips.iter().any(|v| if_over(&v.sif, &p.sif) && s_over(sl(&svc), v.ports.as_ref().map(|z| std::slice::from_ref(&z.0)))) {
+        // Palo Alto : la lecture a déjà donné à chaque redirection ses propres règles.
+        if !panos && p.vip.is_none() && !p.vide && (p.neg.1 || p.dst.iter().any(|n| n == "any")) && vips.iter().any(|v| if_over(&v.sif, &p.sif) && s_over(sl(&svc), v.ports.as_ref().map(|z| std::slice::from_ref(&z.0)))) {
             marque(&mut p.flags, "verify", "Cette règle large autorisait aussi l'accès aux serveurs publiés ; sur FortiGate, « all » ne couvre pas les VIP : ajouter une politique dédiée si c'est voulu.");
         }
         if let Some(i) = p.vip {
             p.nat = ir.nats[vips[i].nat].to_src.clone();
+        } else if let Lien::Source(n) = &x.lien {
+            p.nat = n.as_ref().and_then(|n| ir.nats.iter().find(|z| z.id == *n)).and_then(|n| n.to_src.clone());
         } else {
             let (ps, pd) = (r.cote(&p.src, p.neg.0), r.cote(&p.dst, p.neg.1));
             let (mut partiel, mut avant_vpn) = (false, false);
@@ -600,8 +686,16 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     out.extend(crate::sdwan::ecrire_fgt(ir, |n| a_nom(&mut na, n)));
     let mut liens_vip: Vec<String> = vec![];
     bloc(&mut out, "firewall vip", vips.iter().map(|v| {
-        let ext = if let [i] = v.sif.as_slice() { if zone(i).is_some() { liens_vip.push(v.nom.clone()); "\"any\"".into() } else { q(&ir.map_if(i)) } } else { "\"any\"".into() };
+        let limite = filtre(ir, v);
+        if limite.len() < v.sif.len() {
+            liens_vip.push(v.nom.clone());
+        }
+        let ext = if let [i] = limite { q(&ir.map_if(i)) } else { "\"any\"".into() };
         let mut l = vec![format!("extip {}", plage(v.ext)), format!("mappedip {}", q(&plage(v.map))), format!("extintf {ext}")];
+        // extintf ne limite pas la VIP : srcintf-filter le fait.
+        if !limite.is_empty() {
+            l.push(format!("srcintf-filter {}", cites(&limite.iter().map(|i| ir.map_if(i)).collect::<Vec<_>>())));
+        }
         if let Some((e, m)) = v.ports {
             l.extend(["portforward enable".into(), format!("protocol {}", pname(e.p).unwrap_or("")), format!("extport {}", e.ports()), format!("mappedport {}", m.ports())]);
         }

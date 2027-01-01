@@ -193,6 +193,7 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
           <div class="seg" role="group" aria-label="Autres sources">
             <button id="d-pfsense" aria-pressed="false">pfSense → FortiGate</button>
             <button id="d-opnsense" aria-pressed="false">OPNsense → FortiGate</button>
+            <button id="d-panos" aria-pressed="false">Palo Alto → FortiGate</button>
           </div>
           <span class="mute">Le sens est corrigé tout seul si la conf est reconnue.</span>
         </div>
@@ -261,8 +262,8 @@ const el = (t, c, ...k) => { const e = document.createElement(t); if (c) e.class
 const icone = n => { const N = 'http://www.w3.org/2000/svg', s = document.createElementNS(N, 'svg'), u = document.createElementNS(N, 'use'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + n); s.append(u); return s; };
 const bouton = (t, f, c) => { const b = el('button', c, t); b.type = 'button'; b.onclick = f; return b; };
 const nb = n => n.toLocaleString('fr-FR'), pl = (n, s, p) => `${nb(n)} ${n > 1 ? p || s + 's' : s}`;
-const V = { sns: 'Stormshield', fgt: 'FortiGate', pfsense: 'pfSense', opnsense: 'OPNsense' }, autre = d => d === 'sns' ? 'fgt' : 'sns';
-const HINT = { sns: 'Accepte ensemble : objets exportés en CSV, règles exportées en CSV (CONFIG FILTER EXPORT ou interface web), interfaces (CONFIG NETWORK INTERFACE SHOW filter=Ethernet,Vlan,Agg,Bridge,Loopback,Dialup) et commandes CLI « CONFIG … ». Les sauvegardes .na ne sont pas lisibles.', pfsense: 'Coller la sauvegarde config.xml, faite sans chiffrement (Diagnostics > Backup & Restore).', opnsense: 'Coller la sauvegarde config.xml, faite sans chiffrement (System > Configuration > Backups).', fgt: 'Coller la sauvegarde .conf ou le résultat de « show full-configuration ».' };
+const V = { sns: 'Stormshield', fgt: 'FortiGate', pfsense: 'pfSense', opnsense: 'OPNsense', panos: 'Palo Alto' }, autre = d => d === 'sns' ? 'fgt' : 'sns';
+const HINT = { sns: 'Accepte ensemble : objets exportés en CSV, règles exportées en CSV (CONFIG FILTER EXPORT ou interface web), interfaces (CONFIG NETWORK INTERFACE SHOW filter=Ethernet,Vlan,Agg,Bridge,Loopback,Dialup) et commandes CLI « CONFIG … ». Les sauvegardes .na ne sont pas lisibles.', pfsense: 'Coller la sauvegarde config.xml, faite sans chiffrement (Diagnostics > Backup & Restore).', opnsense: 'Coller la sauvegarde config.xml, faite sans chiffrement (System > Configuration > Backups).', panos: 'Coller running-config.xml en entier, exporté du pare-feu (Device > Setup > Operations). Ni Panorama, ni commandes « set ».', fgt: 'Coller la sauvegarde .conf ou le résultat de « show full-configuration ».' };
 const CLES = ' Les clés prépartagées ne sont jamais recopiées : avant l\'import, saisir chaque clé à l\'emplacement vide, en fin de ligne marquée. Les tunnels à régler restent désactivés ou ne sont pas créés.';
 const APPLY = {
   sns: 'À relire, puis importer sur un équipement de test (Système > Configuration > Scripts). Sauvegarder la conf avant.',
@@ -275,7 +276,7 @@ const APPLY = {
 const consigne = id => Object.hasOwn(APPLY, id) && APPLY[id][dir] || APPLY[dir];
 
 let cible = null, modeles = { fgt: [], sns: [] };
-// `origine` : le produit lu. pfSense et OPNsense passent par le même sens que Stormshield.
+// `origine` : le produit lu. pfSense, OPNsense et Palo Alto passent par le même sens que Stormshield.
 let dir = 'sns', origine = 'sns', res = null, stale = false, turn = 0, ifs = [], vue = 'source', grille = null, retour = null;
 const G = {}, fermes = new Set();
 // Conf à plusieurs VDOM. `vds` : leurs noms ; `vactif` : celui des écrans ; `lot` : bilan et fichiers de tous ; `edite` : tableau des interfaces modifié à la main.

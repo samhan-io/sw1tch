@@ -59,6 +59,7 @@ nav:
       - Stormshield vers FortiGate: pare-feu/stormshield-fortigate.md
       - FortiGate vers Stormshield: pare-feu/fortigate-stormshield.md
       - pfSense et OPNsense vers FortiGate: pare-feu/pfsense-opnsense.md
+      - Palo Alto vers FortiGate: pare-feu/palo-alto.md
       - Interfaces et ports de la cible: pare-feu/interfaces.md
       - NAT: pare-feu/nat.md
       - IPsec: pare-feu/ipsec.md

@@ -4,7 +4,7 @@
 
     Tout relire, puis essayer sur un équipement de test avant la production.
 
-BGP et OSPF en IPv4, entre Stormshield et FortiGate. Pas depuis pfSense ou OPNsense.
+BGP et OSPF en IPv4, entre Stormshield et FortiGate. Pas depuis pfSense, OPNsense ou Palo Alto.
 
 ## Exporter et convertir
 

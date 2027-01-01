@@ -39,18 +39,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, cible: x86_64-pc-windows-msvc, nom: windows-x64 }
-          - { os: ubuntu-latest, cible: x86_64-unknown-linux-musl, nom: linux-x64 }
-          - { os: macos-latest, cible: aarch64-apple-darwin, nom: macos-arm64 }
-          # Compilé depuis un Mac arm64 : les tests tournent sur la cible arm64 seulement.
-          - { os: macos-latest, cible: x86_64-apple-darwin, nom: macos-x64, sans_tests: true }
+          - { os: windows-latest, nom: windows, cibles: 'x86_64-pc-windows-msvc=windows-x64' }
+          - { os: ubuntu-latest, nom: linux, cibles: 'x86_64-unknown-linux-musl=linux-x64' }
+          # Les deux programmes Mac sur une seule machine, elles sont rares. Les tests tournent sur la première cible.
+          - { os: macos-latest, nom: macos, cibles: 'aarch64-apple-darwin=macos-arm64 x86_64-apple-darwin=macos-x64' }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     env:
-      CIBLE: ${{ matrix.cible }}
-      NOM: ${{ matrix.nom }}
+      # Une ou plusieurs paires « cible de Rust=nom de l'archive ».
+      CIBLES: ${{ matrix.cibles }}
       VERSION: ${{ needs.version.outputs.nom }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,51 +59,57 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
-          rustup target add "$CIBLE"
+          for c in $CIBLES; do rustup target add "${c%=*}"; done
       - name: Tests
-        if: ${{ !matrix.sans_tests }}
-        run: cargo test --release --locked --target "$CIBLE"
+        run: cargo test --release --locked --target "${CIBLES%%=*}"
       - name: Compiler
         env:
           # Windows : pas besoin d'installer le runtime Visual C++ sur le poste.
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked --target "$CIBLE"
+        run: for c in $CIBLES; do cargo build --release --locked --target "${c%=*}"; done
       - name: Vérifier que le binaire Linux est statique
-        if: matrix.nom == 'linux-x64'
+        if: matrix.nom == 'linux'
         run: |
-          file "target/$CIBLE/release/sw1tch"
-          file "target/$CIBLE/release/sw1tch" | grep -Eq 'static(ally|-pie) linked'
-      - name: Préparer l'archive
+          file "target/${CIBLES%%=*}/release/sw1tch"
+          file "target/${CIBLES%%=*}/release/sw1tch" | grep -Eq 'static(ally|-pie) linked'
+      - name: Préparer les archives
         run: |
-          dossier="sw1tch-$VERSION-$NOM"
-          mkdir -p "$dossier" dist
-          cp README.md NOUVEAUTES.md LICENSE "$dossier/"
-          cp docs/installer.md "$dossier/INSTALLER.md"
-          cp -r exemples "$dossier/"
-          if [ "$RUNNER_OS" = Windows ]; then
-            cp "target/$CIBLE/release/sw1tch.exe" "$dossier/"
-            7z a -tzip "dist/$dossier.zip" "$dossier"
-          else
-            cp "target/$CIBLE/release/sw1tch" "$dossier/"
-            tar -czf "dist/$dossier.tar.gz" "$dossier"
-          fi
-      - name: Essayer le programme de l'archive
+          mkdir -p dist
+          for c in $CIBLES; do
+            dossier="sw1tch-$VERSION-${c#*=}"
+            mkdir -p "$dossier"
+            cp README.md NOUVEAUTES.md LICENSE "$dossier/"
+            cp docs/installer.md "$dossier/INSTALLER.md"
+            cp -r exemples "$dossier/"
+            if [ "$RUNNER_OS" = Windows ]; then
+              cp "target/${c%=*}/release/sw1tch.exe" "$dossier/"
+              7z a -tzip "dist/$dossier.zip" "$dossier"
+            else
+              cp "target/${c%=*}/release/sw1tch" "$dossier/"
+              tar -czf "dist/$dossier.tar.gz" "$dossier"
+            fi
+          done
+      - name: Essayer le programme de chaque archive
         run: |
-          mkdir essai && cd essai
-          if [ "$RUNNER_OS" = Windows ]; then 7z x ../dist/*.zip > /dev/null; else tar -xzf ../dist/*.tar.gz; fi
-          cd "sw1tch-$VERSION-$NOM"
-          if [ "$NOM" = macos-x64 ] && ! arch -x86_64 /usr/bin/true 2> /dev/null; then
-            echo "::warning::Programme pour Mac Intel non essayé : cette machine ne sait pas le lancer."
-            file sw1tch | grep -q x86_64
-            exit 0
-          fi
-          ./sw1tch --version | grep -Fx "sw1tch $(echo "$VERSION" | sed 's/^v//; s/-essai$//')"
+          mkdir essai
           # Code 2 : converti, avec des points à régler. C'est normal sur les exemples.
           lancer() { ./sw1tch "$@" > /dev/null || [ $? -eq 2 ]; }
-          lancer convertir exemples/stormshield.txt --sortie s1
-          lancer convertir exemples/fortigate.txt --sortie s2
-          lancer adc exemples/nginx.conf --vers f5 --sortie s3
-          for d in s1 s2 s3; do test -n "$(ls "$d")"; done
+          for c in $CIBLES; do
+            nom="${c#*=}"
+            cd "$GITHUB_WORKSPACE/essai"
+            if [ "$RUNNER_OS" = Windows ]; then 7z x "../dist/sw1tch-$VERSION-$nom.zip" > /dev/null; else tar -xzf "../dist/sw1tch-$VERSION-$nom.tar.gz"; fi
+            cd "sw1tch-$VERSION-$nom"
+            if [ "$nom" = macos-x64 ] && ! arch -x86_64 /usr/bin/true 2> /dev/null; then
+              echo "::warning::Programme pour Mac Intel non essayé : cette machine ne sait pas le lancer."
+              file sw1tch | grep -q x86_64
+              continue
+            fi
+            ./sw1tch --version | grep -Fx "sw1tch $(echo "$VERSION" | sed 's/^v//; s/-essai$//')"
+            lancer convertir exemples/stormshield.txt --sortie s1
+            lancer convertir exemples/fortigate.txt --sortie s2
+            lancer adc exemples/nginx.conf --vers f5 --sortie s3
+            for d in s1 s2 s3; do test -n "$(ls "$d")"; done
+          done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ matrix.nom }}

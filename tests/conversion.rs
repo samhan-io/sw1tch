@@ -417,9 +417,11 @@ fn sabotage_destination_ouverte_a_tous() {
 #[test]
 fn sabotage_interface_source_retiree() {
     let i = |n: &str, wan| LigneIface { src: n.into(), dst: n.into(), ip: String::new(), wan };
-    let v = sabote(false, Some(vec![i("out", true), i("in", false)]), |x| x.replace("set srcintf \"out\"", "set srcintf \"any\""));
+    // La VIP porte la même limite : il faut retirer les deux pour ouvrir l'accès.
+    let ouvre = |x: &str, i: &str| x.replace(&format!("set srcintf \"{i}\""), "set srcintf \"any\"").replace(&format!("        set srcintf-filter \"{i}\"\n"), "");
+    let v = sabote(false, Some(vec![i("out", true), i("in", false)]), |x| ouvre(x, "out"));
     assert!(!elargis(&v).is_empty());
-    let v = sabote(false, None, |x| x.replace("set srcintf \"wan1\"", "set srcintf \"any\""));
+    let v = sabote(false, None, |x| ouvre(x, "wan1"));
     assert!(!elargis(&v).is_empty());
 }
 

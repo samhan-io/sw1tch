@@ -1,6 +1,33 @@
 # Nouveautés
 
-## À venir
+## 0.3.0 (1er janvier 2027)
+
+**pfSense, OPNsense et Stormshield vers FortiGate : serveurs publiés (correction importante)**
+
+Défaut présent dans toutes les versions, de la 0.1.0 à la 0.2.1. Une VIP était écrite sans la limite d'interface de sa redirection, et souvent sans alerte : code 0, parfois « 1 écart à vérifier ».
+
+- **Serveur ouvert à une interface de trop, Internet compris.** Il faut une redirection limitée à une interface (par exemple LAN), et une règle qui autorise l'adresse publique depuis d'autres : règle flottante ou de groupe sur pfSense et OPNsense, règle sans interface d'entrée ou à plusieurs interfaces sur Stormshield.
+- **Mauvais serveur.** Il faut deux redirections de la même adresse et du même port, une par interface, vers deux serveurs.
+- **Blocage perdu (Stormshield).** Un blocage d'une adresse publiée ne gardait que les ports redirigés : une règle placée plus bas pouvait laisser passer les autres. Un blocage large sur un port pouvait aussi manquer une redirection qui change ce port. Dans nos essais, le premier cas donnait déjà le code 2 ; le second sortait en code 0.
+- **Blocage sans effet.** Quand l'adresse d'une interface manquait, un blocage vers une machine de ce réseau pouvait être écrit avec la sortie WAN, et ne jouait pas. Il vaut maintenant pour toutes les interfaces. Une autorisation dans le même cas est signalée « à vérifier ».
+- Le cas le plus courant, redirection et règle sur le même WAN, sans règle de blocage, n'est pas touché.
+
+**Conf déjà convertie : quoi vérifier.** Sur le FortiGate, pour chaque VIP, ouvrir les politiques qui la citent dans « dstaddr ». Leur « srcintf » ne doit contenir que les interfaces de la redirection d'origine : ni `any`, ni une interface de plus. Chercher aussi deux VIP de même « extip » et de même port. Au moindre doute, convertir à nouveau avec cette version et comparer.
+
+Maintenant :
+
+- la VIP porte ses interfaces (`srcintf-filter`), et ses politiques aussi. Pour les autres interfaces, la règle garde l'adresse publique simple, au même rang : un blocage garde son rang ;
+- `srcintf-filter` n'est confirmé par Fortinet qu'à partir de FortiOS 7.4 : en dessous, le rapport dit « RISQUE », avec le code 2 ;
+- deux VIP qui se disputent les mêmes flux, ou une VIP qui passe par un lien SD-WAN (non limitée), sont signalées ;
+- la conf écrite est relue pour suivre chaque adresse publiée jusqu'au serveur. Un accès en trop ou un mauvais serveur donne « accès élargi » et le code 2. C'est un échantillon, pas une preuve. Si la conf est trop grosse pour essayer chaque adresse depuis chaque réseau, le rapport dit « RISQUE », avec le code 2. Une conf sans adresses d'interface est contrôlée aussi ; si rien ne permet de conclure, c'est un « RISQUE » qui nomme les interfaces à compléter ;
+- dans l'autre sens, le `srcintf-filter` d'une conf FortiGate est lu : la règle et le NAT sont limités à ces interfaces.
+
+**Palo Alto vers FortiGate**
+
+- Nouvelle source : `running-config.xml` de PAN-OS. Règles, objets, zones, NAT, interfaces et routes statiques. À confirmer avec un vrai export.
+- Une application, un utilisateur, une catégorie d'URL ou un planning ne se traduit pas : la règle reste active et le rapport dit « ACCÈS ÉLARGI ». Six applications courantes deviennent leur port par défaut.
+- Second contrôle : le fichier d'origine est relu à part, et des flux d'essai y sont comparés à la conf produite (décision, adresse et port atteints). C'est un échantillon, pas une preuve, et le NAT source n'en fait pas partie.
+- Panorama, commandes `set` et modèles à compléter : refusés avec la raison. Le masquage refuse aussi ces fichiers.
 
 **FortiGate à plusieurs VDOM**
 

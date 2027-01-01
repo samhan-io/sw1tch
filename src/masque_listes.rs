@@ -130,7 +130,7 @@ const FGT: &[(Classe, &str)] = &[
       ldap-password bind-password group-authentication-secret authpasswd fortimanager-password md5-key community logon-password sso-password"),
     (Commentaire, "comment comments description"),
     (Nom(VDOM), "vdom"),
-    (Nom(IFACE), "srcintf dstintf interface device extintf associated-interface src-interface dst-interface zone sdwan-zone monitor-interface vpntunnel phase1name source-interface"),
+    (Nom(IFACE), "srcintf dstintf srcintf-filter interface device extintf associated-interface src-interface dst-interface zone sdwan-zone monitor-interface vpntunnel phase1name source-interface"),
     (Nom(OBJET), "member srcaddr dstaddr srcaddr6 dstaddr6 service poolname src-name dst-name schedule groups users fsso-groups internet-service-name internet-service-src-name ztna-ems-tag ztna-ems-tag-secondary ztna-geo-tag \
       av-profile webfilter-profile ips-sensor application-list dnsfilter-profile emailfilter-profile file-filter-profile waf-profile profile-group ssl-ssh-profile profile-protocol-options traffic-shaper traffic-shaper-reverse \
       per-ip-shaper name hostname alias peerid localid peer peergrp certificate fqdn wildcard-fqdn remotegw-ddns username category usrgrp monitor domain server ssid src dst service-name ac-name physical-switch trigger \

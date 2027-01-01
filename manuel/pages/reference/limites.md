@@ -25,4 +25,5 @@
 - Sauvegardes `.na` : illisibles.
 - La contre-vérification échantillonne ; elle ne prouve pas l'absence d'erreur.
 - FortiGate à plusieurs VDOM : un Stormshield par VDOM. Les liens entre VDOM, les ports partagés et le mode transparent sont signalés, à refaire à la main.
-- SonicWall, Sophos, Palo Alto : non pris en charge. Il manque un fichier de test ([feuille de route](https://github.com/samhan-io/sw1tch/blob/main/FEUILLE-DE-ROUTE.md)).
+- Palo Alto : applications (App-ID), utilisateurs, catégories d'URL, HIP et plannings ne se traduisent pas ; la règle reste active et c'est signalé. Un seul vsys et une seule table de routage à la fois. Panorama et les commandes `set` sont refusés.
+- SonicWall, Sophos : non pris en charge. Il manque un fichier de test ([feuille de route](https://github.com/samhan-io/sw1tch/blob/main/FEUILLE-DE-ROUTE.md)).

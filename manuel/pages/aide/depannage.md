@@ -6,7 +6,7 @@
 | `port local indisponible` | Retirer `--port`, ou en choisir un autre |
 | `option inconnue` | Voir `sw1tch --aide` |
 | `… existe déjà` | Autre dossier avec `--sortie`, ou `--ecraser` (pas pour `masquer`) |
-| `ni conf FortiGate, ni conf Stormshield, ni sauvegarde pfSense ou OPNsense reconnue` | Vérifier l'export ; `.na` et fichiers chiffrés sont illisibles |
+| `ni conf FortiGate, ni conf Stormshield, ni sauvegarde pfSense ou OPNsense, ni configuration Palo Alto reconnue` | Vérifier l'export ; `.na` et fichiers chiffrés sont illisibles |
 | `aucun objet ni règle reconnu` | La conf ne contient rien d'exploitable |
 | `VDOM « … » absent` | Le message liste les VDOM présents |
 | `--cible décrit un seul équipement` | Plusieurs VDOM : ajouter `--vdom NOM`, un VDOM à la fois |

@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, et pfSense ou OPNsense -> FortiGate, en local.
+const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, et pfSense, OPNsense ou Palo Alto -> FortiGate, en local.
 
   sw1tch                               ouvre l'interface dans le navigateur
       --port N                         port local à utiliser (libre par défaut)
@@ -18,7 +18,8 @@ const AIDE: &str = "sw1tch : convertisseur Stormshield <-> FortiGate, et pfSense
       --cible FICHIER                  conf de l'équipement cible, même presque vide : contrôle les noms
                                        de ports. À répéter s'il y a plusieurs fichiers. Rien n'en est converti.
       --vdom NOM                       un seul VDOM, écrit directement dans le dossier de sortie. Sans cette
-                                       option, tous sont convertis, chacun dans son dossier : un par équipement
+                                       option, tous sont convertis, chacun dans son dossier : un par équipement.
+                                       Palo Alto : le vsys à convertir (le premier par défaut)
       --politique N                    politique Stormshield à remplir, 1 à 10 (9 par défaut)
       --fortios VERSION                version du FortiGate visé, 7.6 par exemple (celle recommandée par défaut)
       --modele NOM                     modèle de l'équipement visé, 100F par exemple : contrôle les noms
@@ -171,11 +172,12 @@ fn ligne_de_commande(args: &[String]) -> Result<u8, String> {
         return Err("aucun fichier à convertir. Voir sw1tch --aide".into());
     }
     let texte = fichiers.iter().map(|f| lire(f)).collect::<Result<Vec<_>, _>>()?.join("\n");
-    let vd = sw1tch::lit_fgt::vdoms(&texte);
+    let vsys = sw1tch::lit_panos::vsys(&texte);
+    let vd = if vsys.is_empty() { sw1tch::lit_fgt::vdoms(&texte) } else { vsys };
     if !opt.vdom.is_empty() && !vd.contains(&opt.vdom) {
         return Err(format!("VDOM « {} » absent. Présents : {}.", opt.vdom, if vd.is_empty() { "aucun".into() } else { vd.join(", ") }));
     }
-    let fgt = detecter(&texte).ok_or("ni conf FortiGate, ni conf Stormshield, ni sauvegarde pfSense ou OPNsense reconnue")?;
+    let fgt = detecter(&texte).ok_or("ni conf FortiGate, ni conf Stormshield, ni sauvegarde pfSense ou OPNsense, ni configuration Palo Alto reconnue")?;
     if fgt && opt.vdom.is_empty() && vd.len() > 1 {
         if !cibles.is_empty() {
             return Err(format!("--cible décrit un seul équipement, et cette conf en donne {} (un par VDOM : {}). Convertir un VDOM à la fois, avec --vdom NOM", vd.len(), vd.join(", ")));

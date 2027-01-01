@@ -171,7 +171,7 @@ struct Pf<'a> {
     dhcp_tenus: Vec<dhcp::Tenu>,
 }
 
-fn refus(m: String) -> Ir {
+pub(crate) fn refus(m: String) -> Ir {
     let mut ir = Ir::default();
     ir.point("manual", "Fichier", m);
     ir
@@ -210,16 +210,16 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
 }
 
 /// Garde un nom sans conflit avec les mots réservés du modèle.
-fn nom_objet(n: &str) -> String {
+pub(crate) fn nom_objet(n: &str) -> String {
     if ["any", "internet"].contains(&n.to_lowercase().as_str()) || implicite(n) { format!("alias_{n}") } else { n.into() }
 }
-fn plage(s: &str) -> Option<Iv> {
+pub(crate) fn plage(s: &str) -> Option<Iv> {
     if let Some((a, b)) = s.split_once('-') {
         return ip2n(a).zip(ip2n(b)).filter(|(a, b)| a <= b);
     }
     cidr(s).map(|(a, l)| (net_start(a, l), net_start(a, l) + taille(l) - 1))
 }
-fn nom_plage((a, b): Iv) -> String {
+pub(crate) fn nom_plage((a, b): Iv) -> String {
     match span_len(a, b) {
         Some(32) => n2ip(a),
         Some(l) => format!("{}_{l}", n2ip(a)),
@@ -227,18 +227,18 @@ fn nom_plage((a, b): Iv) -> String {
     }
 }
 /// Valeur brute citée au rapport. Une adresse de page peut porter un mot de passe : elle n'est jamais recopiée.
-fn dit(s: &str) -> String {
+pub(crate) fn dit(s: &str) -> String {
     let c = clean(s);
     let sur = c.chars().count() <= 64 && !c.contains("//") && c.chars().all(|x| x.is_alphanumeric() || " _-./:,()<>".contains(x));
     if sur { c } else { "valeur illisible".into() }
 }
-fn est_v6(s: &str) -> bool {
+pub(crate) fn est_v6(s: &str) -> bool {
     s.contains(':') && s.split('/').next().is_some_and(|a| a.parse::<std::net::Ipv6Addr>().is_ok())
 }
 fn est_dns(s: &str) -> bool {
     s.contains('.') && !s.starts_with('.') && s.chars().all(|c| est_mot(c) || matches!(c, '-' | '.')) && s.chars().any(|c| c.is_ascii_alphabetic())
 }
-fn commun(a: &[Atom], b: &[Atom]) -> Vec<Atom> {
+pub(crate) fn commun(a: &[Atom], b: &[Atom]) -> Vec<Atom> {
     a.iter().flat_map(|x| b.iter().filter(move |y| x.p == y.p && x.a <= y.b && y.a <= x.b).map(move |y| Atom::new(x.p, x.a.max(y.a), x.b.min(y.b)))).collect()
 }
 /// Interfaces communes ; vide veut dire « toutes ». `None` : aucune.
@@ -1247,7 +1247,7 @@ impl<'a> Pf<'a> {
             }
         }
         if !reflexion.is_empty() {
-            self.ir.point("verify", "Redirections", format!("Accès aux serveurs par leur adresse publique depuis l'intérieur (réflexion NAT), non repris : {}. À refaire au besoin avec une VIP et une politique côté interne.", premiers(&reflexion, 10)));
+            self.ir.point("verify", "Redirections", format!("Accès aux serveurs par leur adresse publique depuis l'intérieur (réflexion NAT), non repris : {}. À refaire au besoin : passer « extintf » de la VIP à « any », ajouter l'interface interne à son « srcintf-filter », puis une politique depuis cette interface.", premiers(&reflexion, 10)));
         }
         self.un_pour_un(&mut o);
         (o, regles)
@@ -1370,7 +1370,7 @@ impl<'a> Pf<'a> {
             }
         };
         let (src, src_neg, flou) = self.source_commune(r, f)?;
-        let mut o = Regle { sif, src, src_neg, dst: f.ext.clone(), dst_neg: f.ext_neg, svc, ..r.clone() };
+        let mut o = Regle { sif, src, src_neg, dst: f.ext.clone(), dst_neg: f.ext_neg, svc, lien: crate::modele::Lien::Vip(f.id.clone()), ..r.clone() };
         if flou {
             o.flag("manual", "La source de la règle et celle de la redirection ne se comparent pas ici : seule celle de la redirection est gardée.");
         }
@@ -1433,7 +1433,7 @@ impl<'a> Pf<'a> {
         // Redirections qui passent sans filtrage.
         for f in fwds.iter().filter(|f| f.passe) {
             let svc = f.pub_.as_ref().map_or(vec!["any".to_string()], |a| self.services(a, ""));
-            let mut r = Regle { id: f.id.clone(), name: f.nom.clone(), comment: f.comment.clone(), on: f.on, src: f.src.clone(), src_neg: f.src_neg, dst: f.ext.clone(), dst_neg: f.ext_neg, svc, sif: f.sif.clone(), log: f.log, ..Default::default() };
+            let mut r = Regle { id: f.id.clone(), name: f.nom.clone(), comment: f.comment.clone(), on: f.on, src: f.src.clone(), src_neg: f.src_neg, dst: f.ext.clone(), dst_neg: f.ext_neg, svc, sif: f.sif.clone(), log: f.log, lien: crate::modele::Lien::Vip(f.id.clone()), ..Default::default() };
             r.flag("info", "Redirection en « pass » : elle n'avait pas besoin de règle de filtrage.");
             if f.mobile {
                 r.flag("manual", format!("Serveur publié sur une adresse non fixe ({}) : donner l'adresse de l'interface dans le tableau, ou créer la VIP à la main.", f.ext.join(", ")));
@@ -1448,7 +1448,7 @@ impl<'a> Pf<'a> {
         let (rapides, lentes): (Vec<Lue>, Vec<Lue>) = lues.into_iter().filter(|l| l.entre).partition(|l| l.quick);
         let ordre: Vec<Lue> = rapides.into_iter().chain(lentes.into_iter().rev()).collect();
         let mut fins = vec![];
-        for f in fwds.iter().filter(|f| f.on || f.passe) {
+        for f in fwds.iter().filter(|f| f.on) {
             let mut vues = 0;
             for l in ordre.iter() {
                 if let Some(x) = self.avant_nat(&l.r, f) {
@@ -1470,7 +1470,7 @@ impl<'a> Pf<'a> {
             if rattrape {
                 fins.push(sortie.len());
                 let svc = f.pub_.as_ref().map_or(vec!["any".to_string()], |a| self.services(a, ""));
-                let mut r = Regle { id: format!("{}F", f.id), name: format!("Fin {}", f.id), comment: "Fin de la redirection : le reste était refusé".into(), pass: false, src: f.src.clone(), src_neg: f.src_neg, dst: f.ext.clone(), dst_neg: f.ext_neg, svc, sif: f.sif.clone(), ..Default::default() };
+                let mut r = Regle { id: format!("{}F", f.id), name: format!("Fin {}", f.id), comment: "Fin de la redirection : le reste était refusé".into(), pass: false, src: f.src.clone(), src_neg: f.src_neg, dst: f.ext.clone(), dst_neg: f.ext_neg, svc, sif: f.sif.clone(), lien: crate::modele::Lien::Vip(f.id.clone()), ..Default::default() };
                 r.flag("info", format!("Ajoutée : pf redirigeait ces flux avant de filtrer, une règle plus bas vers l'adresse publique ne doit pas les reprendre ({}).", f.id));
                 sortie.push(r);
             }

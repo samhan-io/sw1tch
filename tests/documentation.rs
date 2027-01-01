@@ -12,6 +12,7 @@ const VISIBLES: &[(&str, &[&str])] = &[
     ("adc", &["HAProxy", "nginx", "Apache", "F5 LTM", "FortiADC", "load balancer"]),
     ("apm", &["VPN SSL", "F5 APM", "accès distant", "BIG-IP", "à la main"]),
     ("lit_fgt", &["FortiGate"]),
+    ("lit_panos", &["Palo Alto"]),
     ("lit_pf", &["pfSense", "OPNsense"]),
     ("lit_sns", &["Stormshield"]),
     ("masque", &["masqu"]),

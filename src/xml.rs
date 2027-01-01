@@ -9,8 +9,10 @@ pub(crate) struct Noeud {
     /// En minuscules.
     pub nom: String,
     pub texte: String,
-    /// Attribut `uuid`, le seul utile.
+    /// Attribut `uuid`.
     pub uuid: String,
+    /// Attribut `name` des éléments `entry` de PAN-OS.
+    pub cle: String,
     pub enfants: Vec<Noeud>,
 }
 const PROFONDEUR: usize = 64;
@@ -71,6 +73,22 @@ fn decoder(s: &str) -> String {
     }
     o.push_str(r);
     o
+}
+
+/// Valeur de l'attribut `name`, entre guillemets simples ou doubles.
+fn attribut_name(corps: &str) -> String {
+    let mut r = corps;
+    // Attribut par attribut : une valeur qui contient « name= » ne trompe pas la lecture.
+    while let Some((avant, apres)) = r.split_once('=') {
+        let apres = apres.trim_start();
+        let Some(q) = apres.chars().next().filter(|c| matches!(c, '"' | '\'')) else { break };
+        let Some((v, suite)) = apres[1..].split_once(q) else { break };
+        if avant.split_whitespace().last() == Some("name") {
+            return decoder(v);
+        }
+        r = suite;
+    }
+    String::new()
 }
 
 /// Lit un document entier. `cdata` : décoder aussi les entités placées dans un CDATA, comme les écrit pfSense.
@@ -147,7 +165,7 @@ pub(crate) fn lire(texte: &str, cdata: bool) -> Result<Noeud, String> {
                 return Err("structure trop grande ou trop profonde".into());
             }
             let uuid = corps.split_once("uuid=\"").and_then(|(_, x)| x.split_once('"')).map_or("", |x| x.0).to_string();
-            let e = Noeud { nom, uuid, ..Default::default() };
+            let e = Noeud { nom, uuid, cle: attribut_name(corps), ..Default::default() };
             if vide {
                 pile.last_mut().unwrap().enfants.push(e);
             } else {

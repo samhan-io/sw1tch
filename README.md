@@ -4,7 +4,7 @@ Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
-- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN (sans tunnels ni routage dynamique depuis pfSense et OPNsense).
+- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense, Palo Alto → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN (sans tunnels ni routage dynamique depuis pfSense, OPNsense et Palo Alto).
 - **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 - **Accès distant** : **VPN SSL FortiGate → F5 APM** (BIG-IP). Les objets sortent en texte ; la politique d'accès se construit à la main, avec les étapes fournies.
 
@@ -12,7 +12,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 
 > **Version bêta.** Testée sur des confs fictives, jamais sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
 
-*English: local, translates firewall configurations between Stormshield SNS and FortiGate, both ways, from pfSense and OPNsense to FortiGate, and load balancer configurations from HAProxy, nginx and Apache to F5 LTM and FortiADC. FortiGate SSL VPN to F5 APM is partly manual. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
+*English: local, translates firewall configurations between Stormshield SNS and FortiGate, both ways, from pfSense, OPNsense and Palo Alto to FortiGate, and load balancer configurations from HAProxy, nginx and Apache to F5 LTM and FortiADC. FortiGate SSL VPN to F5 APM is partly manual. Written in Rust. No upload, no dependency. Beta, not yet validated on real devices. Interface in French.*
 
 ![Synthèse d'une conversion FortiGate vers Stormshield](docs/conversion.jpg)
 
@@ -26,7 +26,8 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 | FortiGate à plusieurs VDOM → un Stormshield par VDOM | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes, DHCP | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
-| SonicWall, Sophos, Palo Alto | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
+| Palo Alto → FortiGate : règles, objets, NAT, zones, interfaces, routes | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | En bêta, essayé sur des exemples publiés par l'éditeur, à confirmer avec un vrai export |
+| SonicWall, Sophos | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
 | nginx, Apache → F5 LTM, FortiADC | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 
 Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai sur un vrai équipement. Le détail, et comment débloquer un produit : [feuille de route](FEUILLE-DE-ROUTE.md).
@@ -35,11 +36,11 @@ Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai s
 
 - **Rien ne sort du PC.** L'interface s'affiche dans le navigateur, mais elle ne parle qu'à `sw1tch.exe`, sur l'adresse locale 127.0.0.1. Aucune bibliothèque externe, aucun appel réseau.
 - **Ne jamais élargir un accès en silence.** Une règle qui ne peut pas être traduite fidèlement reste active, avec `any` à la place de ce qui manque, et le rapport dit ce qui est élargi.
-- **Contre-vérification.** La conf produite est relue, puis des flux d'essai sont comparés entre l'avant et l'après, NAT compris. Un accès élargi s'affiche en rouge dès la fin de la conversion.
+- **Contre-vérification.** La conf produite est relue, puis des flux d'essai sont comparés entre l'avant et l'après, NAT compris. Vers FortiGate, chaque adresse publiée est suivie jusqu'au serveur et au port atteints. Un accès élargi s'affiche en rouge dès la fin de la conversion.
 
 ## Utilisation
 
-1. [Télécharger sw1tch](https://github.com/samhan-io/sw1tch/releases/tag/v0.2.1) pour Windows, Linux ou macOS ([guide d'installation](docs/installer.md)), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
+1. [Télécharger sw1tch](https://github.com/samhan-io/sw1tch/releases/tag/v0.3.0) pour Windows, Linux ou macOS ([guide d'installation](docs/installer.md)), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
 2. Ouvrir ses fichiers, coller une conf, ou cliquer sur « Charger l'exemple ».
 3. Compléter le tableau des interfaces (nom cible des ports physiques, adresse et côté WAN), puis convertir à nouveau. Pour choisir les ports dans une liste, charger la conf de l'équipement cible, ou choisir son modèle.
 4. Relire les règles « À vérifier » et « À la main », puis télécharger le résultat.
@@ -57,6 +58,7 @@ Le sens est reconnu tout seul. Ajouter `--cible cible.conf` pour contrôler les 
 | Stormshield → FortiGate | Objets et règles en CSV, commandes CLI `CONFIG …` | Script FortiOS |
 | FortiGate → Stormshield | Sauvegarde `.conf` ou `show full-configuration` | Commandes CLI, objets en CSV |
 | pfSense, OPNsense → FortiGate | Sauvegarde `config.xml`, non chiffrée | Script FortiOS |
+| Palo Alto → FortiGate | `running-config.xml` du pare-feu | Script FortiOS |
 
 Les interfaces sortent dans un fichier à part : `fortigate-interfaces.conf` ou `stormshield-interfaces.txt`. L'importer avant les règles, après l'avoir relu. Les tunnels IPsec ont aussi leur fichier (`fortigate-vpn.conf` ou `stormshield-vpn.txt`), à importer après les interfaces, et avant les routes et les règles.
 
@@ -67,6 +69,8 @@ Les interfaces sortent dans un fichier à part : `fortigate-interfaces.conf` ou 
 Objets réseau (machines, réseaux, plages, FQDN), groupes, services, règles de filtrage, NAT source et destination, routes statiques. L'outil signale aussi les règles masquées ou redondantes, les services exposés et les objets inutilisés.
 
 Interfaces : VLAN, agrégats (LACP, redondant) et loopbacks, avec adresses (fixes, secondaires ou DHCP), MTU, état, côté WAN et commentaire. Un port physique qui a une adresse est réglé, pas créé.
+
+Serveurs publiés, vers FortiGate : une VIP ne vaut que pour les interfaces de sa redirection (`srcintf-filter`, FortiOS 7.4 ou plus ; en dessous, risque signalé, code 2). Depuis les autres interfaces, la règle garde l'adresse publique simple. Deux VIP qui se disputent les mêmes flux sont un risque signalé. Un contrôle par échantillon suit chaque adresse publiée jusqu'au serveur ; s'il ne peut pas finir, c'est un risque signalé, code 2. Vers Stormshield, le `srcintf-filter` lu limite la règle et le NAT.
 
 Aussi repris, avec un point à vérifier dans le rapport :
 
@@ -104,6 +108,18 @@ Chaque VDOM est converti pour **son propre Stormshield**, dans son dossier, avec
 - **Port partagé** : si un VDOM a un VLAN sur le port d'un autre, chaque équipement a besoin de son propre port.
 - **VDOM désactivé** : converti, mais signalé comme un risque (code de retour 2). Ne pas importer son dossier : ses règles s'appliqueraient.
 - Mode transparent, mode NGFW « policy-based », VDOM d'administration, VDOM vide et objets globaux (`g-…`) sont nommés dans la synthèse.
+
+## Palo Alto vers FortiGate
+
+Donner `running-config.xml` en entier, exporté du pare-feu. **Lecture codée d'après la documentation et des exemples publiés par l'éditeur, à confirmer avec un vrai export.** Un fichier de Panorama ou des commandes `set` sont refusés, avec la raison.
+
+Repris : objets et groupes, zones, interfaces, routes statiques d'une table de routage, règles de sécurité dans l'ordre, règles par défaut, NAT source, redirections et NAT statique dans les deux sens.
+
+- **NAT.** PAN-OS filtre sur l'adresse publique, mais avec la zone du serveur : chaque redirection reçoit ses propres règles, placées en tête, et sa VIP ne vaut que pour ses interfaces d'entrée (`srcintf-filter`, FortiOS 7.4 ou plus ; en dessous, risque signalé, code 2). Une règle dont le NAT source change selon le flux est découpée.
+- **App-ID.** Avec `application-default`, six applications courantes (web-browsing, ssl, dns, ssh, ntp, ping) deviennent leur port par défaut. Pour les autres, la règle reste active sans ce critère et c'est signalé « ACCÈS ÉLARGI », code 2. Même chose pour un utilisateur, une catégorie d'URL, HIP, un planning ou tout champ inconnu.
+- **Refus.** Un blocage qui dépend d'un critère perdu est écrit sans effet, et compté comme perdu. Seule exception : refuser une des six applications courantes devient le refus de tout son port (le port 22 pour ssh). Ce blocage plus large est signalé « BLOCAGE ÉLARGI », à vérifier.
+- **Plusieurs vsys.** Un seul est converti, le premier ou celui de `--vdom NOM`. Les autres sont nommés.
+- **Non repris, mais nommé** : IPsec, GlobalProtect, haute disponibilité, routage dynamique, PBF, déchiffrement, profils de sécurité, IPv6, et ce que Panorama pousse.
 
 ## pfSense et OPNsense vers FortiGate
 
@@ -298,7 +314,7 @@ Le programme se trouve ensuite dans `target/release/`. Sous Windows, si l'assemb
 
 ## Aider le projet
 
-Le plus utile : l'export d'une **maquette** SonicWall, Sophos ou Palo Alto. Un seul fichier débloque un produit. Un `config.xml` de pfSense ou d'OPNsense confirmerait la conversion actuelle : voir la [feuille de route](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test). Les extraits de confs **anonymisés** aident aussi. Lire d'abord [CONTRIBUTING.md](CONTRIBUTING.md).
+Le plus utile : l'export d'une **maquette** SonicWall ou Sophos. Un seul fichier débloque un produit. Un `config.xml` de pfSense ou d'OPNsense, ou un `running-config.xml` de Palo Alto, confirmerait la conversion actuelle : voir la [feuille de route](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test). Les extraits de confs **anonymisés** aident aussi. Lire d'abord [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Participer
 

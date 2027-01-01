@@ -1,0 +1,209 @@
+<?xml version="1.0"?>
+<!-- Configuration inventée : noms et adresses de documentation -->
+<config version="11.1.0" urldb="paloaltonetworks">
+  <mgt-config>
+    <users>
+      <entry name="admin">
+        <permissions><role-based><superuser>yes</superuser></role-based></permissions>
+      </entry>
+    </users>
+  </mgt-config>
+  <shared>
+    <address>
+      <entry name="DNS_Public"><ip-netmask>198.51.100.53</ip-netmask></entry>
+    </address>
+  </shared>
+  <devices>
+    <entry name="localhost.localdomain">
+      <network>
+        <interface>
+          <ethernet>
+            <entry name="ethernet1/1">
+              <layer3><ip><entry name="203.0.113.2/29"/></ip></layer3>
+              <comment>Internet</comment>
+            </entry>
+            <entry name="ethernet1/2">
+              <layer3><ip><entry name="10.10.0.1/16"/></ip></layer3>
+              <comment>Bureaux</comment>
+            </entry>
+            <entry name="ethernet1/3">
+              <layer3>
+                <units>
+                  <entry name="ethernet1/3.20">
+                    <tag>20</tag>
+                    <ip><entry name="172.16.10.1/24"/></ip>
+                    <comment>Serveurs publics</comment>
+                  </entry>
+                </units>
+              </layer3>
+            </entry>
+          </ethernet>
+        </interface>
+        <virtual-router>
+          <entry name="default">
+            <interface>
+              <member>ethernet1/1</member>
+              <member>ethernet1/2</member>
+              <member>ethernet1/3.20</member>
+            </interface>
+            <routing-table><ip><static-route>
+              <entry name="defaut">
+                <nexthop><ip-address>203.0.113.1</ip-address></nexthop>
+                <interface>ethernet1/1</interface>
+                <metric>10</metric>
+                <destination>0.0.0.0/0</destination>
+              </entry>
+              <entry name="atelier">
+                <nexthop><ip-address>10.10.0.254</ip-address></nexthop>
+                <interface>ethernet1/2</interface>
+                <metric>10</metric>
+                <destination>10.20.0.0/16</destination>
+              </entry>
+            </static-route></ip></routing-table>
+          </entry>
+        </virtual-router>
+      </network>
+      <vsys>
+        <entry name="vsys1">
+          <import><network><interface>
+            <member>ethernet1/1</member>
+            <member>ethernet1/2</member>
+            <member>ethernet1/3</member>
+            <member>ethernet1/3.20</member>
+          </interface></network></import>
+          <zone>
+            <entry name="untrust"><network><layer3><member>ethernet1/1</member></layer3></network></entry>
+            <entry name="trust"><network><layer3><member>ethernet1/2</member></layer3></network></entry>
+            <entry name="dmz"><network><layer3><member>ethernet1/3.20</member></layer3></network></entry>
+          </zone>
+          <address>
+            <entry name="LAN_Bureaux"><ip-netmask>10.10.0.0/16</ip-netmask></entry>
+            <entry name="LAN_Atelier"><ip-netmask>10.20.0.0/16</ip-netmask></entry>
+            <entry name="SRV_Web"><ip-netmask>172.16.10.10</ip-netmask><description>Site web</description></entry>
+            <entry name="SRV_Mail"><ip-netmask>172.16.10.25</ip-netmask></entry>
+            <entry name="PUB_Web"><ip-netmask>203.0.113.3</ip-netmask></entry>
+            <entry name="PUB_Mail"><ip-netmask>203.0.113.4</ip-netmask></entry>
+            <entry name="Partenaire"><fqdn>partenaire.example.com</fqdn></entry>
+          </address>
+          <address-group>
+            <entry name="Reseaux_internes">
+              <static><member>LAN_Bureaux</member><member>LAN_Atelier</member></static>
+            </entry>
+          </address-group>
+          <service>
+            <entry name="tcp_8443"><protocol><tcp><port>8443</port></tcp></protocol></entry>
+            <entry name="tcp_smtp"><protocol><tcp><port>25,587</port></tcp></protocol></entry>
+          </service>
+          <rulebase>
+            <nat><rules>
+              <entry name="Publier le site web">
+                <from><member>untrust</member></from>
+                <to><member>untrust</member></to>
+                <source><member>any</member></source>
+                <destination><member>PUB_Web</member></destination>
+                <service>service-https</service>
+                <destination-translation>
+                  <translated-address>SRV_Web</translated-address>
+                  <translated-port>8443</translated-port>
+                </destination-translation>
+              </entry>
+              <entry name="Messagerie">
+                <from><member>dmz</member></from>
+                <to><member>untrust</member></to>
+                <source><member>SRV_Mail</member></source>
+                <destination><member>any</member></destination>
+                <service>any</service>
+                <source-translation><static-ip>
+                  <translated-address>PUB_Mail</translated-address>
+                  <bi-directional>yes</bi-directional>
+                </static-ip></source-translation>
+              </entry>
+              <entry name="Sortie internet">
+                <from><member>trust</member></from>
+                <to><member>untrust</member></to>
+                <source><member>Reseaux_internes</member></source>
+                <destination><member>any</member></destination>
+                <service>any</service>
+                <source-translation><dynamic-ip-and-port><interface-address>
+                  <interface>ethernet1/1</interface>
+                  <ip>203.0.113.2/29</ip>
+                </interface-address></dynamic-ip-and-port></source-translation>
+              </entry>
+            </rules></nat>
+            <security><rules>
+              <entry name="Site web">
+                <from><member>untrust</member></from>
+                <to><member>dmz</member></to>
+                <source><member>any</member></source>
+                <destination><member>PUB_Web</member></destination>
+                <source-user><member>any</member></source-user>
+                <category><member>any</member></category>
+                <application><member>any</member></application>
+                <service><member>service-https</member></service>
+                <action>allow</action>
+              </entry>
+              <entry name="Courrier entrant">
+                <from><member>untrust</member></from>
+                <to><member>dmz</member></to>
+                <source><member>any</member></source>
+                <destination><member>PUB_Mail</member></destination>
+                <application><member>any</member></application>
+                <service><member>tcp_smtp</member></service>
+                <action>allow</action>
+              </entry>
+              <entry name="DNS">
+                <from><member>trust</member><member>dmz</member></from>
+                <to><member>untrust</member></to>
+                <source><member>any</member></source>
+                <destination><member>DNS_Public</member></destination>
+                <application><member>dns</member></application>
+                <service><member>application-default</member></service>
+                <action>allow</action>
+              </entry>
+              <entry name="Navigation">
+                <from><member>trust</member></from>
+                <to><member>untrust</member></to>
+                <source><member>Reseaux_internes</member></source>
+                <destination><member>any</member></destination>
+                <application><member>web-browsing</member><member>ssl</member></application>
+                <service><member>application-default</member></service>
+                <action>allow</action>
+              </entry>
+              <entry name="Partenaire">
+                <from><member>trust</member></from>
+                <to><member>untrust</member></to>
+                <source><member>LAN_Bureaux</member></source>
+                <destination><member>Partenaire</member></destination>
+                <source-user><member>exemple\compta</member></source-user>
+                <application><member>any</member></application>
+                <service><member>tcp_8443</member></service>
+                <action>allow</action>
+                <description>Réservé à la comptabilité</description>
+              </entry>
+              <entry name="Administration des serveurs">
+                <from><member>trust</member></from>
+                <to><member>dmz</member></to>
+                <source><member>LAN_Bureaux</member></source>
+                <destination><member>any</member></destination>
+                <application><member>ssh</member><member>ping</member></application>
+                <service><member>application-default</member></service>
+                <action>allow</action>
+              </entry>
+              <entry name="Tout refuser">
+                <from><member>any</member></from>
+                <to><member>any</member></to>
+                <source><member>any</member></source>
+                <destination><member>any</member></destination>
+                <application><member>any</member></application>
+                <service><member>any</member></service>
+                <action>deny</action>
+                <rule-type>interzone</rule-type>
+                <log-end>yes</log-end>
+              </entry>
+            </rules></security>
+          </rulebase>
+        </entry>
+      </vsys>
+    </entry>
+  </devices>
+</config>

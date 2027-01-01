@@ -51,4 +51,4 @@ La copie est relue avant d'être rendue. S'il y reste un mot inconnu, un secret 
 - Les très grandes plages publiques sont gardées ou arrondies : le résultat d'une conversion peut alors changer un peu.
 - Les commandes Stormshield des utilisateurs sont masquées presque en entier : dans la copie, une règle à utilisateur ressort en accès élargi.
 - Un problème dû à un nom précis disparaît avec lui : le décrire à part.
-- Les fichiers pfSense et OPNsense sont refusés, ainsi que les sauvegardes chiffrées ou `.na`.
+- Les fichiers pfSense, OPNsense et Palo Alto sont refusés, ainsi que les sauvegardes chiffrées ou `.na`.

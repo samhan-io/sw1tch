@@ -42,6 +42,7 @@ Vers FortiGate seulement.
 | Fonction | Avancement | Il manque |
 |---|---|---|
 | pfSense et OPNsense → FortiGate | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Lecture et conversion codées d'après le code source public, **à confirmer avec un vrai export** : la sauvegarde `config.xml`, sans cocher le chiffrement ([ticket&nbsp;6](https://github.com/samhan-io/sw1tch/issues/6) pour OPNsense, [ticket&nbsp;7](https://github.com/samhan-io/sw1tch/issues/7) pour pfSense). Serveurs et relais DHCP repris. Tunnels IPsec, OpenVPN, WireGuard et IPv6 sont seulement signalés |
+| Palo Alto → FortiGate | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Lecture et conversion essayées sur des exemples publiés par l'éditeur (PAN-OS 7.1 à 11.2), **à confirmer avec un vrai export** : le fichier `running-config.xml` ([ticket&nbsp;5](https://github.com/samhan-io/sw1tch/issues/5)). Si le pare-feu est géré par Panorama, donner aussi l'export *device state*. IPsec, GlobalProtect, haute disponibilité, routage dynamique, PBF et IPv6 sont seulement signalés ; Panorama et les commandes `set` sont refusés |
 
 Load balancers, dans l'interface et en ligne de commande.
 
@@ -71,7 +72,6 @@ Le format est étudié, mais la documentation ne dit pas tout. Sans un vrai expo
 | SonicWall | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Un export texte : `export current-config cli`, ou la sortie de `show current-config`. | Un fichier `.epf` (chiffré). | [ticket&nbsp;2](https://github.com/samhan-io/sw1tch/issues/2) |
 | Sophos Firewall (XG, XGS) | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | L'export complet : *Backup & firmware > Import export*. C'est un `.tar` qui contient `Entities.xml`. | Une sauvegarde de *Backup & restore* (chiffrée). | [ticket&nbsp;3](https://github.com/samhan-io/sw1tch/issues/3) |
 | Sophos UTM 9 (SG) | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Le fichier `Entities.xml` produit par l'utilitaire de migration de Sophos. | Un fichier `.abf` ou `.ebf`. | [ticket&nbsp;4](https://github.com/samhan-io/sw1tch/issues/4) |
-| Palo Alto | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Le fichier `running-config.xml`. Si le pare-feu est géré par Panorama, aussi l'export *device state*, sinon des règles manquent. | Des captures d'écran. | [ticket&nbsp;5](https://github.com/samhan-io/sw1tch/issues/5) |
 
 Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichier-de-test).
 
@@ -80,7 +80,7 @@ Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichie
 | Fonction | Contenu |
 |---|---|
 | Masquage d'une conf | Remplacer adresses, noms et secrets avant de partager un fichier. Disponible dans l'interface et en ligne de commande (`sw1tch masquer`). |
-| Installation simple | [Fichiers prêts](https://github.com/samhan-io/sw1tch/releases/tag/v0.2.1) pour Windows, Linux et macOS, avec leur empreinte SHA-256. Disponible. |
+| Installation simple | [Fichiers prêts](https://github.com/samhan-io/sw1tch/releases/tag/v0.3.0) pour Windows, Linux et macOS, avec leur empreinte SHA-256. Disponible. |
 | Modifier dans l'outil | Renommer en lot, fusionner les doublons, corriger une règle. Prévu. |
 | Rapport PDF et comparaison | Un rapport à joindre au dossier, et l'écart entre deux conversions. Prévu. |
 
