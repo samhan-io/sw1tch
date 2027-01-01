@@ -34,8 +34,8 @@ Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai s
 
 ## Principes
 
-- **Rien ne sort du PC.** L'interface s'affiche dans le navigateur, mais elle ne parle qu'à `sw1tch.exe`, sur l'adresse locale 127.0.0.1. Aucune bibliothèque externe, aucun appel réseau.
-- **Ne jamais élargir un accès en silence.** Une règle qui ne peut pas être traduite fidèlement reste active, avec `any` à la place de ce qui manque, et le rapport dit ce qui est élargi.
+- **La conf reste sur le PC.** L'interface s'affiche dans le navigateur et ne communique qu'avec `sw1tch.exe`, sur l'adresse locale 127.0.0.1. Aucune bibliothèque externe, aucun appel réseau.
+- **Tout accès élargi est signalé.** Une règle qui ne peut pas être traduite fidèlement reste active, avec `any` à la place de ce qui manque, et le rapport dit ce qui est élargi.
 - **Contre-vérification.** La conf produite est relue, puis des flux d'essai sont comparés entre l'avant et l'après, NAT compris. Vers FortiGate, chaque adresse publiée est suivie jusqu'au serveur et au port atteints. Un accès élargi s'affiche en rouge dès la fin de la conversion.
 
 ## Utilisation
@@ -144,10 +144,10 @@ Repris : interfaces (VLAN, agrégats, ponts, PPPoE, adresses virtuelles), alias,
 Correspondant, version IKE, propositions, groupes DH, PFS, durées de vie, identités et réseaux échangés sont repris, avec toutes les valeurs écrites. Côté FortiGate, les routes vers les réseaux distants sont ajoutées, avec une route « blackhole » pour que rien ne parte en clair si le tunnel tombe.
 
 - **Les clés ne sont jamais recopiées.** Leur place reste vide en fin de ligne : les saisir avant d'importer.
-- **Les règles suivent leur tunnel.** Si un tunnel n'est pas créé ou sort désactivé, ses règles restent actives, mais leur flux est coupé pour que rien ne parte en clair : par une règle de blocage côté Stormshield (à retirer ensuite), par des routes « blackhole » côté FortiGate, avec une politique de blocage en tête si une autre route les prenait de vitesse (à retirer aussi).
+- **Règles d'un tunnel absent ou désactivé.** Si un tunnel n'est pas créé ou sort désactivé, ses règles restent actives, mais leur flux est coupé pour que rien ne parte en clair : par une règle de blocage côté Stormshield (à retirer ensuite), par des routes « blackhole » côté FortiGate, avec une politique de blocage en tête si une autre route les prenait de vitesse (à retirer aussi).
 - Côté Stormshield, qui n'a pas d'interface de tunnel, une règle est limitée aux réseaux que le tunnel transporte. Les réseaux joints par un autre chemin sont exclus du tunnel (`peer=none`).
 - Côté FortiGate, le NAT n'est appliqué au trafic d'un tunnel que si `beforevpn=on` le demandait.
-- Un réglage qui n'est pas compris est nommé dans le rapport, jamais ignoré en silence.
+- Un réglage qui n'est pas compris est nommé dans le rapport.
 - Une proposition sans équivalent est retirée et signalée, jamais remplacée par une plus faible.
 - Un tunnel sort désactivé s'il est ouvert à tous les réseaux (0.0.0.0/0), en mode agressif, avec certificat, avec DES, MD5 ou le groupe DH 1, ou s'il vise les mêmes réseaux qu'un autre tunnel.
 - Il n'est pas créé si le correspondant n'a pas d'adresse fixe, ou si un réglage indispensable manque.
@@ -167,7 +167,7 @@ Le résultat est dans un fichier à part, `stormshield-acces-distant.txt` ou `fo
 
 Serveurs LDAP, Active Directory et RADIUS, utilisateurs locaux et groupes passent dans un fichier à part : `stormshield-utilisateurs.txt` ou `fortigate-utilisateurs.conf`. L'importer après les interfaces et avant les règles.
 
-- **Une règle garde sa condition entière, ou pas du tout.** Si tous ses utilisateurs et groupes ont un équivalent, elle reste limitée à eux et passe « à vérifier ». Sinon elle est ouverte à tous, comme les autres conditions perdues, avec « ACCÈS ÉLARGI » et la raison.
+- **La condition d'une règle est reprise en entier, sinon elle n'est pas reprise.** Si tous ses utilisateurs et groupes ont un équivalent, elle reste limitée à eux et passe « à vérifier ». Sinon elle est ouverte à tous, comme les autres conditions perdues, avec « ACCÈS ÉLARGI » et la raison.
 - Un groupe vide, ou un annuaire désactivé, ne devient jamais « tout le monde » : la règle ne laisse rien passer.
 - Deux groupes ou deux comptes que la cible confondrait (même nom et DN différents, ou nom à la casse près vers Stormshield) ne sont pas repris.
 - **Aucun mot de passe, secret ou certificat n'est recopié.** Leur place reste vide en fin de ligne. Vers FortiGate, les utilisateurs locaux sortent désactivés. Vers Stormshield, le serveur RADIUS et la politique d'authentification sortent éteints.
@@ -227,7 +227,7 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : celui d'un 
 - Les noms d'algorithmes IPsec Stormshield ne sont pas tous publiés pour la ligne de commande : les contrôler après l'import.
 - Les sauvegardes Stormshield `.na` ne sont pas lisibles : exporter en CSV.
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
-- La contre-vérification couvre le filtrage et le NAT, par échantillonnage : elle repère des erreurs, elle ne prouve pas leur absence. Sans adresses d'interfaces, elle est moins sûre.
+- La contre-vérification couvre le filtrage et le NAT, sur une partie des flux : elle peut rater des erreurs. Sans adresses d'interfaces, elle est moins sûre.
 
 ## Load balancers : HAProxy, nginx et Apache vers F5 LTM et FortiADC
 
@@ -291,7 +291,7 @@ Un mot n'est gardé que s'il figure dans une liste fermée de réglages et de va
 
 ### Limites du masquage
 
-- **Relire la copie avant de la partager.** L'outil réduit le risque, il ne garantit pas l'anonymat.
+- **Relire la copie avant de la partager.** Le masquage peut laisser passer une information.
 - La forme du réseau reste visible : nombre de règles, ports ouverts, services, taille des réseaux. Quelqu'un qui connaît déjà le réseau peut le reconnaître.
 - Le dernier nombre d'une adresse est gardé, et une partie du troisième dans un grand réseau.
 - Les plages publiques immenses (comme `11.0.0.0-172.15.255.255`) sont gardées si leurs bornes sont rondes, arrondies sinon. Le résultat de la conversion peut alors changer un peu, et c'est signalé.
@@ -314,14 +314,14 @@ Le programme se trouve ensuite dans `target/release/`. Sous Windows, si l'assemb
 
 ## Aider le projet
 
-Le plus utile : l'export d'une **maquette** SonicWall ou Sophos. Un seul fichier débloque un produit. Un `config.xml` de pfSense ou d'OPNsense, ou un `running-config.xml` de Palo Alto, confirmerait la conversion actuelle : voir la [feuille de route](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test). Les extraits de confs **anonymisés** aident aussi. Lire d'abord [CONTRIBUTING.md](CONTRIBUTING.md).
+Le plus utile : l'export d'une **maquette** SonicWall ou Sophos. Un fichier suffit pour commencer. Un `config.xml` de pfSense ou d'OPNsense, ou un `running-config.xml` de Palo Alto, confirmerait la conversion actuelle : voir la [feuille de route](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test). Les extraits de confs **anonymisés** aident aussi. Lire d'abord [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Participer
 
-sw1tch est open source, et toute aide compte, même sans coder :
+sw1tch est open source. Pour aider, avec ou sans code :
 
 - 🧪 **Essayer** une conversion sur un équipement de test et [raconter le résultat](https://github.com/samhan-io/sw1tch/issues/1).
-- 📦 **Fournir une maquette** : un seul export de labo [débloque un produit](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test).
+- 📦 **Fournir une maquette** : un export de labo [suffit pour commencer](FEUILLE-DE-ROUTE.md#fournir-un-fichier-de-test).
 - 🐛 **Signaler** une règle mal traduite ou proposer une idée, dans un [ticket](https://github.com/samhan-io/sw1tch/issues/new/choose), sans donnée réelle.
 - 🦀 **Coder** : lire [CONTRIBUTING.md](CONTRIBUTING.md), puis ouvrir une pull request.
 

@@ -30,7 +30,7 @@ La conf produite est relue, puis des flux d'essai sont rejoués des deux côtés
 
 !!! note
 
-    C'est un échantillonnage. Il repère des erreurs, il ne prouve pas leur absence. Sans adresses d'interfaces, il est moins sûr.
+    Ce contrôle essaie une partie des flux et peut rater des erreurs. Sans adresses d'interfaces, il est moins sûr.
 
 ## Les autres écrans
 

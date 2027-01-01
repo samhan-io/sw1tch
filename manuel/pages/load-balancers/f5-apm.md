@@ -42,4 +42,4 @@ Une ACL de F5 ne connaît pas l'interface de sortie. sw1tch la remplace par les 
 
 ## Non repris
 
-IPv6, adresses des signets au-delà de l'hôte et du port, mots de passe et secrets : à saisir dans l'interface de F5.
+IPv6, partie des adresses de signets placée après l'hôte et le port, mots de passe et secrets : à saisir dans l'interface de F5.

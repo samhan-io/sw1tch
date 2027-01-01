@@ -18,8 +18,8 @@ On peut aussi [masquer une conf](../partager/masquer.md) avant de la partager.
 
 ## Trois principes
 
-1. **Rien ne sort du PC.**
-2. **Ne jamais élargir un accès en silence.** Une règle qui ne se traduit pas fidèlement reste active, et le rapport le dit. Voir [Règle « any »](../reference/acces-elargi.md).
+1. **La conf reste sur le PC.**
+2. **Tout accès élargi est signalé.** Une règle qui ne se traduit pas fidèlement reste active, et le rapport le dit. Voir [Règle « any »](../reference/acces-elargi.md).
 3. **Les secrets ne sont jamais recopiés.** Mots de passe et clés sont à ressaisir sur la cible.
 
 !!! note "Ce que l'outil ne fait pas"

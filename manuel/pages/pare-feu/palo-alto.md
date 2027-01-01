@@ -76,7 +76,7 @@ Un port ne contrôle pas le contenu : une autre application passe sur le port 44
 | Interface hors zone | Les règles « any » ne s'y étendent pas |
 | Objet du même nom dans le vsys et `shared` | Le second devient `nom_commun` |
 
-Un second contrôle relit le fichier d'origine et rejoue des flux d'essai avec l'ordre NAT, zone puis règle de PAN-OS : décision, adresse et port atteints. C'est un échantillon, pas une preuve. Sur une conf trop grosse pour essayer chaque adresse publiée, le rapport dit « RISQUE », avec le code 2. Le NAT source n'y est pas comparé.
+Un second contrôle relit le fichier d'origine et rejoue des flux d'essai avec l'ordre NAT, zone puis règle de PAN-OS : décision, adresse et port atteints. Ce contrôle essaie une partie des flux et peut rater des erreurs. Sur une conf trop grosse pour essayer chaque adresse publiée, le rapport dit « RISQUE », avec le code 2. Le NAT source n'y est pas comparé.
 
 ## Sur la cible
 

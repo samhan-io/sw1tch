@@ -19,7 +19,7 @@ Ajouter au lot :
 
 ## Comment une règle est traitée
 
-Une règle garde sa condition entière, ou pas du tout. Si tous ses utilisateurs et groupes ont un équivalent, elle reste limitée à eux et passe « à vérifier ». Sinon elle est ouverte à tous, avec « ACCÈS ÉLARGI » et la raison. Un groupe vide ou un annuaire désactivé ne devient jamais « tout le monde ».
+La condition d'une règle est reprise en entier, sinon elle n'est pas reprise. Si tous ses utilisateurs et groupes ont un équivalent, elle reste limitée à eux et passe « à vérifier ». Sinon elle est ouverte à tous, avec « ACCÈS ÉLARGI » et la raison. Un groupe vide ou un annuaire désactivé ne devient jamais « tout le monde ».
 
 Deux groupes ou comptes que la cible confondrait ne sont pas repris.
 

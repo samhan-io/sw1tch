@@ -95,3 +95,32 @@ fn le_manuel_explique_chaque_option() {
         }
     }
 }
+
+/// Le comparatif parle de la version actuelle, et l'accueil y mène.
+#[test]
+fn le_comparatif_suit_la_version() {
+    let page = include_str!("../site/comparatif/index.html");
+    assert!(page.contains(&format!("Version {}", env!("CARGO_PKG_VERSION"))), "site/comparatif/index.html : mettre à jour la colonne sw1tch.");
+    assert!(SITE.contains("href=\"comparatif/\""), "L'accueil du site ne mène plus au comparatif.");
+}
+
+/// Tournures lourdes ou publicitaires, refusées dans tous les textes publics.
+const SLOGANS: &[&str] = &[
+    " — ", "à l'appui", "a son terrain", "afin de", "au cœur de", "au-delà de", "c'est là que", "clé en main", "crucial", "de surcroît", "en conclusion",
+    "en outre", "en résumé", "en toute confiance", "en toute sérénité", "en toute simplicité", "en silence", "fini les", "force est de", "fort de", "il convient de",
+    "il est essentiel", "il est important", "incontournable", "n'attendez plus", "n'hésitez pas", "non seulement", "par ailleurs", "ne prouve pas leur absence", "pas une preuve",
+    "plongez", "que vous soyez", "révolution", "robuste", "sans effort", "sous la main ?", "tirer parti", "toute aide compte", "tout en garantissant", "un véritable", "une véritable", "vaut de l'or",
+];
+
+#[test]
+fn pas_de_tournure_lourde() {
+    let lire = |f: &str| std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(f)).unwrap().to_lowercase();
+    let autres = ["site/comparatif/index.html", "NOUVEAUTES.md", "CONTRIBUTING.md", "docs/installer.md"].map(|f| (f, lire(f)));
+    for (nom, texte) in documents().into_iter().chain(autres) {
+        for l in texte.lines().filter(|l| !l.starts_with('|')) {
+            for s in SLOGANS {
+                assert!(!l.contains(s), "{nom} : « {s} » à réécrire plus simplement dans :\n{l}");
+            }
+        }
+    }
+}

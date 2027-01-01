@@ -1,6 +1,6 @@
 # Feuille de route
 
-Ce qui marche, ce qui arrive, et ce qui bloque. Mise à jour : 27/12/2026.
+Où en est chaque conversion. Mise à jour : 27/12/2026.
 
 ## Lire les jauges
 
@@ -35,7 +35,7 @@ Vers Stormshield seulement.
 
 | Fonction | Avancement | Il manque |
 |---|---|---|
-| Conf FortiGate à plusieurs VDOM, converties ensemble | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Un Stormshield par VDOM, jamais une fusion. Les liens entre VDOM, les ports partagés et le mode transparent sont signalés, à refaire à la main |
+| Conf FortiGate à plusieurs VDOM, converties ensemble | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Un Stormshield par VDOM, sans fusion. Les liens entre VDOM, les ports partagés et le mode transparent sont signalés, à refaire à la main |
 
 Vers FortiGate seulement.
 
@@ -65,7 +65,7 @@ Accès distant, dans l'interface et en ligne de commande.
 
 ## En attente d'un fichier de test
 
-Le format est étudié, mais la documentation ne dit pas tout. Sans un vrai export, on coderait en partie au hasard. **Un seul fichier de maquette débloque un produit.**
+Le format est étudié, mais la documentation ne dit pas tout. Sans un vrai export, on coderait en partie au hasard. **Un fichier de maquette suffit pour commencer.**
 
 | Source | Avancement | Fichier à fournir | Ne convient pas | Suivi |
 |---|---|---|---|---|
@@ -73,7 +73,7 @@ Le format est étudié, mais la documentation ne dit pas tout. Sans un vrai expo
 | Sophos Firewall (XG, XGS) | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | L'export complet : *Backup & firmware > Import export*. C'est un `.tar` qui contient `Entities.xml`. | Une sauvegarde de *Backup & restore* (chiffrée). | [ticket&nbsp;3](https://github.com/samhan-io/sw1tch/issues/3) |
 | Sophos UTM 9 (SG) | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Le fichier `Entities.xml` produit par l'utilitaire de migration de Sophos. | Un fichier `.abf` ou `.ebf`. | [ticket&nbsp;4](https://github.com/samhan-io/sw1tch/issues/4) |
 
-Une maquette sous la main ? Voir [comment fournir un fichier](#fournir-un-fichier-de-test).
+Pour envoyer une maquette, voir [comment fournir un fichier](#fournir-un-fichier-de-test).
 
 ## L'outil lui-même
 
@@ -102,4 +102,4 @@ Utiliser une **maquette**, jamais la conf d'un vrai site : un ticket GitHub est 
 5. Retirer mots de passe, clés, certificats, licence et numéro de série. Lire [CONTRIBUTING.md](CONTRIBUTING.md).
 6. Ouvrir un ticket « Fichier de test » et y joindre le fichier.
 
-Un petit export vaut mieux que rien : même trois règles aident.
+Même un export de trois règles est utile.

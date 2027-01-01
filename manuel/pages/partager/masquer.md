@@ -45,7 +45,7 @@ La copie est relue avant d'être rendue. S'il y reste un mot inconnu, un secret 
 
 ## Limites
 
-- **Relire la copie avant de la partager.** L'outil réduit le risque, il ne garantit pas l'anonymat.
+- **Relire la copie avant de la partager.** Le masquage peut laisser passer une information.
 - La forme du réseau reste visible.
 - Le dernier nombre d'une adresse est gardé, et une partie du troisième dans un grand réseau.
 - Les très grandes plages publiques sont gardées ou arrondies : le résultat d'une conversion peut alors changer un peu.

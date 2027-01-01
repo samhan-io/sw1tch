@@ -1,6 +1,6 @@
 # Participer
 
-sw1tch est libre (GPLv3), et toute aide compte, même sans coder.
+sw1tch est libre (GPLv3). On peut aider avec ou sans code.
 
 | Aide | Où |
 |---|---|

@@ -30,7 +30,7 @@ Vers FortiGate, une VIP ne vaut que pour les interfaces de sa redirection : c'es
 | Interface qui est un lien SD-WAN | VIP sans limite, à vérifier : Fortinet ne documente pas ce cas |
 | FortiOS plus ancien que 7.4 | « RISQUE » et code 2 : l'effet de `srcintf-filter` n'y est pas confirmé |
 
-La conf écrite est ensuite relue : chaque adresse publiée est essayée depuis chaque réseau. Un accès en trop ou un mauvais serveur donne « accès élargi » et le code 2. C'est un échantillon, pas une preuve.
+La conf écrite est ensuite relue : chaque adresse publiée est essayée depuis chaque réseau. Un accès en trop ou un mauvais serveur donne « accès élargi » et le code 2. Ce contrôle essaie une partie des flux et peut rater des erreurs.
 
 Sur une conf très grosse, ce contrôle peut être réduit, et le rapport le dit. Si une adresse n'a pas pu être essayée depuis chaque réseau, c'est un « RISQUE », avec le code 2.
 

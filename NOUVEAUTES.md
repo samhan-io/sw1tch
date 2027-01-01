@@ -19,14 +19,14 @@ Maintenant :
 - la VIP porte ses interfaces (`srcintf-filter`), et ses politiques aussi. Pour les autres interfaces, la règle garde l'adresse publique simple, au même rang : un blocage garde son rang ;
 - `srcintf-filter` n'est confirmé par Fortinet qu'à partir de FortiOS 7.4 : en dessous, le rapport dit « RISQUE », avec le code 2 ;
 - deux VIP qui se disputent les mêmes flux, ou une VIP qui passe par un lien SD-WAN (non limitée), sont signalées ;
-- la conf écrite est relue pour suivre chaque adresse publiée jusqu'au serveur. Un accès en trop ou un mauvais serveur donne « accès élargi » et le code 2. C'est un échantillon, pas une preuve. Si la conf est trop grosse pour essayer chaque adresse depuis chaque réseau, le rapport dit « RISQUE », avec le code 2. Une conf sans adresses d'interface est contrôlée aussi ; si rien ne permet de conclure, c'est un « RISQUE » qui nomme les interfaces à compléter ;
+- la conf écrite est relue pour suivre chaque adresse publiée jusqu'au serveur. Un accès en trop ou un mauvais serveur donne « accès élargi » et le code 2. Ce contrôle essaie une partie des flux et peut rater des erreurs. Si la conf est trop grosse pour essayer chaque adresse depuis chaque réseau, le rapport dit « RISQUE », avec le code 2. Une conf sans adresses d'interface est contrôlée aussi ; si rien ne permet de conclure, c'est un « RISQUE » qui nomme les interfaces à compléter ;
 - dans l'autre sens, le `srcintf-filter` d'une conf FortiGate est lu : la règle et le NAT sont limités à ces interfaces.
 
 **Palo Alto vers FortiGate**
 
 - Nouvelle source : `running-config.xml` de PAN-OS. Règles, objets, zones, NAT, interfaces et routes statiques. À confirmer avec un vrai export.
 - Une application, un utilisateur, une catégorie d'URL ou un planning ne se traduit pas : la règle reste active et le rapport dit « ACCÈS ÉLARGI ». Six applications courantes deviennent leur port par défaut.
-- Second contrôle : le fichier d'origine est relu à part, et des flux d'essai y sont comparés à la conf produite (décision, adresse et port atteints). C'est un échantillon, pas une preuve, et le NAT source n'en fait pas partie.
+- Second contrôle : le fichier d'origine est relu à part, et des flux d'essai y sont comparés à la conf produite (décision, adresse et port atteints). Ce contrôle essaie une partie des flux, sans le NAT source, et peut rater des erreurs.
 - Panorama, commandes `set` et modèles à compléter : refusés avec la raison. Le masquage refuse aussi ces fichiers.
 
 **FortiGate à plusieurs VDOM**
@@ -93,7 +93,7 @@ Correction conseillée à tous ceux qui convertissent une conf FortiGate.
 
 ## 0.1.0 (27 décembre 2026)
 
-Première version à télécharger, pour Windows, Linux et macOS. Un seul programme, rien à installer, rien ne sort du PC.
+Première version à télécharger, pour Windows, Linux et macOS. Un seul programme, sans installation. La conf reste sur le PC.
 
 > **Version bêta.** Jamais testée sur un équipement réel. Tout relire et passer par un équipement de test avant la production.
 

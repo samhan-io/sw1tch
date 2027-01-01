@@ -28,7 +28,7 @@ L'exemple n'a pas de routage dynamique : aucun fichier de routage n'est alors pr
 
 Importer le routage **en dernier**, et utiliser « Vérifier la configuration » avant d'appliquer.
 
-## Prudence voulue
+## Réglages non repris
 
 !!! note
 

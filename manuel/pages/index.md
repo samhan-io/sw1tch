@@ -17,7 +17,7 @@ sw1tch traduit la configuration d'un pare-feu ou d'un load balancer vers un autr
 
 ## Commencer ici
 
-1. [Présentation](commencer/presentation.md) : ce que fait l'outil, et ce qu'il ne fait pas.
+1. [Présentation](commencer/presentation.md) : rôle et limites de l'outil.
 2. Installer sur [Windows](commencer/windows.md), [Linux](commencer/linux.md) ou [macOS](commencer/macos.md).
 3. [Première conversion](commencer/premiere-conversion.md) sur l'exemple fourni.
 4. [Lire le résultat](commencer/resultat.md) avant tout import.

@@ -16,7 +16,7 @@ Dans l'interface : « FortiGate → Stormshield », « Ouvrir des fichiers », �
 sw1tch convertir exemples/fortigate.txt --sortie resultat-sns
 ```
 
-Plusieurs VDOM ? Tous sont convertis : voir [plus bas](#plusieurs-vdom).
+Une conf à plusieurs VDOM est convertie en entier : voir [plus bas](#plusieurs-vdom).
 
 Le numéro de politique Stormshield à remplir (1 à 10, 9 par défaut) et la version visée se choisissent aussi :
 
@@ -46,7 +46,7 @@ Tunnels IPsec par politique, VPN IPsec pour postes nomades, plannings, profils d
 
 ## Plusieurs VDOM
 
-Un VDOM est un pare-feu à part. Chacun donne donc **un Stormshield à part**, jamais une fusion : les règles `any` de l'un s'appliqueraient au trafic des autres.
+Un VDOM est un pare-feu à part. Chacun donne donc **un Stormshield à part**. Ils ne sont pas fusionnés, car les règles `any` de l'un s'appliqueraient au trafic des autres.
 
 **Dans l'interface**, l'écran « VDOM » s'ouvre après la conversion : une ligne par VDOM, avec son état. Un clic ouvre le VDOM, et ses interfaces se règlent à part. « Télécharger tous les VDOM » donne un seul fichier .zip.
 

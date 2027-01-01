@@ -204,6 +204,7 @@ tbody td{border-left:4px solid var(--line)}
 <a href="#ecarts">Les écarts</a>
 <a href="#local">En local</a>
 <a href="#formats">Formats</a>
+<a href="comparatif/">Comparatif</a>
 <a href="#feuille-de-route">Feuille de route</a>
 <a href="#demarrer">Démarrer</a>
 <a href="manuel/">Manuel</a>
@@ -216,7 +217,7 @@ tbody td{border-left:4px solid var(--line)}
 
 <div class="hero">
 <div class="w">
-<h1>Traduire un pare‑feu ou un load balancer, et dire tout ce qui ne passe pas.</h1>
+<h1>Convertir un pare‑feu ou un load balancer vers une autre marque</h1>
 <div class="intro">
 <p>Pare-feu : Stormshield SNS et FortiGate, dans les deux sens ; pfSense, OPNsense et Palo Alto vers FortiGate. Load balancer : HAProxy, nginx et Apache vers F5 LTM et FortiADC. Accès distant : VPN SSL FortiGate vers F5 APM, en partie à la main. Tout se passe sur votre PC.</p>
 <div class="actions">
@@ -305,8 +306,8 @@ tbody td{border-left:4px solid var(--line)}
 
 <section id="demo">
 <div class="w">
-<h2>Faites le tour de l'application</h2>
-<p class="lead">C'est la vraie interface, avec une conf d'exemple déjà convertie. Cliquez sur <strong>Suivant</strong> pour passer d'un écran à l'autre, ou directement dans le menu.</p>
+<h2>Démo de l'application</h2>
+<p class="lead">L'interface est celle de sw1tch, avec une conf d'exemple déjà convertie. Cliquez sur <strong>Suivant</strong> pour passer d'un écran à l'autre, ou directement dans le menu.</p>
 </div>
 <div class="cadre"><iframe src="demo/" title="Démo de l'application sw1tch" loading="lazy"></iframe></div>
 <div class="w"><p class="apres"><a href="demo/" target="_blank" rel="noopener">Ouvrir la démo en grand</a>. Seule la conf d'exemple y est convertie : pour la vôtre, l'application s'installe sur votre PC.</p></div>
@@ -314,8 +315,8 @@ tbody td{border-left:4px solid var(--line)}
 
 <section id="ecarts">
 <div class="w">
-<h2>Aucune règle désactivée en silence, aucun accès élargi sans le dire</h2>
-<p class="lead">Deux équipements ne disent pas tout de la même façon. Quand sw1tch ne peut pas traduire fidèlement, la règle reste active et le rapport explique ce qui change.</p>
+<h2>Quand une règle ne se traduit pas</h2>
+<p class="lead">Si sw1tch ne sait pas traduire une règle à l'identique, il la laisse active et le rapport explique ce qui change.</p>
 <table>
 <thead><tr><th scope="col">Ce qui bloque la traduction</th><th scope="col">Ce que fait sw1tch</th></tr></thead>
 <tbody>
@@ -333,7 +334,7 @@ tbody td{border-left:4px solid var(--line)}
 <li><h3>Comparer</h3><p>Des flux d'essai sont rejoués sur les règles d'avant et d'après, NAT compris. Vers FortiGate, chaque adresse publiée est suivie jusqu'au serveur.</p></li>
 <li><h3>Montrer</h3><p>Un accès élargi qu'elle trouve s'affiche en rouge dès la fin de la conversion.</p></li>
 </ol>
-<p class="apres">Elle travaille par échantillonnage, sur le filtrage et le NAT : elle repère des erreurs, elle ne prouve pas leur absence. Lire aussi le rapport.</p>
+<p class="apres">Ce contrôle essaie une partie des flux, pour le filtrage et le NAT. Il peut rater des erreurs : lire aussi le rapport.</p>
 
 </div>
 </section>
@@ -343,7 +344,7 @@ tbody td{border-left:4px solid var(--line)}
 <h2>Votre conf reste sur votre PC</h2>
 <div class="deux">
 <ul class="points">
-<li><h3>Rien n'est envoyé</h3><p>L'interface s'affiche dans le navigateur, mais elle ne parle qu'à sw1tch, sur l'adresse locale 127.0.0.1. Aucun appel réseau.</p></li>
+<li><h3>Rien n'est envoyé</h3><p>L'interface s'affiche dans le navigateur et ne communique qu'avec sw1tch, sur l'adresse locale 127.0.0.1. Aucun appel réseau.</p></li>
 <li><h3>Aucune bibliothèque externe</h3><p>Un seul programme, écrit en Rust. Le code est lisible et sous licence GPLv3.</p></li>
 <li><h3>Les clés ne sont jamais recopiées</h3><p>La place de chaque clé prépartagée reste vide. Vous la saisissez avant d'importer.</p></li>
 </ul>
@@ -358,7 +359,7 @@ tbody td{border-left:4px solid var(--line)}
 <span aria-hidden="true">&#8595;</span>
 <div>Fichiers à importer et rapport</div>
 </div>
-<div class="dehors">Vers Internet : rien.</div>
+<div class="dehors">Rien n'est envoyé sur Internet.</div>
 </div>
 </div>
 </div>
@@ -372,10 +373,13 @@ tbody td{border-left:4px solid var(--line)}
 <tbody>
 <tr style="--bad:var(--acc)"><th scope="row">Stormshield vers FortiGate</th><td>Objets et règles en CSV, commandes CLI <code>CONFIG …</code></td><td>Script FortiOS</td></tr>
 <tr style="--bad:var(--acc)"><th scope="row">FortiGate vers Stormshield</th><td>Sauvegarde <code>.conf</code> ou <code>show full-configuration</code></td><td>Commandes CLI, objets en CSV</td></tr>
+<tr style="--bad:var(--acc)"><th scope="row">pfSense ou OPNsense vers FortiGate</th><td>Sauvegarde <code>config.xml</code>, non chiffrée</td><td>Script FortiOS</td></tr>
+<tr style="--bad:var(--acc)"><th scope="row">Palo Alto vers FortiGate</th><td>Fichier <code>running-config.xml</code> du pare-feu</td><td>Script FortiOS</td></tr>
 <tr style="--bad:var(--acc)"><th scope="row">HAProxy vers F5 LTM ou FortiADC</th><td>Fichier <code>haproxy.cfg</code>, dans l'interface ou en ligne de commande</td><td>Conf <code>tmsh</code> pour F5, script CLI pour FortiADC</td></tr>
 <tr style="--bad:var(--acc)"><th scope="row">nginx ou Apache vers F5 LTM ou FortiADC</th><td>Fichier <code>nginx.conf</code> ou <code>httpd.conf</code> et ceux qu'il inclut, dans l'interface ou en ligne de commande</td><td>Conf <code>tmsh</code> pour F5, script CLI pour FortiADC</td></tr>
 </tbody>
 </table>
+<p class="apres">Pour une autre marque ou une autre cible, voir le <a href="comparatif/">comparatif avec FortiConverter, Expedition et d'autres outils</a>.</p>
 <h3 style="margin-top:36px">Converti</h3>
 <ul class="liste cols">
 <li>Objets réseau (machines, réseaux, plages, FQDN), groupes et services</li>
@@ -393,7 +397,7 @@ tbody td{border-left:4px solid var(--line)}
 <section id="feuille-de-route">
 <div class="w">
 <h2>Feuille de route</h2>
-<p class="lead">Ce qui marche, ce qui arrive, et ce qui bloque. Mise à jour : 27/12/2026. L'ordre peut changer selon les fichiers reçus. Aucune date n'est promise.</p>
+<p class="lead">Où en est chaque conversion. Mise à jour : 27/12/2026. L'ordre peut changer selon les fichiers reçus. Aucune date n'est promise.</p>
 <p class="apres">Les étapes sont les mêmes pour tous les produits. Chaque case pleine est une étape terminée.</p>
 <ol class="pas">
 <li><b>Format étudié</b>On sait à quoi ressemble la conf et quels sont ses pièges.</li>
@@ -415,7 +419,7 @@ tbody td{border-left:4px solid var(--line)}
 <li><strong>Accès distant (VPN SSL) : Stormshield ⇄ FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Vers FortiGate, il devient un IPsec IKEv2 : le client est à changer sur chaque PC. Un second facteur exigé de tous ou d'un groupe bloque l'accès ; exigé d'un seul utilisateur, il est signalé (code 2). Mode web, favoris, domaines et contrôles du poste sont seulement signalés.</span></li>
 <li><strong>BGP et OSPF en IPv4</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés.</span></li>
 <li><strong>SD-WAN</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main.</span></li>
-<li><strong>Conf FortiGate à plusieurs VDOM, converties ensemble</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Un Stormshield par VDOM, jamais une fusion. Les liens entre VDOM, les ports partagés et le mode transparent sont signalés, à refaire à la main.</span></li>
+<li><strong>Conf FortiGate à plusieurs VDOM, converties ensemble</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Il manque : un essai sur un vrai équipement. Un Stormshield par VDOM, sans fusion. Les liens entre VDOM, les ports partagés et le mode transparent sont signalés, à refaire à la main.</span></li>
 <li><strong>pfSense et OPNsense → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Lecture et conversion codées d'après le code source public, à confirmer avec un vrai export. <b>Fichier utile :</b> la sauvegarde <code>config.xml</code>, <strong>sans</strong> cocher le chiffrement. Serveurs et relais DHCP repris. Tunnels IPsec, OpenVPN, WireGuard et IPv6 sont seulement signalés.</span></li>
 <li><strong>Palo Alto → FortiGate</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i></i><i></i></span><span>3 sur 5</span></span><span class="quoi">Règles, objets, zones, NAT, interfaces et routes. Essayé sur des exemples publiés par l'éditeur, à confirmer avec un vrai export. <b>Fichier utile :</b> <code>running-config.xml</code>, et l'export <i>device state</i> si Panorama gère le pare-feu. Applications sans port sûr, utilisateurs et catégories d'URL : signalés « accès élargi ».</span></li>
 <li><strong>HAProxy → F5 LTM et FortiADC</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i class="p"></i><i class="p"></i><i class="p"></i><i></i></span><span>4 sur 5</span></span><span class="quoi">Dans l'interface et en ligne de commande. Il manque : un essai sur un vrai équipement. Les pages protégées par mot de passe sont bloquées, à refaire à la main.</span></li>
@@ -433,7 +437,7 @@ tbody td{border-left:4px solid var(--line)}
 </div>
 <div class="groupe">
 <h3>En attente d'un fichier de test</h3>
-<p class="gi">Le format est étudié, mais la documentation ne dit pas tout. Sans un vrai export, on coderait en partie au hasard. <strong>Un seul fichier de maquette débloque un produit.</strong></p>
+<p class="gi">Le format est étudié, mais la documentation ne dit pas tout. Sans un vrai export, on coderait en partie au hasard. <strong>Un fichier de maquette suffit pour commencer.</strong></p>
 <ul class="rm">
 <li><strong>SonicWall</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> un export texte : <code>export current-config cli</code>, ou la sortie de <code>show current-config</code>. <span class="non">Ne convient pas : un fichier <code>.epf</code> (chiffré).</span></span></li>
 <li><strong>Sophos Firewall (XG, XGS)</strong><span class="av"><span class="j" aria-hidden="true"><i class="p"></i><i></i><i></i><i></i><i></i></span><span>1 sur 5</span></span><span class="quoi"><b>Fichier à fournir :</b> l'export complet : <i>Backup &amp; firmware &gt; Import export</i>. C'est un <code>.tar</code> qui contient <code>Entities.xml</code>. <span class="non">Ne convient pas : une sauvegarde de <i>Backup &amp; restore</i> (chiffrée).</span></span></li>
@@ -449,7 +453,7 @@ tbody td{border-left:4px solid var(--line)}
 </div>
 <div class="fournir" id="fournir">
 <h3>Fournir un fichier de test</h3>
-<p><strong>Une maquette, jamais la conf d'un vrai site : un ticket GitHub est public.</strong> Un petit export vaut mieux que rien : même trois règles aident.</p>
+<p><strong>Une maquette, jamais la conf d'un vrai site : un ticket GitHub est public.</strong> Même un export de trois règles est utile.</p>
 <ol class="etapes">
 <li>Installer le pare-feu dans une machine virtuelle ou sur un équipement de labo, avec des mots de passe jetables.</li>
 <li>Y mettre, si possible : trois interfaces, dont une vers Internet, et un VLAN ; quelques adresses, un groupe, une plage et un nom DNS ; cinq à dix règles, dont un blocage et une règle désactivée ; une redirection de port, un NAT de sortie et une route statique ; un tunnel IPsec.</li>
@@ -501,12 +505,12 @@ tbody td{border-left:4px solid var(--line)}
 
 <section id="participer">
 <div class="w">
-<h2>Open source : construisez-le avec nous</h2>
-<p class="lead">Le code est ouvert, sous licence GPLv3 : tout le monde peut le lire, l'essayer et l'améliorer. Pas besoin de savoir coder pour faire avancer le projet.</p>
+<h2>Participer au projet</h2>
+<p class="lead">Le code est ouvert, sous licence GPLv3 : tout le monde peut le lire et le modifier. On peut aussi aider sans coder.</p>
 <ul class="portes">
-<li><h3><span class="em" aria-hidden="true">🧪</span>Essayer</h3><p>Une conversion chargée sur un équipement de test, même partielle, vaut de l'or : rien n'a encore été essayé en vrai.</p><a href="https://github.com/samhan-io/sw1tch/issues/1">Raconter un essai</a></li>
-<li><h3><span class="em" aria-hidden="true">📦</span>Fournir une maquette</h3><p>Un seul export de labo débloque un produit : SonicWall ou Sophos. Un export pfSense, OPNsense ou Palo Alto confirmerait la conversion.</p><a href="#fournir">Voir comment faire</a></li>
-<li><h3><span class="em" aria-hidden="true">🐛</span>Signaler</h3><p>Une règle mal traduite, un message pas clair, une idée : ouvrez un ticket, sans aucune donnée réelle.</p><a href="https://github.com/samhan-io/sw1tch/issues/new/choose">Ouvrir un ticket</a></li>
+<li><h3><span class="em" aria-hidden="true">🧪</span>Essayer</h3><p>Charger une conversion, même partielle, sur un équipement de test. Aucun essai réel n'a encore été fait.</p><a href="https://github.com/samhan-io/sw1tch/issues/1">Raconter un essai</a></li>
+<li><h3><span class="em" aria-hidden="true">📦</span>Fournir une maquette</h3><p>Pour SonicWall ou Sophos, un export de labo suffit pour commencer. Un export pfSense, OPNsense ou Palo Alto confirmerait la conversion.</p><a href="#fournir">Voir comment faire</a></li>
+<li><h3><span class="em" aria-hidden="true">🐛</span>Signaler</h3><p>Ouvrez un ticket pour une règle mal traduite, un message pas clair ou une idée. N'y mettez aucune donnée réelle.</p><a href="https://github.com/samhan-io/sw1tch/issues/new/choose">Ouvrir un ticket</a></li>
 <li><h3><span class="em" aria-hidden="true">🦀</span>Coder</h3><p>Du Rust, sans aucune bibliothèque externe. Une correction avec son test est la bienvenue.</p><a href="https://github.com/samhan-io/sw1tch/blob/main/CONTRIBUTING.md">Lire le guide</a></li>
 </ul>
 </div>
