@@ -210,13 +210,35 @@ fn hors_raccordes(ir: &Ir) -> Vec<Iv> {
 fn fuites(ir: &Ir) -> Vec<(Vec<Iv>, Vec<Iv>)> {
     let vivants = merge(&ir.tunnels.iter().filter(|t| !t.coupe()).flat_map(|t| t.portes()).collect::<Vec<_>>());
     let libres = crate::vpn::inter(&hors_raccordes(ir), &invert(&vivants));
-    ir.tunnels.iter().filter(|t| t.actif() && t.off() && t.portes() != [(0, MAX)]).filter_map(|t| {
+    ir.tunnels.iter().filter(|t| t.routes.is_none() && t.actif() && t.off() && t.portes() != [(0, MAX)]).filter_map(|t| {
         let portes = t.portes();
         let nets: Vec<(i64, i64)> = portes.iter().flat_map(|v| crate::vpn::reseaux(*v)).collect();
         let autre = t.routee.is_none() && ir.routes.iter().any(|r| r.on && !r.blackhole && r.len > 0 && nets.iter().any(|&(a, m)| r.len >= m && net_start(r.net, m) == a));
         let d = crate::vpn::inter(&portes, &libres);
         (autre && !d.is_empty()).then(|| (t.reseaux(false), d))
     }).collect()
+}
+
+/// Une route par défaut reçue par DHCP ou PPPoE (distance 5 sur FortiGate) passe devant celle de la conf lue, ou à égalité.
+/// `ifs` : le fichier des interfaces, seul à pouvoir porter « defaultgw disable ».
+pub(crate) fn defaut_double(ir: &Ir, ifs: &str, points: &mut Vec<Point>) {
+    if ir.sdwan.plan.as_ref().is_some_and(|p| p.defaut) {
+        return;
+    }
+    let coupe = |i: &Iface| ifs.split("\n    edit ").any(|b| b.starts_with(&format!("\"{}\"\n", ir.map_if(&i.name))) && b.contains("set defaultgw disable"));
+    let recu = |autre: Option<&String>| -> Vec<String> { ir.ifaces.values().filter(|i| (i.dhcp || i.pppoe.is_some()) && !i.off && !coupe(i) && Some(&i.name) != autre).map(|i| ir.map_if(&i.name)).collect() };
+    let remede = "Avant la mise en service : « set defaultgw disable » sur cette interface, ou « set distance » au-dessus de celle de l'autre route.";
+    let defauts: Vec<&Route> = ir.routes.iter().filter(|r| r.on && r.len == 0).collect();
+    let l = recu(None);
+    if let Some(t) = ir.tunnels.iter().find(|t| t.par_defaut()).filter(|_| !l.is_empty()) {
+        points.push(point("manual", "Route par défaut", format!("{RISQUE}elle mène au tunnel « {} », mais {} peut en recevoir une autre de l'opérateur (DHCP ou PPPoE) : du trafic peut partir en clair. {remede}", ir.map_if(&t.nom), premiers(&l, 6))));
+    } else if defauts.iter().any(|r| r.blackhole) && !l.is_empty() {
+        points.push(point("manual", "Route par défaut", format!("{RISQUE}elle est écrite en « blackhole », mais {} peut en recevoir une autre de l'opérateur (DHCP ou PPPoE), qui passe devant. {remede}", premiers(&l, 6))));
+    } else if let [r] = defauts.as_slice() {
+        if let Some((i, l)) = ir.route_if(r).map(|i| (i.clone(), recu(Some(&i)))).filter(|x| !x.1.is_empty()) {
+            points.push(point("manual", "Route par défaut", format!("Elle passe par « {} », mais {} peut en recevoir une autre de l'opérateur (DHCP ou PPPoE), de distance 5 : FortiGate préférerait celle-ci. {remede}", ir.map_if(&i), premiers(&l, 6))));
+        }
+    }
 }
 
 /// Rattache une politique aux tunnels qui portaient ses flux côté Stormshield.
@@ -239,9 +261,14 @@ fn par_tunnel<'a>(ir: &Ir, r: &Resolveur, rt: &Routage, mut p: Pol<'a>) -> Vec<P
         let nom = !c.op.is_empty() && d == [(0, MAX)];
         !c.missing && (nom || (c.op.is_empty() && !reste.is_empty() && crate::vpn::inter(&reste, d) == reste))
     };
+    // Tunnel routé : ses routes « blackhole » suffisent, sauf pour une règle qui ne vise que lui.
+    let vise = |c: &Cote, t: &crate::vpn::Tunnel| {
+        let portes = t.portes();
+        if t.par_route() { !c.missing && c.op.is_empty() && !c.iv.is_empty() && crate::vpn::inter(&c.iv, &portes) == merge(&c.iv) } else { dans(c, &portes) }
+    };
     let touche = |c: &Cote, l: &[Iv]| !crate::vpn::inter(&c.iv, l).is_empty();
-    let derriere = |t: &&crate::vpn::Tunnel| t.actif() && ((dans(&cd, &t.portes()) && touche(&cs, &t.reseaux(false))) || (dans(&cs, &t.portes()) && touche(&cd, &t.reseaux(false))));
-    if let Some(t) = lies.iter().filter_map(|n| ir.tunnel(n)).chain(ir.tunnels.iter().filter(derriere)).find(|t| !t.refus.is_empty()) {
+    let derriere = |t: &&crate::vpn::Tunnel| t.actif() && ((vise(&cd, t) && touche(&cs, &t.reseaux(false))) || (vise(&cs, t) && touche(&cd, &t.reseaux(false))));
+    if let Some(t) = lies.iter().filter_map(|n| ir.tunnel(n)).filter(|t| !t.par_route() || vise(&cd, t) || vise(&cs, t)).chain(ir.tunnels.iter().filter(derriere)).find(|t| !t.refus.is_empty()) {
         if x.pass {
             marque(&mut p.flags, "manual", format!("Tunnel IPsec « {} » non créé. La règle reste active, mais son flux est coupé tant que le tunnel n'existe pas.", t.nom));
             p.effet = "Flux coupé";
@@ -252,7 +279,7 @@ fn par_tunnel<'a>(ir: &Ir, r: &Resolveur, rt: &Routage, mut p: Pol<'a>) -> Vec<P
         } else {
             marque(&mut p.flags, "verify", format!("Le tunnel IPsec « {} » n'a pas pu être créé : blocage gardé, sans interface de tunnel.", t.nom));
         }
-    } else if let Some(t) = ir.tunnels.iter().find(|t| x.pass && t.actif() && t.off() && t.portes() == [(0, MAX)] && (p.sif.is_empty() || !p.sif.iter().all(|n| ir.tunnel(n).is_some())) && dans(&cd, &t.portes()) && touche(&cs, &t.reseaux(false))) {
+    } else if let Some(t) = ir.tunnels.iter().find(|t| t.routes.is_none() && x.pass && t.actif() && t.off() && t.portes() == [(0, MAX)] && (p.sif.is_empty() || !p.sif.iter().all(|n| ir.tunnel(n).is_some())) && dans(&cd, &t.portes()) && touche(&cs, &t.reseaux(false))) {
         // Ce tunnel portait tout, sans route propre : arrêté, son flux suivrait la route par défaut, en clair.
         marque(&mut p.flags, "manual", format!("Tunnel IPsec « {} » écrit arrêté : il portait tout le trafic de cette source. La règle reste active, mais son flux est coupé pour ne pas partir en clair.", t.nom));
         (p.effet, p.vide) = ("Flux coupé", true);
@@ -265,14 +292,19 @@ fn par_tunnel<'a>(ir: &Ir, r: &Resolveur, rt: &Routage, mut p: Pol<'a>) -> Vec<P
     }
     if p.dif.is_empty() && p.vip.is_none() {
         p.dif = garde(deduits.1);
-        // Le tunnel dépend aussi de la source, pas seulement de la destination.
-        if est(&p.dif) && cs.op.is_empty() {
-            let bons = atteints(ir, &cs, &cd);
-            let hors: Vec<String> = p.dif.iter().filter(|n| ir.tunnel(n).is_some() && !bons.contains(n)).cloned().collect();
+        // Le tunnel dépend aussi de la source, pas seulement de la destination. Un tunnel routé ne dépend que des routes.
+        let route = |n: &String| ir.tunnel(n).is_some_and(|t| t.par_route());
+        if p.dif.iter().any(|n| ir.tunnel(n).is_some() && !route(n)) && cs.op.is_empty() {
+            let mut bons = atteints(ir, &cs, &cd);
+            bons.retain(|n| !route(n));
+            let hors: Vec<String> = p.dif.iter().filter(|n| ir.tunnel(n).is_some() && !route(n) && !bons.contains(n)).cloned().collect();
             if bons.is_empty() {
                 marque(&mut p.flags, "verify", "La source ne fait pas partie des réseaux du tunnel IPsec de destination : ce flux ne passera pas.");
             } else if !hors.is_empty() {
-                p.dif.retain(|n| !hors.contains(n));
+                // Un blocage garde aussi le tunnel de la route : il ne doit rien laisser passer par là.
+                if x.pass {
+                    p.dif.retain(|n| !hors.contains(n));
+                }
                 p.dif = uniq([std::mem::take(&mut p.dif), bons].concat());
             }
         }
@@ -457,6 +489,21 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
             p.nat = ir.nats[vips[i].nat].to_src.clone();
         } else if let Lien::Source(n) = &x.lien {
             p.nat = n.as_ref().and_then(|n| ir.nats.iter().find(|z| z.id == *n)).and_then(|n| n.to_src.clone());
+            // Un tunnel routé reçoit le trafic déjà traduit, comme à l'origine.
+            let vises: Vec<String> = p.dif.iter().filter(|d| ir.tunnel(d).is_some()).cloned().collect();
+            match &p.nat {
+                Some(n) if !vises.is_empty() && !n.starts_with('@') => marque(&mut p.flags, "verify", "NAT source gardé vers le tunnel IPsec, comme à l'origine : vérifier que l'adresse traduite fait partie des réseaux du tunnel."),
+                Some(_) if !vises.is_empty() => {
+                    marque(&mut p.flags, "manual", "NAT source vers un tunnel IPsec, avec une adresse inconnue : non appliqué au trafic du tunnel. Créer un pool avec la bonne adresse.");
+                    if vises.len() == p.dif.len() {
+                        p.nat = None;
+                    } else {
+                        p.dif.retain(|d| !vises.contains(d));
+                        p.apart = vises;
+                    }
+                }
+                _ => {}
+            }
         } else {
             let (ps, pd) = (r.cote(&p.src, p.neg.0), r.cote(&p.dst, p.neg.1));
             let (mut partiel, mut avant_vpn) = (false, false);

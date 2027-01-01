@@ -149,6 +149,8 @@ pub struct Iface {
     pub mode: String,
     pub secondaires: Vec<(i64, i64)>,
     pub dhcp: bool,
+    /// Route par défaut demandée au DHCP ou au PPPoE. `None` : la conf lue ne le dit pas.
+    pub defaut_recu: Option<bool>,
     pub off: bool,
     pub mtu: Option<i64>,
     /// Une adresse IPv6 existe dans la conf lue : elle n'est pas reprise.
@@ -863,14 +865,14 @@ impl Routage {
         // Adresses des postes du VPN SSL : elles sont derrière lui, quoi que dise la route par défaut.
         t.extend(ir.routes_ssl());
         if !t.is_empty() && !t.iter().any(|x| x.1 == 0) {
-            if let [w] = ir.wans().as_slice() {
+            if let Some([w]) = Some(ir.wans().as_slice()).filter(|l| l.iter().all(|w| ir.ifaces.get(w).is_none_or(|i| i.defaut_recu != Some(false)))) {
                 t.push((0, 0, w.clone()));
             }
         }
-        // Côté Stormshield, la politique IPsec passe avant les routes, mais pas avant les réseaux
+        // Côté Stormshield, la politique IPsec passe avant les routes (pas celle d'un tunnel routé), mais pas avant les réseaux
         // directement raccordés. Un tunnel non créé reste visible : ses flux ne doivent pas passer ailleurs.
         if !ir.fgt {
-            let tun: Vec<(i64, i64, String)> = ir.tunnels.iter().filter(|x| x.routee.is_none()).flat_map(|x| x.prefixes().into_iter().map(|(a, l)| (a, l, x.nom.clone()))).collect();
+            let tun: Vec<(i64, i64, String)> = ir.tunnels.iter().filter(|x| !x.par_route()).flat_map(|x| x.prefixes().into_iter().map(|(a, l)| (a, l, x.nom.clone()))).collect();
             let raccordes = ir.ifaces.values().filter(|i| i.ip.is_some()).count();
             for x in t.iter_mut().skip(raccordes) {
                 if let Some(y) = tun.iter().filter(|y| y.1 <= x.1 && net_start(x.0, y.1) == y.0).max_by_key(|y| y.1) {

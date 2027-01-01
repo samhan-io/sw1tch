@@ -25,6 +25,8 @@ pub struct Lien {
     /// Réseaux du distant que la conf lue garde hors du tunnel (`peer=none`).
     pub hors: Vec<Iv>,
     pub proto: i64,
+    /// Ports local et distant ; 0 : tous.
+    pub ports: (i64, i64),
     /// Chiffrement et intégrité, dans l'ordre de préférence.
     pub props: Vec<(String, String)>,
     /// Groupes PFS ; vide : pas de PFS.
@@ -78,6 +80,8 @@ pub struct Tunnel {
     pub props: Vec<PropIke>,
     pub vie: i64,
     pub liens: Vec<Lien>,
+    /// Tunnel routé : réseaux que les routes lues y envoient, écrits tels quels. `None` : les réseaux échangés font les routes.
+    pub routes: Option<Vec<(i64, i64)>>,
     /// Interface du tunnel arrêtée dans la conf lue.
     pub arret: bool,
     /// Présent pour un tunnel routé, absent pour un tunnel par politique.
@@ -115,6 +119,14 @@ impl Tunnel {
     }
 }
 impl Tunnel {
+    /// Les routes seules choisissent ce tunnel, jamais ses réseaux de phase 2.
+    pub fn par_route(&self) -> bool {
+        self.routes.is_some() || self.routee.is_some()
+    }
+    /// Ce tunnel reçoit-il tout ce qu'aucune autre route ne prend ?
+    pub fn par_defaut(&self) -> bool {
+        self.routes.as_ref().map_or(self.routee.is_some() && self.portes() == [TOUT], |l| l.contains(&(0, 0)))
+    }
     /// Réseaux distants réellement envoyés dans le tunnel, exceptions déduites.
     pub fn portes(&self) -> Vec<Iv> {
         merge(&self.liens.iter().filter(|l| l.on).flat_map(Lien::portes).collect::<Vec<_>>())
@@ -426,7 +438,7 @@ pub fn juger(ir: &mut Ir, fgt: bool) {
                 l.distant = merge(&l.distant);
             });
         }
-        if t.actif() && t.liens.iter().filter(|l| l.on).all(|l| l.local != [TOUT] && l.distant != [TOUT]) && [false, true].iter().any(|&d| t.reseaux(d) == [TOUT]) {
+        if t.routes.is_none() && t.actif() && t.liens.iter().filter(|l| l.on).all(|l| l.local != [TOUT] && l.distant != [TOUT]) && [false, true].iter().any(|&d| t.reseaux(d) == [TOUT]) {
             t.flag("manual", "Les réseaux de ce tunnel, mis ensemble, couvrent toutes les adresses : il capterait tout le trafic. Préciser les réseaux avant de l'activer.");
         }
         if fgt {
@@ -494,7 +506,12 @@ pub fn juger(ir: &mut Ir, fgt: bool) {
             if l.local.is_empty() || l.distant.is_empty() {
                 t.refuse(format!("phase 2 « {} » : réseaux illisibles ou objet absent", l.nom));
             }
-            if (t.routee.is_none() && merge(&l.local) == [TOUT]) || merge(&l.distant) == [TOUT] {
+            if fgt && t.routes.is_some() {
+                // Les routes et les règles limitent déjà ce qui entre dans un tunnel routé.
+                if l.local == [TOUT] && l.distant == [TOUT] {
+                    t.flag("info", format!("Phase 2 « {} » : 0.0.0.0/0 des deux côtés, comme à l'origine. Ses routes et les règles limitent le trafic.", l.nom));
+                }
+            } else if (t.routee.is_none() && merge(&l.local) == [TOUT]) || merge(&l.distant) == [TOUT] {
                 t.flag("manual", if fgt {
                     format!("Phase 2 « {} » : « tous les réseaux » d'un côté au moins. Préciser les réseaux, ou régler les routes à la main, avant de l'activer.", l.nom)
                 } else {
@@ -572,7 +589,7 @@ pub fn juger(ir: &mut Ir, fgt: bool) {
     {
         // Phase 2 par phase 2 : un tunnel peut porter un réseau commun parmi d'autres.
         type Couples = Vec<(Vec<Iv>, Vec<Iv>)>;
-        let vus: Vec<(String, Couples)> = ir.tunnels.iter().filter(|t| t.refus.is_empty() && !t.reseaux(false).contains(&TOUT) && !t.reseaux(true).contains(&TOUT)).map(|t| (t.nom.clone(), t.liens.iter().filter(|l| l.on).map(|l| (l.local.clone(), [l.portes(), if l.hors.is_empty() { l.distant.clone() } else { vec![] }].concat())).collect())).collect();
+        let vus: Vec<(String, Couples)> = ir.tunnels.iter().filter(|t| t.refus.is_empty() && !(fgt && t.routes.is_some()) && !t.reseaux(false).contains(&TOUT) && !t.reseaux(true).contains(&TOUT)).map(|t| (t.nom.clone(), t.liens.iter().filter(|l| l.on).map(|l| (l.local.clone(), [l.portes(), if l.hors.is_empty() { l.distant.clone() } else { vec![] }].concat())).collect())).collect();
         for (k, (_, c)) in vus.iter().enumerate() {
             let double = |c2: &Couples| c.iter().any(|(l, d)| c2.iter().any(|(l2, d2)| (fgt || !inter(l, l2).is_empty()) && d.iter().any(|x| d2.contains(x))));
             if let Some((autre, _)) = vus[..k].iter().find(|x| double(&x.1)) {
@@ -597,6 +614,8 @@ pub fn juger(ir: &mut Ir, fgt: bool) {
                 if n > 0 && l.is_empty() {
                     r.flag("manual", "Règle liée à un tunnel IPsec qui n'a pas pu être créé.");
                     r.vider();
+                } else if l.len() < n {
+                    r.flag("verify", "Un tunnel IPsec de cette règle n'a pas pu être créé : elle ne couvre que ses autres interfaces.");
                 }
             }
         }
@@ -720,6 +739,9 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> (Fichier, Vec<Trace>) {
                         set(format!("replay {}", if l.antirejeu { "enable" } else { "disable" }));
                         set(format!("auto-negotiate {}", if l.permanent { "enable" } else { "disable" }));
                         set(format!("protocol {}", l.proto));
+                        for (c, p) in [("src", l.ports.0), ("dst", l.ports.1)].iter().filter(|x| x.1 != 0) {
+                            set(format!("{c}-port {p}"));
+                        }
                         for (c, v) in [("src", *a), ("dst", *b)] {
                             match span_len(v.0, v.1) {
                                 Some(m) => {
@@ -742,7 +764,18 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> (Fichier, Vec<Trace>) {
             }
         }
         // Un tunnel non créé garde ses routes « blackhole » : ses flux ne doivent pas partir en clair.
-        if t.actif() {
+        if let Some(l) = &t.routes {
+            // Tunnel routé : ses routes, même arrêté, pour que la table dise la même chose qu'à l'origine.
+            for &(a, m) in l {
+                let dst = format!("        set dst {} {}", n2ip(a), n2ip(len2mask(m)));
+                if t.refus.is_empty() {
+                    routes.extend(["    edit 0".into(), dst.clone(), format!("        set device {}", q(&n)), "        set distance 5".into(), "    next".into()]);
+                }
+                if nets.insert((a, m)) {
+                    routes.extend(["    edit 0".into(), dst, "        set blackhole enable".into(), "        set distance 254".into(), "    next".into()]);
+                }
+            }
+        } else if t.actif() {
             let mut cibles = t.prefixes();
             // Une route plus précise l'emporterait sur le tunnel, alors que Stormshield consulte l'IPsec d'abord.
             // Un tunnel routé suit la table de routage : là, elle doit l'emporter.

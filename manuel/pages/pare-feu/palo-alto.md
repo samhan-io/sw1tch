@@ -41,12 +41,35 @@ Plusieurs vsys : un seul est converti, le premier. `--vdom vsys2` en choisit un 
 | Règles par défaut | Ouvert dans une même zone, fermé entre zones, ou selon les réglages modifiés |
 | NAT | Source par interface ou pool, redirections, statique dans les deux sens, exceptions. Une règle dont le NAT source change selon le flux est découpée |
 | Routes statiques | D'un seul routeur virtuel, celui qui a le plus d'interfaces. S'il y en a d'autres : risque, code 2 |
+| Tunnels IPsec site à site | Absent de la version 0.3.0, prévu dans la suivante. Voir plus bas |
 
 ## Ce qui ne l'est pas
 
-Nommés au rapport : IPsec, GlobalProtect, haute disponibilité, routage dynamique, PBF, déchiffrement, profils de sécurité, listes externes, régions, groupes dynamiques, masques génériques, serveurs DHCP, IPv6, autres vsys et routeurs virtuels.
+Nommés au rapport : GlobalProtect, haute disponibilité, routage dynamique, PBF, déchiffrement, profils de sécurité, listes externes, régions, groupes dynamiques, masques génériques, serveurs DHCP, IPv6, autres vsys et routeurs virtuels.
 
-Les routes par un tunnel sont écrites en « blackhole » : rien ne part en clair tant que le tunnel n'est pas refait.
+Les routes par un tunnel non repris, et le réseau de son interface, sont écrits en « blackhole » : rien ne part en clair tant que le tunnel n'est pas refait.
+
+## Tunnels IPsec
+
+!!! warning "Jamais essayé sur un vrai équipement"
+
+    Absent de la version 0.3.0, prévu dans la suivante.
+
+| Élément | Ce que fait sw1tch |
+|---|---|
+| Réglages lus | IKEv1, IKEv2 et « IKEv2 préféré » (écrit en IKEv2 seul), correspondant par adresse ou par nom, identités, DPD, profils IKE et ESP, PFS, durées de vie, anti-rejeu, proxy-ID avec protocole et ports |
+| Sans proxy-ID | 0.0.0.0/0 des deux côtés. Les routes et les règles limitent le trafic |
+| Nom du tunnel | `tunnel.N` est gardé : ses zones, règles et routes suivent |
+| Routes | Chacune est doublée d'une route « blackhole » pour que rien ne parte en clair si le tunnel est arrêté |
+| Clé | Jamais recopiée, à saisir |
+| NAT source vers un tunnel | Gardé avec son adresse. Adresse inconnue : non appliqué et signalé |
+
+| Sortie | Cas |
+|---|---|
+| Non créé | Correspondant dynamique, clés manuelles, satellite GlobalProtect, mode transport, GRE, AH, IPv6, profil absent, proposition sans équivalent |
+| Écrit désactivé | Certificat, mode agressif, DES, MD5, groupe DH 1, identité keyid ou partielle, réglage inconnu, plusieurs passerelles IKE, plusieurs tunnels sur une même interface, deux tunnels vers le même correspondant |
+| Signalé en risque | BGP, OSPF ou RIP derrière un tunnel, règle PBF vers un tunnel, tunnel en secours d'une ligne, règle PBF qui bloque du trafic, tunnel sans aucune route (écrit désactivé), route par défaut par le tunnel alors que le WAN en reçoit une autre en DHCP ou PPPoE |
+| À refaire | Surveillance du tunnel (`tunnel-monitor`), mode passif (`passive-mode`), MTU et adresse de l'interface du tunnel |
 
 ## App-ID et autres critères
 

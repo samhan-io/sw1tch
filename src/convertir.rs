@@ -173,6 +173,9 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
     }
     let mut s = if de_fgt { ecrit_sns::ecrire(&ir, opt.garder, opt.slot.clamp(1, 10)) } else { ecrit_fgt::ecrire(&ir, opt.garder) };
     s.fichiers.push(if de_fgt { ecrit_ifs::stormshield(&ir, &mut s.points) } else { ecrit_ifs::fortigate(&ir, &mut s.points) });
+    if !de_fgt {
+        ecrit_fgt::defaut_double(&ir, &s.fichiers.last().unwrap().texte, &mut s.points);
+    }
     s.fichiers.extend(if de_fgt { reseau::stormshield(&ir, &s.fichiers[0].texte, &mut s.points) } else { reseau::fortigate(&ir, &mut s.points) });
     if !ir.tunnels.is_empty() {
         let (f, t) = if de_fgt { vpn::stormshield(&ir, opt.slot.clamp(1, 10), &mut s.points) } else { vpn::fortigate(&ir, &mut s.points) };

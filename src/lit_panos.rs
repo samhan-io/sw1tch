@@ -10,6 +10,7 @@
 //!
 //! Aucun mot de passe, empreinte, clé ou certificat n'est lu : seuls les champs nommés ici sont consultés.
 
+use crate::lit_panos_vpn;
 use crate::lit_pf::{commun, dit, est_v6, nom_objet, nom_plage, plage, refus};
 use crate::modele::*;
 use crate::outils::*;
@@ -243,6 +244,8 @@ struct Pan<'a> {
     port_source: HashSet<String>,
     applis: HashMap<String, Vec<String>>,
     listes: HashSet<String>,
+    /// Adresses des interfaces `tunnel.N`.
+    ips_tunnel: HashMap<String, (i64, i64)>,
     /// Redirections sans VIP possible : l'écriture marque les règles qui les visaient.
     perdues: Vec<Regle>,
 }
@@ -271,7 +274,7 @@ pub fn lire(texte: &str, choix: &str, ifaces: &[LigneIface]) -> Ir {
     let ir = Ir { source: NOM, ..Default::default() };
     let mut p = Pan {
         x: &x, dev, v, ir, zones: vec![], hors_zone: false, locaux: HashSet::new(), communs: HashSet::new(), v6: HashSet::new(), vues_v6: vec![],
-        port_source: HashSet::new(), applis: HashMap::new(), listes: HashSet::new(), perdues: vec![],
+        port_source: HashSet::new(), applis: HashMap::new(), listes: HashSet::new(), ips_tunnel: HashMap::new(), perdues: vec![],
     };
     if couples.len() > 1 {
         let autres: Vec<String> = couples.iter().filter(|c| !std::ptr::eq(c.1, v)).map(|c| dit(&c.1.cle)).collect();
@@ -279,6 +282,7 @@ pub fn lire(texte: &str, choix: &str, ifaces: &[LigneIface]) -> Ir {
     }
     p.interfaces(couples.len() > 1);
     p.ir.appliquer_ifaces(ifaces);
+    p.ips_tunnel = lit_panos_vpn::lire(&mut p.ir, &x, dev, v, couples.len() > 1);
     p.lire_zones();
     p.objets();
     p.routes();
@@ -372,9 +376,11 @@ impl Pan<'_> {
         o.secondaires = l.into_iter().skip(1).collect();
         if let Some(d) = e.enfant("dhcp-client").filter(|d| d.t("enable") != "no") {
             o.dhcp = true;
-            o.wan = d.t("create-default-route") != "no";
+            o.defaut_recu = Some(d.t("create-default-route") != "no");
+            o.wan = o.defaut_recu == Some(true);
         }
-        if e.enfant("pppoe").is_some_and(|p| p.t("enable") != "no") {
+        if let Some(p) = e.enfant("pppoe").filter(|p| p.t("enable") != "no") {
+            o.defaut_recu = Some(p.t("create-default-route") != "no");
             o.pppoe = Some(String::new());
             o.wan = true;
         }
@@ -405,7 +411,7 @@ impl Pan<'_> {
             }
             self.zones.push(o);
         }
-        let seules: Vec<String> = self.ir.ifaces.values().filter(|i| i.adressee() && !self.zones.iter().any(|z| z.ifs.contains(&i.name))).map(|i| i.name.clone()).collect();
+        let seules: Vec<String> = self.ir.ifaces.values().filter(|i| (i.adressee() || i.genre == TypeIf::Tunnel) && !self.zones.iter().any(|z| z.ifs.contains(&i.name))).map(|i| i.name.clone()).collect();
         self.hors_zone = !seules.is_empty() && self.zones.iter().any(|z| !z.ifs.is_empty());
         if !seules.is_empty() {
             self.ir.point("verify", "Interfaces", format!("Dans aucune zone, donc sans trafic à l'origine : {}. Les règles « any » n'y sont pas étendues.", premiers(&seules, 12)));
@@ -805,6 +811,11 @@ impl Pan<'_> {
             }
             (n.src, n.dst) = (s.noms, d.noms);
             n.svc = vec![match e.t("service") { "" => "any".into(), s => self.service(s, false) }];
+            // Une seule valeur d'après l'éditeur ; une liste n'est jamais prise pour « any ».
+            let liste = membres(e, "service");
+            if !liste.is_empty() {
+                n.svc = liste.iter().map(|s| self.service(s, false)).collect();
+            }
             if self.avec_port_source(&n.svc) {
                 n.flag("manual", "Port source exigé par le service, non repris.");
             }
@@ -890,6 +901,12 @@ impl Pan<'_> {
             let nom = clean(i.t("interface"));
             let voulue = i.t("ip");
             let brut = self.adresse_brute(voulue).unwrap_or(voulue.into());
+            // « L'adresse de l'interface de sortie » n'est pas celle-ci quand la sortie est un tunnel : la nommer.
+            let par_tunnel = self.ir.tunnel(&nom).is_some() || if n.dif.is_empty() { !self.ir.tunnels.is_empty() } else { n.dif.iter().any(|d| self.ir.tunnel(d).is_some()) };
+            let connue = cidr(&brut).or_else(|| self.ips_tunnel.get(&nom).copied()).or_else(|| self.ir.ifaces.get(&nom).and_then(|i| i.ip));
+            if let (true, Some((a, _))) = (par_tunnel, connue) {
+                return Some(self.ir.nouvelle_addr(&n2ip(a), a, a));
+            }
             return Some(match cidr(&brut) {
                 Some((a, _)) if self.ir.ifaces.get(&nom).and_then(|i| i.ip).is_none_or(|x| x.0 != a) => self.ir.nouvelle_addr(&n2ip(a), a, a),
                 _ => format!("@if:{nom}"),
@@ -1252,13 +1269,24 @@ impl Pan<'_> {
         let siennes = |e: &Noeud| membres(e, "interface").iter().filter(|i| self.ir.ifaces.has(i)).count();
         let poids: Vec<usize> = tables.iter().map(|t| siennes(t.1)).collect();
         let max = poids.iter().copied().max().unwrap_or(0);
-        let principal = poids.iter().position(|p| *p == max).unwrap_or(0);
-        let utiles: Vec<usize> = (0..tables.len()).filter(|&k| k == principal || poids[k] > 0).collect();
+        // Table du système virtuel : celle qui porte le plus de ses interfaces, puis celle qu'il importe.
+        let importees: Vec<String> = ["virtual-router", "logical-router"].iter().flat_map(|c| self.v.chemin(&format!("import/network/{c}/member"))).map(|m| clean(&m.texte)).collect();
+        let importee = |k: &usize| tables.get(*k).is_some_and(|t| importees.iter().any(|i| Some(i.as_str()) == t.0.split('/').next()));
+        let au_mieux = || (0..tables.len()).filter(|&k| poids[k] == max);
+        let plusieurs = self.x.chemin("devices/entry/vsys/entry").len() > 1;
+        let principal = au_mieux().find(importee).or_else(|| au_mieux().next()).unwrap_or(0);
+        // Une table qui ne porte rien d'ici est celle d'un autre système virtuel.
+        let sienne = max > 0 || !plusieurs || importee(&principal);
+        if !sienne {
+            self.ir.point("manual", "Routes", "Aucune table de routage ne porte une interface de ce système virtuel : aucune route écrite, même par défaut.");
+        }
+        let utiles: Vec<usize> = (0..tables.len()).filter(|&k| (k == principal && sienne) || poids[k] > 0).collect();
         if utiles.len() > 1 {
             let autres: Vec<String> = utiles.iter().filter(|k| **k != principal).map(|k| tables[*k].0.clone()).collect();
             self.ir.point("manual", "Routes", format!("{RISQUE}{} tables de routage séparées : seules les routes de « {} » sont écrites. À refaire en VRF ou en VDOM : {}. Leurs réseaux, isolés à l'origine, se retrouvent dans la table commune.", utiles.len(), tables[principal].0, premiers(&autres, 8)));
         }
-        let mut surveillees = vec![];
+        let ailleurs: HashSet<String> = utiles.iter().filter(|k| **k != principal).flat_map(|k| membres(tables[*k].1, "interface")).filter(|i| self.ir.tunnel(i).is_some()).collect();
+        let (mut surveillees, mut secours) = (vec![], HashSet::new());
         for k in utiles {
             let (table, e) = &tables[k];
             let mut l: Vec<(Route, i64)> = vec![];
@@ -1284,7 +1312,7 @@ impl Pan<'_> {
                 let saut = r.enfant("nexthop").unwrap_or(&vide);
                 let brut = self.adresse_brute(saut.t("ip-address")).unwrap_or(saut.t("ip-address").into());
                 let gw = cidr(&brut).map(|c| c.0);
-                let ifc = clean(r.t("interface"));
+                let mut ifc = clean(r.t("interface"));
                 let noire = saut.a("discard");
                 if !noire && gw.is_none() && (ifc.is_empty() || !saut.enfants.iter().all(|n| n.nom == "none")) {
                     let m = if saut.enfants.iter().any(|n| matches!(n.nom.as_str(), "next-vr" | "next-lr")) { "elle passe par une autre table de routage" } else { "passerelle illisible" };
@@ -1295,6 +1323,9 @@ impl Pan<'_> {
                     self.ir.point("manual", lieu, format!("{}route vers {}/{len} non reprise : son interface « {} » ne fait pas partie de ce système virtuel. {suite}", if len > 0 { RISQUE } else { "" }, n2ip(net), dit(&ifc)));
                     continue;
                 }
+                if let (true, false, Some(i)) = (ifc.is_empty(), noire, gw.and_then(|g| lit_panos_vpn::raccorde(&self.ir, &self.ips_tunnel, g))) {
+                    ifc = i;
+                }
                 if r.enfant("path-monitor").is_some_and(|p| oui(p, "enable")) {
                     surveillees.push(format!("{}/{len}", n2ip(net)));
                 }
@@ -1304,8 +1335,14 @@ impl Pan<'_> {
             // À destination égale, la plus petite distance puis la plus petite métrique servait seule.
             let rang = |x: &(Route, i64)| (x.0.distance, x.1);
             for (i, x) in l.iter().enumerate() {
-                let devant = l.iter().enumerate().any(|(j, y)| (y.0.net, y.0.len) == (x.0.net, x.0.len) && (rang(y) < rang(x) || (rang(y) == rang(x) && j < i)));
-                if devant {
+                let devant = l.iter().enumerate().find(|(j, y)| (y.0.net, y.0.len) == (x.0.net, x.0.len) && (rang(y) < rang(x) || (rang(y) == rang(x) && *j < i)));
+                let tunnel = |r: &Route| lit_panos_vpn::par_tunnel(&self.ir, r);
+                if let Some(n) = devant.filter(|_| k == principal).and_then(|_| tunnel(&x.0)) {
+                    secours.insert(n);
+                }
+                if let Some(n) = devant.filter(|d| k == principal && !d.1.0.blackhole && tunnel(&d.1.0).is_none()).and_then(|_| tunnel(&x.0)) {
+                    self.ir.point("manual", format!("Route {}", x.0.comment), format!("{RISQUE}route de secours vers {}/{} par le tunnel « {n} » non écrite : si la route principale tombe, ce trafic suivrait une route plus large, peut-être en clair. À refaire avec distance et priorité.", n2ip(x.0.net), x.0.len));
+                } else if devant.is_some() {
                     self.ir.point("verify", format!("Route {}", x.0.comment), format!("Route de secours vers {}/{} non écrite : FortiGate l'aurait utilisée en même temps que la principale. À refaire avec distance et priorité.", n2ip(x.0.net), x.0.len));
                 } else if k == principal {
                     self.ir.routes.push(x.0.clone());
@@ -1326,10 +1363,11 @@ impl Pan<'_> {
         // La route par défaut dit quel côté est externe.
         let par_defaut: Vec<String> = self.ir.routes_lues().filter(|r| r.len == 0 && !r.blackhole).filter_map(|r| self.ir.route_if(r)).collect();
         for n in par_defaut {
-            if let Some(i) = self.ir.ifaces.get_mut(&n).filter(|i| !matches!(i.genre, TypeIf::Autre(_) | TypeIf::Boucle)) {
+            if let Some(i) = self.ir.ifaces.get_mut(&n).filter(|i| !matches!(i.genre, TypeIf::Autre(_) | TypeIf::Boucle | TypeIf::Tunnel)) {
                 i.wan = true;
             }
         }
+        lit_panos_vpn::router(&mut self.ir, &self.ips_tunnel, &ailleurs, &secours);
         // Le tunnel n'existe pas sur la cible : sans ce trou noir, son trafic partirait en clair par la route par défaut.
         let (mut perdues, mut par) = (vec![], vec![]);
         for k in 0..self.ir.routes.len() {
@@ -1345,6 +1383,16 @@ impl Pan<'_> {
         if !par.is_empty() {
             self.ir.point("manual", "VPN", format!("Routes par un tunnel non repris : {}. Écrites en « blackhole » pour que rien ne parte en clair, à refaire avec le tunnel.", premiers(&par, 10)));
         }
+        // Son propre réseau était joint par lui : même garde.
+        let siens = tables.get(principal).filter(|_| sienne).map_or(vec![], |t| membres(t.1, "interface"));
+        let nus: Vec<(String, i64, i64)> = self.ir.ifaces.values().filter(|i| i.genre == TypeIf::Autre("Tunnel".into()) && siens.contains(&i.name)).flat_map(|i| i.ip.iter().chain(&i.secondaires).map(|&(a, l)| (i.name.clone(), net_start(a, l), l))).collect();
+        for (i, net, len) in nus {
+            let pris = self.ir.routes.iter().any(|r| (r.net, r.len) == (net, len)) || self.ir.tunnels.iter().any(|t| t.routes.iter().flatten().any(|r| *r == (net, len)));
+            if !pris {
+                self.ir.routes.push(Route { on: true, net, len, gw: None, ifc: String::new(), comment: format!("Réseau de {i}"), blackhole: true, distance: 0 });
+                self.ir.point("verify", "VPN", format!("Réseau {}/{len} de l'interface « {i} », non reprise : écrit en « blackhole » pour que rien ne parte en clair.", n2ip(net)));
+            }
+        }
         self.ir.routes_perdues.extend(perdues);
     }
 
@@ -1359,8 +1407,9 @@ impl Pan<'_> {
         if poussees || serveur {
             self.ir.point("manual", "Panorama", format!("{RISQUE}cet équipement est géré par Panorama. Les règles, objets et réseaux qu'il pousse {} : des blocages peuvent manquer. Exporter la configuration fusionnée du pare-feu, puis comparer avec Policies à l'écran.", if poussees { "sont en partie dans le fichier, mais ne sont pas lus" } else { "ne sont pas dans ce fichier" }));
         }
-        for (c, quoi) in [("network/tunnel/ipsec/entry", "Tunnels IPsec"), ("network/ike/gateway/entry", "Passerelles IKE"), ("network/tunnel/gre/entry", "Tunnels GRE"), ("network/tunnel/global-protect-gateway/entry", "GlobalProtect")] {
-            let l: Vec<String> = dev.chemin(c).iter().map(|e| dit(&e.cle)).collect();
+        for (c, quoi) in [("network/ike/gateway/entry", "Passerelles IKE"), ("network/tunnel/gre/entry", "Tunnels GRE"), ("network/tunnel/global-protect-gateway/entry", "GlobalProtect")] {
+            // Une passerelle citée par un tunnel est traitée avec lui.
+            let l: Vec<String> = dev.chemin(c).iter().filter(|e| c != "network/ike/gateway/entry" || !dev.chemin("network/tunnel/ipsec/entry/auto-key/ike-gateway/entry").iter().any(|g| g.cle == e.cle)).map(|e| dit(&e.cle)).collect();
             if !l.is_empty() {
                 self.ir.point("manual", "VPN", format!("{quoi} non repris : {}. À refaire à la main, clés comprises.", premiers(&l, 12)));
             }
@@ -1382,6 +1431,7 @@ impl Pan<'_> {
         if !dyna.is_empty() {
             self.ir.point("manual", "Routage dynamique", format!("Non repris : {}. Les réseaux appris manquent, et les interfaces déduites des routes sont à vérifier.", premiers(&uniq(dyna), 6)));
         }
+        lit_panos_vpn::risques(&mut self.ir, dev, v);
         let pbf = v.chemin("rulebase/pbf/rules/entry").iter().filter(|e| !oui(e, "disabled")).count();
         if pbf > 0 {
             self.ir.point("manual", "Routage par règle", format!("{pbf} règle(s) PBF non reprise(s) : leur trafic suit la table de routage. À refaire en « policy route »."));

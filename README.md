@@ -4,7 +4,7 @@ Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
-- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense, Palo Alto → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN. Depuis pfSense, OPNsense et Palo Alto, le routage dynamique n'est pas repris. Les tunnels IPsec de Palo Alto sont à refaire.
+- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense, Palo Alto → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN. Depuis pfSense, OPNsense et Palo Alto, le routage dynamique n'est pas repris. La reprise des tunnels IPsec depuis pfSense, OPNsense et Palo Alto est absente de la version 0.3.0, prévue dans la suivante.
 - **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 - **Accès distant** : **VPN SSL FortiGate → F5 APM** (BIG-IP). Les objets sortent en texte ; la politique d'accès se construit à la main, avec les étapes fournies.
 
@@ -26,7 +26,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 | FortiGate à plusieurs VDOM → un Stormshield par VDOM | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes, DHCP, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
-| Palo Alto → FortiGate : règles, objets, NAT, zones, interfaces, routes | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | En bêta, essayé sur des exemples publiés par l'éditeur, à confirmer avec un vrai export |
+| Palo Alto → FortiGate : règles, objets, NAT, zones, interfaces, routes, IPsec | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | En bêta, essayé sur des exemples publiés par l'éditeur, à confirmer avec un vrai export |
 | SonicWall, Sophos | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
 | nginx, Apache → F5 LTM, FortiADC | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 
@@ -119,7 +119,24 @@ Repris : objets et groupes, zones, interfaces, routes statiques d'une table de r
 - **App-ID.** Avec `application-default`, six applications courantes (web-browsing, ssl, dns, ssh, ntp, ping) deviennent leur port par défaut. Pour les autres, la règle reste active sans ce critère et c'est signalé « ACCÈS ÉLARGI », code 2. Même chose pour un utilisateur, une catégorie d'URL, HIP, un planning ou tout champ inconnu.
 - **Refus.** Un blocage qui dépend d'un critère perdu est écrit sans effet, et compté comme perdu. Seule exception : refuser une des six applications courantes devient le refus de tout son port (le port 22 pour ssh). Ce blocage plus large est signalé « BLOCAGE ÉLARGI », à vérifier.
 - **Plusieurs vsys.** Un seul est converti, le premier ou celui de `--vdom NOM`. Les autres sont nommés.
-- **Non repris, mais nommé** : IPsec, GlobalProtect, haute disponibilité, routage dynamique, PBF, déchiffrement, profils de sécurité, IPv6, et ce que Panorama pousse.
+- **VPN.** Les tunnels IPsec site à site sont repris (voir ci-dessous).
+- **Non repris, mais nommé** : GlobalProtect, haute disponibilité, routage dynamique, PBF, déchiffrement, profils de sécurité, IPv6, et ce que Panorama pousse.
+
+### Tunnels IPsec de Palo Alto
+
+Absent de la version 0.3.0, prévu dans la suivante.
+
+Les tunnels IPsec site à site sont repris vers FortiGate. **Jamais essayé sur un vrai équipement.**
+
+- **Réglages lus.** IKEv1, IKEv2 et « IKEv2 préféré » (écrit en IKEv2 seul), correspondant par adresse ou par nom, identités, DPD, profils IKE et ESP, PFS, durées de vie, anti-rejeu, proxy-ID avec protocole et ports.
+- **Sans proxy-ID.** Le tunnel est écrit avec 0.0.0.0/0 des deux côtés. Les routes et les règles limitent le trafic.
+- **Nom et routes.** Le tunnel garde son nom `tunnel.N`, donc ses zones, règles et routes suivent. Chaque route est doublée d'une route « blackhole » pour que rien ne parte en clair si le tunnel est arrêté.
+- **Clés.** Elles ne sont jamais recopiées. Elles sont à saisir.
+- **NAT source.** Vers un tunnel, il est gardé avec son adresse. Si l'adresse est inconnue, il n'est pas appliqué et le rapport le signale.
+- **Tunnels non créés.** Correspondant dynamique, clés manuelles, satellite GlobalProtect, mode transport, GRE, AH, IPv6, profil absent, proposition sans équivalent.
+- **Tunnels écrits désactivés.** Certificat, mode agressif, DES, MD5, groupe DH 1, identité keyid ou partielle, réglage inconnu, plusieurs passerelles IKE, plusieurs tunnels sur une même interface, deux tunnels vers le même correspondant.
+- **Signalés en risque.** BGP, OSPF ou RIP derrière un tunnel, règle PBF vers un tunnel, tunnel en secours d'une ligne, règle PBF qui bloque du trafic, tunnel sans aucune route (écrit désactivé), route par défaut par le tunnel alors que le WAN en reçoit une autre en DHCP ou PPPoE.
+- **À refaire.** Surveillance du tunnel (`tunnel-monitor`), mode passif (`passive-mode`), MTU et adresse de l'interface du tunnel.
 
 ## pfSense et OPNsense vers FortiGate
 
@@ -228,7 +245,7 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : celui d'un 
 
 - Accès distant : aucune commande n'a été essayée sur un équipement réel. Essayer un compte de chaque groupe, et un compte sans droit.
 - Non convertis : VPN IPsec pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), RIP, IS-IS et routage dynamique en IPv6.
-- Interfaces à refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ). Chacune est nommée dans le rapport. Un LACP statique n'a pas d'équivalent Stormshield. Les tunnels routés de pfSense et d'OPNsense vers FortiGate gardent leur nom d'interface.
+- Interfaces à refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ). Chacune est nommée dans le rapport. Un LACP statique n'a pas d'équivalent Stormshield. Les tunnels routés de pfSense et d'OPNsense, et les tunnels de Palo Alto, gardent leur nom d'interface vers FortiGate.
 - VRF : un tunnel d'une VRF n'est pas créé, et ses réseaux sont bloqués sur la cible. Les routes d'une VRF, ou d'une zone SD-WAN sans équivalent, ne sont pas écrites, mais elles servent encore à protéger les tunnels coupés.
 - SD-WAN : liens, secours, poids, sondes ping et TCP, seuils de latence, de gigue et de perte, et règles par source, destination et service sont repris dans les deux sens. Restent à la main, et nommés dans le rapport : choix du meilleur lien ou selon le débit, Internet Service, champ DSCP, utilisateurs, et tout lien qui est un tunnel IPsec, car Stormshield choisit un tunnel d'après les adresses. Sans répartition, Stormshield n'utilise qu'un lien et un seul secours : à partir de trois liens, le rapport nomme ceux qui ne servent jamais. Deux liens de même passerelle sont refusés. Les sondes et les seuils demandent SNS 4.3.0 ou plus récent. L'ordre exact entre route statique et choix du lien reste à tester sur l'équipement.
 - Pont avec un port externe : règles et routes visent le pont entier. « internet » y devient « tout sauf les réseaux internes ».

@@ -26,6 +26,7 @@ pub(crate) mod juge_panos;
 mod juge_vip;
 pub mod lit_fgt;
 pub mod lit_panos;
+mod lit_panos_vpn;
 pub mod lit_pf;
 pub mod lit_sns;
 pub mod masque;

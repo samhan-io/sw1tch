@@ -299,6 +299,10 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
                 }
                 set(format!("ip {} {}", n2ip(a), n2ip(len2mask(l))));
             }
+            // Le défaut de FortiOS est « enable » : une route par défaut reçue passerait devant les autres.
+            if let Some(oui) = i.defaut_recu.filter(|_| i.dhcp || i.pppoe.is_some()) {
+                set(format!("defaultgw {}", if oui { "enable" } else { "disable" }));
+            }
         }
         if !i.acces.is_empty() {
             // Sur un port existant, on ajoute sans retirer : l'accès en cours ne doit pas être perdu.

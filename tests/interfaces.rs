@@ -207,6 +207,16 @@ fn dhcp_vers_fortigate() {
     }
 }
 #[test]
+fn defaut_recu_devant_celui_de_la_conf() {
+    // FortiGate prend par défaut la route de l'opérateur, de distance 5 : elle passerait devant l'autre sortie.
+    let sns = |dhcp: &str| avec(&[s("ethernet0", "name=out;state=1;address=203.0.113.2;mask=255.255.255.248"), s("ethernet1", &format!("name=secours;state=1;{dhcp}")), "host,gw,203.0.113.1,,static,,\"\"\nCONFIG NETWORK DEFAULTROUTE SET type=ipv4 name=gw\n".into()].concat(), false, vec![]);
+    let pf = "<pfsense><interfaces><wan><enable/><if>em0</if><descr>WAN</descr><ipaddr>203.0.113.2</ipaddr><subnet>29</subnet><gateway>GW</gateway></wan><opt1><enable/><if>em2</if><descr>WAN2</descr><ipaddr>dhcp</ipaddr></opt1></interfaces><gateways><gateway_item><interface>wan</interface><gateway>203.0.113.1</gateway><name>GW</name><ipprotocol>inet</ipprotocol></gateway_item><defaultgw4>GW</defaultgw4></gateways><filter></filter></pfsense>";
+    for r in [sns("address=DHCP"), convertir(pf, false, &Options::default())] {
+        assert!(r.rapport().lines().any(|l| l.contains("\"Route par défaut\"") && l.contains("À la main") && l.contains("set defaultgw disable")), "{}", r.rapport());
+    }
+    assert!(!sns("address=10.0.0.1;mask=255.255.255.0").rapport().contains("set defaultgw disable"));
+}
+#[test]
 fn interface_desactivee_vers_stormshield() {
     let r = vers_sns(&[port("port1"), vlan("ancien", "port1", 30, "set status down")]);
     contient(creation(&r, "ancien"), &["State=0"]);

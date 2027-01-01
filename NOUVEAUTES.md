@@ -14,6 +14,30 @@
 - Postes nomades, OpenVPN et WireGuard restent à refaire. Leurs réseaux lus sont bloqués. IPv6 non repris.
 - Codé d'après le code source public, à confirmer avec un vrai export, jamais essayé sur un vrai FortiGate.
 
+**Palo Alto vers FortiGate : tunnels IPsec site à site**
+
+- Lus : IKEv1, IKEv2 et « IKEv2 préféré » (écrit en IKEv2 seul), correspondant par adresse ou par nom, identités, DPD, profils IKE et ESP, PFS, durées de vie, anti-rejeu, proxy-ID avec protocole et ports.
+- Sans proxy-ID, le tunnel est écrit avec 0.0.0.0/0 des deux côtés. Les routes et les règles limitent le trafic.
+- Le tunnel garde son nom `tunnel.N`, donc ses zones, règles et routes suivent. Chaque route est doublée d'une route « blackhole » pour que rien ne parte en clair si le tunnel est arrêté.
+- La clé n'est jamais recopiée. Elle est à saisir.
+- Un NAT source vers un tunnel est gardé avec son adresse. Si l'adresse est inconnue, il n'est pas appliqué et le rapport le signale.
+- Ne sont pas créés : correspondant dynamique, clés manuelles, satellite GlobalProtect, mode transport, GRE, AH, IPv6, profil absent, proposition sans équivalent.
+- Sortent désactivés : certificat, mode agressif, DES, MD5, groupe DH 1, identité keyid ou partielle, réglage inconnu, plusieurs passerelles IKE, plusieurs tunnels sur une même interface, deux tunnels vers le même correspondant.
+- Signalés en risque : BGP, OSPF ou RIP derrière un tunnel, règle PBF vers un tunnel, tunnel en secours d'une ligne, règle PBF qui bloque du trafic, tunnel sans aucune route (écrit désactivé), route par défaut par le tunnel alors que le WAN en reçoit une autre en DHCP ou PPPoE.
+- À refaire : surveillance du tunnel (`tunnel-monitor`), mode passif (`passive-mode`), MTU et adresse de l'interface du tunnel.
+- Jamais essayé sur un vrai équipement.
+
+**Palo Alto vers FortiGate : corrections**
+
+- Un NAT source avec une liste de services était lu comme « tous les services ».
+- Des routes étaient parfois prises dans le routeur virtuel d'un autre vsys.
+- Une règle PBF qui bloque du trafic est maintenant signalée en risque.
+- Le réglage « create-default-route » d'une interface en DHCP ou PPPoE est repris (`defaultgw`).
+
+**Toutes les sources vers FortiGate : WAN en DHCP ou PPPoE**
+
+- Si la route par défaut de la conf mène à un tunnel et que le WAN en reçoit une autre, le rapport le signale en risque.
+
 ## 0.3.0 (1er janvier 2027)
 
 **pfSense, OPNsense et Stormshield vers FortiGate : serveurs publiés (correction importante)**

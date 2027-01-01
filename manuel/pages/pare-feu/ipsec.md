@@ -4,7 +4,7 @@
 
     Tout relire, puis essayer sur un équipement de test avant la production.
 
-Tunnels site à site, entre Stormshield et FortiGate, dans les deux sens. Pour les tunnels lus depuis pfSense ou OPNsense, voir [pfSense et OPNsense vers FortiGate](pfsense-opnsense.md#tunnels-ipsec).
+Tunnels site à site, entre Stormshield et FortiGate, dans les deux sens. Pour les tunnels lus depuis pfSense ou OPNsense, voir [pfSense et OPNsense vers FortiGate](pfsense-opnsense.md#tunnels-ipsec). Pour ceux de Palo Alto, voir [Palo Alto vers FortiGate](palo-alto.md#tunnels-ipsec).
 
 ## Ce qui est repris
 

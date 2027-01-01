@@ -466,3 +466,61 @@ fn routes_perdues_ou_inertes() {
     let deux = config("").replace("<member>ethernet1/4</member></interface>", "</interface>").replace("</virtual-router>", "<entry name=\"isole\"><interface><member>ethernet1/4</member></interface></entry></virtual-router>");
     assert!(conv(&deux).risques().any(|p| p.msg.contains("tables de routage")));
 }
+
+/* ---------- NAT à plusieurs services, routes d'un vsys, groupes d'applications ---------- */
+
+#[test]
+fn nat_source_a_plusieurs_services() {
+    let corps = "<source-translation><dynamic-ip-and-port><interface-address><interface>ethernet1/1</interface></interface-address></dynamic-ip-and-port></source-translation>";
+    let services = "<service><entry name=\"S80\"><protocol><tcp><port>80</port></tcp></protocol></entry><entry name=\"S443\"><protocol><tcp><port>443</port></tcp></protocol></entry></service><service-group><entry name=\"Dans\"><members><member>S443</member></members></entry><entry name=\"Web\"><members><member>S80</member><member>Dans</member></members></entry></service-group>";
+    let essai = |service: &str| {
+        let nat = nat_source(corps).replace("<service>any</service>", service);
+        conv(&config(&format!("{services}<rulebase><nat><rules>{nat}</rules></nat>{}</rulebase>", regles(&[regle("Vers", "trust", "untrust", "any", "any", "")]))))
+    };
+    // Groupe, groupe imbriqué ou liste : seuls ces ports sont traduits, jamais tout le trafic.
+    for s in ["<service>Web</service>", "<service><member>S80</member><member>S443</member></service>"] {
+        let r = essai(s);
+        fidele(&r);
+        for p in politiques(&r).iter().filter(|p| p.contains("nat enable")) {
+            assert!(!p.contains("service \"ALL\""), "{s} : {p}");
+        }
+        assert!(politiques(&r).iter().any(|p| p.contains("nat enable")) && politiques(&r).iter().any(|p| p.contains("service \"ALL\"") && !p.contains("nat enable")), "{s}\n{}", r.fichiers[0].texte);
+    }
+}
+#[test]
+fn routes_du_vsys_choisi() {
+    let vr = |nom: &str, ifs: &str, passerelle: &str| format!("<entry name=\"{nom}\"><interface>{ifs}</interface><routing-table><ip><static-route><entry name=\"d-{nom}\"><nexthop><ip-address>{passerelle}</ip-address></nexthop><destination>0.0.0.0/0</destination></entry><entry name=\"trou-{nom}\"><nexthop><discard/></nexthop><destination>198.51.100.0/24</destination></entry></static-route></ip></routing-table></entry>");
+    let t = config("<import><network><interface><member>ethernet1/1</member><member>ethernet1/2</member></interface></network></import>")
+        .replace("</vsys>", "<entry name=\"vsys2\"><import><network><interface><member>ethernet1/3</member></interface>IMPORT</network></import></entry></vsys>");
+    let (a, b) = (t.find("<virtual-router>").unwrap(), t.find("</virtual-router>").unwrap());
+    let avec = |vrs: &str, import: &str| {
+        let t = format!("{}<virtual-router>{vrs}{}", &t[..a], &t[b..]).replace("IMPORT", import);
+        convertir(&t, false, &Options { vdom: "vsys2".into(), ..Default::default() })
+    };
+    let routes = |r: &Resultat| r.fichiers.iter().find(|f| f.id == "routes").map_or(String::new(), |f| f.texte.clone());
+    let un = vr("vr1", "<member>ethernet1/1</member><member>ethernet1/2</member>", "203.0.113.1");
+    let r = avec(&(un.clone() + &vr("vr2", "<member>ethernet1/3</member>", "172.16.10.254")), "");
+    contient(&routes(&r), &["172.16.10.254"]);
+    assert!(!routes(&r).contains("203.0.113.1"));
+    // Aucune table ne porte ses interfaces : celles du voisin ne sont pas prises.
+    assert!(!routes(&avec("", "")).contains("set dst"));
+    let r = avec(&un, "");
+    assert!(!routes(&r).contains("set dst") && !routes(&r).contains("203.0.113.1"), "{}", routes(&r));
+    contient(&r.rapport(), &["Aucune table de routage ne porte une interface de ce système virtuel"]);
+    // Table importée par le système virtuel, sans interface : c'est la sienne.
+    let r = avec(&(un + &vr("vr2", "", "172.16.10.254")), "<virtual-router><member>vr2</member></virtual-router>");
+    contient(&routes(&r), &["172.16.10.254"]);
+}
+#[test]
+fn groupe_d_applications_devient_ses_ports() {
+    let groupes = "<application-group><entry name=\"Noms\"><members><member>dns</member><member>Admin</member></members></entry><entry name=\"Admin\"><members><member>ssh</member></members></entry></application-group>";
+    let essai = |apps: &str, svc: &str| conv(&config(&format!("{groupes}<rulebase>{}</rulebase>", regles(&[regle("G", "trust", "untrust", "any", "any", &(applis(apps) + svc))]))));
+    let r = essai("Noms,ping", APPD);
+    fidele(&r);
+    let p = politique(&r, "regle 1\"");
+    contient(p, &["\"udp_53\"", "\"tcp_53\"", "\"tcp_22\"", "\"icmp_8\""]);
+    assert!(!p.contains("\"ALL\""), "{p}");
+    // Une application inconnue dans la liste : la règle s'ouvre, et le dit.
+    let r = essai("Noms,inconnue-x", APPD);
+    contient(&r.rapport(), &["ACCÈS ÉLARGI"]);
+}
