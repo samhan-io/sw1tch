@@ -1,5 +1,19 @@
 # Nouveautés
 
+## À venir
+
+**pfSense et OPNsense vers FortiGate : tunnels IPsec site à site**
+
+- Tunnels par politique et routés (VTI). Formats lus : `phase1` et `phase2` de pfSense, ancien format et Swanctl d'OPNsense.
+- La clé n'est jamais recopiée. Le champ reste vide, à saisir.
+- Tunnels routés : le nom d'interface est gardé, les adresses et les routes sont écrites.
+- Règles de l'onglet IPsec : une autorisation va seulement aux tunnels dont les réseaux correspondent. Sans tunnel correspondant, elle n'est pas ouverte et le rapport la nomme. Un blocage vaut pour tous les tunnels.
+- Ne sont pas créés : NAT dans le tunnel, AH, algorithmes « default », plusieurs adresses de correspondant, réglages illisibles. Leurs réseaux distants sont bloqués pour que rien ne parte en clair.
+- Sortent arrêtés : certificat, mode agressif avec clé partagée, identité keyid, port IKE particulier, groupe de passerelles, deux tunnels vers la même adresse, réglage inconnu, route par défaut dans le tunnel, interrupteur IPsec absent ou éteint alors que des tunnels sont actifs.
+- À régler à la main : tunnel par politique et tunnel routé vers des réseaux communs, tunnel routé sans route connue, routage dynamique actif, filtrage OPNsense réglé à moitié, mode transport seul (non repris).
+- Postes nomades, OpenVPN et WireGuard restent à refaire. Leurs réseaux lus sont bloqués. IPv6 non repris.
+- Codé d'après le code source public, à confirmer avec un vrai export, jamais essayé sur un vrai FortiGate.
+
 ## 0.3.0 (1er janvier 2027)
 
 **pfSense, OPNsense et Stormshield vers FortiGate : serveurs publiés (correction importante)**

@@ -4,7 +4,7 @@ Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
-- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense, Palo Alto → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN (sans tunnels ni routage dynamique depuis pfSense, OPNsense et Palo Alto).
+- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense, Palo Alto → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN. Depuis pfSense, OPNsense et Palo Alto, le routage dynamique n'est pas repris. Les tunnels IPsec de Palo Alto sont à refaire.
 - **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 - **Accès distant** : **VPN SSL FortiGate → F5 APM** (BIG-IP). Les objets sortent en texte ; la politique d'accès se construit à la main, avec les étapes fournies.
 
@@ -24,7 +24,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 | Stormshield ⇄ FortiGate : BGP, OSPF et SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : accès distant (VPN SSL) | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | FortiGate à plusieurs VDOM → un Stormshield par VDOM | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
-| pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes, DHCP | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
+| pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes, DHCP, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
 | HAProxy → F5 LTM, FortiADC | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible dans l'interface et en ligne de commande, en bêta |
 | Palo Alto → FortiGate : règles, objets, NAT, zones, interfaces, routes | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | En bêta, essayé sur des exemples publiés par l'éditeur, à confirmer avec un vrai export |
 | SonicWall, Sophos | ![1 sur 5](docs/jauges/1.svg)&nbsp;1/5 | Il manque un fichier de test |
@@ -125,7 +125,7 @@ Repris : objets et groupes, zones, interfaces, routes statiques d'une table de r
 
 Donner la sauvegarde `config.xml`, faite sans cocher le chiffrement : le produit est reconnu tout seul. **Lecture et conversion codées d'après le code source public des deux produits, à confirmer avec un vrai export.**
 
-Repris : interfaces (VLAN, agrégats, ponts, PPPoE, adresses virtuelles), alias, règles d'interface, de groupe et flottantes, redirections de ports, NAT un pour un, NAT sortant, routes et passerelles, serveurs et relais DHCP. Pour OPNsense, les règles sont lues à l'ancien et au nouvel emplacement.
+Repris : interfaces (VLAN, agrégats, ponts, PPPoE, adresses virtuelles), alias, règles d'interface, de groupe et flottantes, redirections de ports, NAT un pour un, NAT sortant, routes et passerelles, serveurs et relais DHCP, tunnels IPsec site à site. Pour OPNsense, les règles sont lues à l'ancien et au nouvel emplacement.
 
 - **Ordre.** Les règles flottantes passent en premier. Celles sans « quick », où la dernière l'emporte, sont écrites à la fin et à l'envers.
 - **NAT.** pf filtre après la redirection : les règles d'un serveur publié sont réécrites vers son adresse publique. Une règle de blocage est ajoutée si une règle plus large pouvait rattraper ces flux.
@@ -135,11 +135,27 @@ Repris : interfaces (VLAN, agrégats, ponts, PPPoE, adresses virtuelles), alias,
 - **Alias fournis par le produit** (`_private4_`, `__lan_network`…) : traduits. Ceux que le système remplit en marche (`bogons`, `sshlockout`…) sont signalés comme illisibles.
 - **Listes téléchargées, pays, système du poste, planning, port source, portail captif** : la règle reste active et l'élargissement est signalé.
 - **Passerelle imposée par une règle** : la règle est limitée à l'interface de cette passerelle. Le routage par politique reste à refaire.
-- **VPN.** Les tunnels IPsec, OpenVPN et WireGuard sont à refaire. Leurs réseaux sont bloqués pour que rien ne parte en clair.
+- **VPN.** Les tunnels IPsec site à site sont repris (voir ci-dessous). Les accès des postes nomades, OpenVPN et WireGuard sont à refaire. Leurs réseaux lus sont bloqués pour que rien ne parte en clair.
 - **DHCP.** Serveurs ISC, Kea et dnsmasq : seul le service en marche est repris, avec plages, passerelle, DNS, domaine, bail et réservations. Jamais deux serveurs sur une interface, ni rien du côté externe. Un serveur réservé aux machines connues le reste. Si les postes utilisaient le pare-feu comme DNS, le rapport demande d'activer ce service sur le FortiGate. Les autres options DHCP sont nommées, à refaire.
 - Non repris, mais signalés : service DNS, DHCP en IPv6, IPv6, QoS, extensions. Ces fichiers ne vont pas vers Stormshield, et le masquage les refuse.
 
+### Tunnels IPsec de pfSense et d'OPNsense
+
+Absent de la version 0.3.0, prévu dans la suivante.
+
+Les tunnels par politique et les tunnels routés (VTI) sont repris vers FortiGate. Formats lus : `phase1` et `phase2` de pfSense, ancien format et Swanctl d'OPNsense. **Codé d'après le code source public, à confirmer avec un vrai export, jamais essayé sur un vrai FortiGate.**
+
+- **Clés.** Elles ne sont jamais recopiées. Le champ reste vide, à saisir.
+- **Tunnels routés.** Le nom d'interface est gardé. Les adresses et les routes sont écrites.
+- **Règles de l'onglet IPsec.** Une autorisation va seulement aux tunnels dont les réseaux correspondent. Sans tunnel correspondant, elle n'est pas ouverte et le rapport la nomme. Un blocage vaut pour tous les tunnels.
+- **Tunnels non créés.** NAT dans le tunnel, AH, algorithmes « default », plusieurs adresses de correspondant, réglages illisibles. Leurs réseaux distants sont bloqués pour que rien ne parte en clair.
+- **Tunnels écrits arrêtés.** Certificat, mode agressif avec clé partagée, identité keyid, port IKE particulier, groupe de passerelles, deux tunnels vers la même adresse, réglage inconnu, route par défaut dans le tunnel, interrupteur IPsec absent ou éteint alors que des tunnels sont actifs.
+- **À régler à la main.** Tunnel par politique et tunnel routé vers des réseaux communs, tunnel routé sans route connue, routage dynamique actif, filtrage OPNsense réglé à moitié, mode transport seul (non repris).
+- IPv6 n'est pas repris.
+
 ## Tunnels IPsec site à site
+
+Cette partie concerne Stormshield et FortiGate.
 
 Correspondant, version IKE, propositions, groupes DH, PFS, durées de vie, identités et réseaux échangés sont repris, avec toutes les valeurs écrites. Côté FortiGate, les routes vers les réseaux distants sont ajoutées, avec une route « blackhole » pour que rien ne parte en clair si le tunnel tombe.
 
@@ -212,7 +228,7 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : celui d'un 
 
 - Accès distant : aucune commande n'a été essayée sur un équipement réel. Essayer un compte de chaque groupe, et un compte sans droit.
 - Non convertis : VPN IPsec pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), RIP, IS-IS et routage dynamique en IPv6.
-- Interfaces à refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ). Chacune est nommée dans le rapport. Un LACP statique n'a pas d'équivalent Stormshield.
+- Interfaces à refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ). Chacune est nommée dans le rapport. Un LACP statique n'a pas d'équivalent Stormshield. Les tunnels routés de pfSense et d'OPNsense vers FortiGate gardent leur nom d'interface.
 - VRF : un tunnel d'une VRF n'est pas créé, et ses réseaux sont bloqués sur la cible. Les routes d'une VRF, ou d'une zone SD-WAN sans équivalent, ne sont pas écrites, mais elles servent encore à protéger les tunnels coupés.
 - SD-WAN : liens, secours, poids, sondes ping et TCP, seuils de latence, de gigue et de perte, et règles par source, destination et service sont repris dans les deux sens. Restent à la main, et nommés dans le rapport : choix du meilleur lien ou selon le débit, Internet Service, champ DSCP, utilisateurs, et tout lien qui est un tunnel IPsec, car Stormshield choisit un tunnel d'après les adresses. Sans répartition, Stormshield n'utilise qu'un lien et un seul secours : à partir de trois liens, le rapport nomme ceux qui ne servent jamais. Deux liens de même passerelle sont refusés. Les sondes et les seuils demandent SNS 4.3.0 ou plus récent. L'ordre exact entre route statique et choix du lien reste à tester sur l'équipement.
 - Pont avec un port externe : règles et routes visent le pont entier. « internet » y devient « tout sauf les réseaux internes ».

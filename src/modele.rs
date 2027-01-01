@@ -870,14 +870,16 @@ impl Routage {
         // Côté Stormshield, la politique IPsec passe avant les routes, mais pas avant les réseaux
         // directement raccordés. Un tunnel non créé reste visible : ses flux ne doivent pas passer ailleurs.
         if !ir.fgt {
-            let tun: Vec<(i64, i64, String)> = ir.tunnels.iter().flat_map(|x| x.portes().into_iter().filter(|v| *v != (0, MAX)).flat_map(crate::vpn::reseaux).map(|(a, l)| (a, l, x.nom.clone()))).collect();
+            let tun: Vec<(i64, i64, String)> = ir.tunnels.iter().filter(|x| x.routee.is_none()).flat_map(|x| x.prefixes().into_iter().map(|(a, l)| (a, l, x.nom.clone()))).collect();
             let raccordes = ir.ifaces.values().filter(|i| i.ip.is_some()).count();
             for x in t.iter_mut().skip(raccordes) {
                 if let Some(y) = tun.iter().filter(|y| y.1 <= x.1 && net_start(x.0, y.1) == y.0).max_by_key(|y| y.1) {
                     x.2 = y.2.clone();
                 }
             }
-            t.splice(0..0, tun);
+            // Un tunnel routé n'a que la priorité de ses routes.
+            let routes = ir.tunnels.iter().filter(|x| x.routee.is_some()).flat_map(|x| x.prefixes().into_iter().map(|(a, l)| (a, l, x.nom.clone())));
+            t.splice(0..0, tun.into_iter().chain(routes));
         }
         t.sort_by_key(|x| -x.1);
         Routage(t)
@@ -919,7 +921,9 @@ impl Routage {
         if !s.op.is_empty() || s.missing || s.iv.is_empty() {
             return vec![];
         }
-        s.iv.iter().map(|&(a, b)| self.iface(a, b)).collect::<Option<Vec<_>>>().map_or(vec![], uniq)
+        let l = s.iv.iter().map(|&(a, b)| self.iface(a, b)).collect::<Option<Vec<_>>>().map_or(vec![], uniq);
+        // Un tunnel pfSense ou OPNsense éteint n'avait pas de route : son flux suit la table, et un blocage doit le voir partout.
+        if matches!(ir.source, "pfSense" | "OPNsense") && l.iter().any(|n| ir.tunnel(n).is_some_and(|t| t.arret)) { vec![] } else { l }
     }
 }
 

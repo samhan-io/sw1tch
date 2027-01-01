@@ -10,11 +10,12 @@
 
 use crate::modele::*;
 use crate::outils::*;
-use crate::vpn::{inter, Lien, Tunnel};
+use crate::vpn::inter;
 use crate::xml::{self, Noeud};
 use std::collections::{HashMap, HashSet};
 
 mod dhcp;
+mod ipsec;
 
 /// Produit qui a écrit ce texte. Une sauvegarde chiffrée compte aussi, pour pouvoir la refuser clairement.
 pub fn produit(t: &str) -> Option<&'static str> {
@@ -169,6 +170,11 @@ struct Pf<'a> {
     /// Règles non écrites : lieu, raison, et si le produit n'en faisait rien non plus.
     omises: Vec<(String, String, bool)>,
     dhcp_tenus: Vec<dhcp::Tenu>,
+    /// Interfaces des tunnels IPsec routés repris, et si le filtrage se fait sur elles plutôt que sur enc0.
+    vti: HashSet<String>,
+    filtre_vti: bool,
+    /// Réglages contradictoires : les deux filtrent peut-être.
+    filtre_doute: bool,
 }
 
 pub(crate) fn refus(m: String) -> Ir {
@@ -190,7 +196,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     let ir = Ir { source: if opn { "OPNsense" } else { "pfSense" }, ..Default::default() };
     let mut p = Pf {
         x: &x, opn, ir, noms: HashMap::new(), eteintes: HashSet::new(), cartes: HashMap::new(), externes: vec![], groupes: vec![], ports: HashMap::new(),
-        vides: HashMap::new(), ports_eteints: HashSet::new(), plannings: HashSet::new(), v6: vec![], omises: vec![], dhcp_tenus: vec![],
+        vides: HashMap::new(), ports_eteints: HashSet::new(), plannings: HashSet::new(), v6: vec![], omises: vec![], dhcp_tenus: vec![], vti: HashSet::new(), filtre_vti: false, filtre_doute: false,
     };
     p.interfaces();
     p.ir.appliquer_ifaces(ifaces);
@@ -850,7 +856,7 @@ impl<'a> Pf<'a> {
         let cles = n.t("interface").to_lowercase();
         let citees = cles.split(',').filter(|x| !x.trim().is_empty()).count();
         let flottante = if mvc { self.vrai(n, "interfacenot") || citees != 1 } else { n.a("floating") };
-        let (mut sif, vpn, absentes) = match self.ifs(&cles) {
+        let (mut sif, mut vpn, absentes) = match self.ifs(&cles) {
             Ok(x) => x,
             Err(e) => {
                 if !self.perdue(&lieu, &mut r, e) {
@@ -878,6 +884,20 @@ impl<'a> Pf<'a> {
                     self.omettre(&lieu, "elle exclut la seule interface active");
                     return None;
                 }
+                // « Toutes sauf une » comprend aussi les tunnels.
+                vpn = if vpn.is_empty() && !self.ir.tunnels.is_empty() { vec!["enc0".into()] } else { vec![] };
+            }
+        }
+        // Un seul des deux filtre : l'interface commune de l'IPsec, ou celle de chaque tunnel routé.
+        if !(sif.is_empty() && vpn.is_empty()) {
+            if self.filtre_vti {
+                vpn.retain(|v| v != "enc0" && v != "ipsec");
+            } else if r.pass || !self.filtre_doute {
+                sif.retain(|i| !self.est_vti(i));
+            }
+            if sif.is_empty() && vpn.is_empty() {
+                self.omettre(&lieu, if self.filtre_vti { "posée sur l'interface IPsec commune, alors que le filtrage se fait sur l'interface de chaque tunnel" } else { "posée sur l'interface d'un tunnel routé, alors que le filtrage se fait sur l'interface IPsec commune" });
+                return None;
             }
         }
         let prio = match self.groupes.iter().find(|g| g.0 == cles) {
@@ -963,14 +983,27 @@ impl<'a> Pf<'a> {
         if n.t("ipprotocol") == "inet46" {
             r.flag("info", "Règle IPv4 et IPv6 : seule la partie IPv4 est reprise.");
         }
-        if !vpn.is_empty() {
-            let tunnels: Vec<String> = self.ir.tunnels.iter().map(|t| t.nom.clone()).collect();
+        // OPNsense lit sens et « quick » sur toute règle (FilterRule.php) ; pfSense, sur les flottantes seulement.
+        let sens = if flottante || self.opn { n.t("direction") } else { "in" };
+        // Sans direction, pf applique une règle de pfSense dans les deux sens ; OPNsense écrit « in ».
+        let (entre, sort) = match sens { "in" => (true, false), "out" => (false, true), "" if self.opn => (true, false), _ => (true, true) };
+        let (ipsec, autres): (Vec<String>, Vec<String>) = vpn.into_iter().partition(|v| v == "enc0" || v == "ipsec");
+        let mut perdus = autres;
+        if !ipsec.is_empty() {
+            let vises = self.tunnels_vises(&r, entre, sort);
+            if vises.is_empty() && !self.ir.tunnels.is_empty() {
+                r.flag(if sif.is_empty() { "manual" } else { "verify" }, "Règle de l'interface IPsec : aucun tunnel lu ne porte ces adresses, elle n'est donc ouverte sur aucun.");
+                r.vide |= sif.is_empty() && perdus.is_empty();
+            } else if vises.is_empty() {
+                perdus.extend(ipsec);
+            }
+            sif.extend(vises);
+        }
+        if !perdus.is_empty() {
             if !sif.is_empty() {
-                r.flag("verify", format!("Elle servait aussi au trafic sorti d'un VPN ({}), non repris : elle est limitée aux autres interfaces.", vpn.join(", ")));
-            } else if vpn.iter().all(|v| v == "enc0" || v == "ipsec") && !tunnels.is_empty() {
-                sif = tunnels;
+                r.flag("verify", format!("Elle servait aussi au trafic sorti d'un VPN ({}), non repris : elle est limitée aux autres interfaces.", perdus.join(", ")));
             } else {
-                r.flag("manual", format!("Règle du trafic sorti d'un VPN ({}), non repris : son flux est coupé tant que ce VPN n'est pas refait.", vpn.join(", ")));
+                r.flag("manual", format!("Règle du trafic sorti d'un VPN ({}), non repris : son flux est coupé tant que ce VPN n'est pas refait.", perdus.join(", ")));
                 r.vide = true;
             }
         }
@@ -991,11 +1024,7 @@ impl<'a> Pf<'a> {
             }
         }
         r.sif = sif;
-        // OPNsense lit sens et « quick » sur toute règle (FilterRule.php) ; pfSense, sur les flottantes seulement.
-        let sens = if flottante || self.opn { n.t("direction") } else { "in" };
         let quick = if self.opn && n.a("quick") { self.vrai(n, "quick") } else if mvc { true } else { !flottante || n.a("quick") && !self.opn };
-        // Sans direction, pf applique une règle de pfSense dans les deux sens ; OPNsense écrit « in ».
-        let (entre, sort) = match sens { "in" => (true, false), "out" => (false, true), "" if self.opn => (true, false), _ => (true, true) };
         let ass = n.t("associated-rule-id");
         let liee = !mvc && !ass.is_empty() && self.x.chemin("nat/rule").iter().any(|f| f.t("associated-rule-id") == ass);
         Some(Lue { r, prio, quick, entre, sort, liee })
@@ -1123,6 +1152,9 @@ impl<'a> Pf<'a> {
                 let (sif, vpn, _) = self.ifs(cle)?;
                 if sif.is_empty() && !vpn.is_empty() {
                     return Err(format!("elle vise le trafic d'un VPN ({}), non repris", vpn.join(", ")));
+                }
+                if !self.filtre_vti && !sif.is_empty() && sif.iter().all(|i| self.est_vti(i)) {
+                    return Err("elle est posée sur un tunnel IPsec routé, où pf n'agit pas avec ce réglage".into());
                 }
                 Ok((sif, self.bout(if s.0.is_empty() { "any" } else { &s.0 }, s.1)?, self.bout(&d.0, d.1)?, Self::protocoles(n.t("protocol"))?, self.ports_de(&s.2)?, self.ports_de(&d.2)?))
             })();
@@ -1529,7 +1561,7 @@ impl<'a> Pf<'a> {
         let mut o = vec![];
         let prives: &[&str] = if self.opn { &["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"] } else { &["10.0.0.0/8", "127.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"] };
         for i in x.enfant("interfaces").map_or(&[][..], |l| &l.enfants) {
-            let Some(n) = self.noms.get(&i.nom).filter(|_| !self.eteintes.contains(&i.nom)).cloned() else { continue };
+            let Some(n) = self.noms.get(&i.nom).filter(|n| !self.eteintes.contains(&i.nom) && (self.filtre_vti || self.filtre_doute || !self.est_vti(n))).cloned() else { continue };
             if self.vrai(i, "blockpriv") {
                 let src = prives.iter().filter_map(|c| plage(c)).map(|v| self.ir.nouvelle_addr(&nom_plage(v), v.0, v.1)).collect();
                 o.push(Regle { id: format!("auto-prives-{}", i.nom), name: format!("Reseaux prives {n}"), comment: "Règle automatique : bloquer les réseaux privés".into(), pass: false, src, sif: vec![n.clone()], ..Default::default() });
@@ -1610,6 +1642,10 @@ impl<'a> Pf<'a> {
                 sources.push(self.ir.nouvelle_addr(&nom_plage(v), v.0, v.1));
             }
         }
+        // Les réseaux joints par un tunnel routé l'étaient par une route statique.
+        for v in self.ir.tunnels.iter().filter(|t| t.routee.is_some() && t.actif()).flat_map(|t| t.portes()).filter(|v| crate::reseau::privee(v.0)).collect::<Vec<_>>() {
+            sources.push(self.ir.nouvelle_addr(&nom_plage(v), v.0, v.1));
+        }
         if sources.is_empty() || self.externes.is_empty() {
             if self.externes.is_empty() && !self.noms.is_empty() {
                 self.ir.point("verify", "NAT sortant", "Mode automatique, mais aucune interface n'a de passerelle dans la sauvegarde : aucun NAT écrit.");
@@ -1650,6 +1686,14 @@ impl<'a> Pf<'a> {
         };
         if dif.is_empty() && !vpn.is_empty() {
             self.ir.point("manual", lieu, format!("Non repris : il vise le trafic d'un VPN ({}).", vpn.join(", ")));
+            return;
+        }
+        if !dif.is_empty() && dif.iter().all(|i| self.est_vti(i)) {
+            let agit = on && (self.filtre_vti || self.filtre_doute) && !self.vrai(n, "nonat");
+            self.ir.point(if agit { "manual" } else { "info" }, lieu, if agit { "Non repris : NAT sur un tunnel IPsec routé. Le tunnel reste arrêté, car l'autre côté verrait les adresses d'origine." } else { "Non repris : posé sur un tunnel IPsec routé, sans effet à l'origine." });
+            for t in self.ir.tunnels.iter_mut().filter(|t| agit && dif.contains(&t.nom)) {
+                t.flag("manual", "NAT sur l'interface du tunnel, non repris : le refaire avec une politique avant de l'activer.");
+            }
             return;
         }
         let mut r = Regle { id, name: com.clone(), comment: com, on, dif: dif.clone(), keep: self.vrai(n, "nonat"), ..Default::default() };
@@ -1781,45 +1825,12 @@ impl<'a> Pf<'a> {
         }
     }
 
-    /// Tunnels IPsec : seuls leurs réseaux sont lus. Le tunnel n'est pas créé, et rien ne doit partir en clair à sa place.
+    /// Tunnels IPsec, puis réseaux des autres VPN : non repris, rien ne doit partir en clair à leur place.
     fn tunnels(&mut self) {
         let x = self.x;
-        let v4 = |p: &Self, n: Option<&Noeud>| -> Option<Iv> {
-            let n = n?;
-            match n.t("type") {
-                "address" => ip2n(n.t("address")).map(|a| (a, a)),
-                "network" => plage(&format!("{}/{}", n.t("address"), n.t("netbits"))),
-                "none" | "mobile" | "" => None,
-                k => p.noms.get(&k.to_lowercase()).and_then(|i| p.ir.ifaces.get(i)).and_then(|i| i.ip).map(|(a, l)| (net_start(a, l), net_start(a, l) + taille(l) - 1)),
-            }
-        };
-        let mut l: Vec<Tunnel> = vec![];
-        for p1 in x.chemin("ipsec/phase1").into_iter().filter(|p| !p.a("mobile")) {
-            let nom = [clean(p1.t("descr")), format!("ipsec{}", p1.t("ikeid"))].into_iter().find(|n| !n.is_empty()).unwrap();
-            let actif = !self.vrai(p1, "disabled");
-            let ifc = self.noms.get(&p1.t("interface").to_lowercase()).cloned().unwrap_or_default();
-            let liens = x.chemin("ipsec/phase2").into_iter().filter(|p2| p2.t("ikeid") == p1.t("ikeid") && p2.t("mode") != "tunnel6").filter_map(|p2| {
-                let d = v4(self, p2.enfant("remoteid"))?;
-                Some(Lien { nom: clean(p2.t("descr")), local: vec![v4(self, p2.enfant("localid")).unwrap_or((0, MAX))], distant: vec![d], on: actif && !self.vrai(p2, "disabled"), ..Default::default() })
-            }).collect();
-            l.push(Tunnel { nom, ifc, liens, passerelle: ip2n(p1.t("remote-gateway")), ..Default::default() });
-        }
-        for c in x.chemin("opnsense/swanctl/connections/connection") {
-            let actif = !c.a("enabled") || self.vrai(c, "enabled");
-            let nets = |s: &str| -> Vec<Iv> { s.split(',').filter_map(|v| plage(v.trim())).collect() };
-            let liens = x.chemin("opnsense/swanctl/children/child").into_iter().filter(|e| e.t("connection") == c.uuid).map(|e| {
-                let loc = nets(e.t("local_ts"));
-                Lien { nom: clean(e.t("description")), local: if loc.is_empty() { vec![(0, MAX)] } else { loc }, distant: nets(e.t("remote_ts")), on: actif && (!e.a("enabled") || self.vrai(e, "enabled")), ..Default::default() }
-            }).filter(|l| !l.distant.is_empty()).collect();
-            let nom = Some(clean(c.t("description"))).filter(|n| !n.is_empty()).unwrap_or("ipsec".into());
-            l.push(Tunnel { nom, liens, passerelle: ip2n(c.t("remote_addrs")), ..Default::default() });
-        }
-        for mut t in l {
-            t.refuse(format!("la lecture des tunnels {} n'est pas encore codée, seuls ses réseaux sont connus", self.ir.source));
-            self.ir.ajouter_tunnel(t);
-        }
+        let pools = self.ipsec();
         // Réseaux joints par OpenVPN : sans lui, ils partiraient par la route par défaut.
-        let mut nets = vec![];
+        let mut nets = pools;
         for n in ["openvpn/openvpn-server", "openvpn/openvpn-client"].into_iter().flat_map(|c| x.chemin(c)).chain(x.chemin("opnsense/openvpn/instances/instance")) {
             if self.vrai(n, "disable") || (n.a("enabled") && !self.vrai(n, "enabled")) {
                 continue;
@@ -1831,7 +1842,7 @@ impl<'a> Pf<'a> {
         // Route posée sur une interface de tunnel : sans elle, le flux prendrait la route par défaut.
         let mut par = vec![];
         for r in self.ir.routes.iter_mut().filter(|r| r.on && r.len > 0 && !r.blackhole) {
-            if self.ir.ifaces.get(&r.ifc).is_some_and(|i| matches!(&i.genre, TypeIf::Autre(t) if t.starts_with("Tunnel"))) {
+            if self.vti.contains(&r.ifc) || self.ir.ifaces.get(&r.ifc).is_some_and(|i| matches!(&i.genre, TypeIf::Autre(t) if t.starts_with("Tunnel"))) {
                 par.push(format!("{}/{} ({})", n2ip(r.net), r.len, r.ifc));
                 (r.blackhole, r.gw, r.ifc) = (true, None, String::new());
                 r.comment = "VPN non repris : rien ne doit partir en clair".into();
@@ -1848,7 +1859,7 @@ impl<'a> Pf<'a> {
             self.ir.routes.push(Route { on: true, net, len, gw: None, ifc: String::new(), comment: "VPN non repris : rien ne doit partir en clair".into(), blackhole: true, distance: 10 });
         }
         if !nets.is_empty() {
-            self.ir.point("manual", "VPN", format!("Réseaux joints par OpenVPN ou WireGuard, non repris : {}. Des routes « blackhole » les bloquent tant que ce VPN n'est pas refait, puis à retirer.", premiers(&nets.iter().map(|v| nom_plage(*v)).collect::<Vec<_>>(), 10)));
+            self.ir.point("manual", "VPN", format!("Réseaux joints par OpenVPN, WireGuard ou des postes nomades IPsec, non repris : {}. Des routes « blackhole » les bloquent tant que ce VPN n'est pas refait, puis à retirer.", premiers(&nets.iter().map(|v| nom_plage(*v)).collect::<Vec<_>>(), 10)));
         }
     }
 

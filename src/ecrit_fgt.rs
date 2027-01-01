@@ -213,7 +213,7 @@ fn fuites(ir: &Ir) -> Vec<(Vec<Iv>, Vec<Iv>)> {
     ir.tunnels.iter().filter(|t| t.actif() && t.off() && t.portes() != [(0, MAX)]).filter_map(|t| {
         let portes = t.portes();
         let nets: Vec<(i64, i64)> = portes.iter().flat_map(|v| crate::vpn::reseaux(*v)).collect();
-        let autre = ir.routes.iter().any(|r| r.on && !r.blackhole && r.len > 0 && nets.iter().any(|&(a, m)| r.len >= m && net_start(r.net, m) == a));
+        let autre = t.routee.is_none() && ir.routes.iter().any(|r| r.on && !r.blackhole && r.len > 0 && nets.iter().any(|&(a, m)| r.len >= m && net_start(r.net, m) == a));
         let d = crate::vpn::inter(&portes, &libres);
         (autre && !d.is_empty()).then(|| (t.reseaux(false), d))
     }).collect()

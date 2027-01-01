@@ -47,6 +47,16 @@ pub enum Dpd {
     Lent,
     #[default]
     Rapide,
+    /// Nombre d'essais et délai en secondes, donnés par la conf lue.
+    Precis(i64, i64),
+}
+/// Tunnel routé : l'interface porte une adresse, et les routes choisissent ce qui y passe.
+#[derive(Clone, Debug, Default)]
+pub struct Routee {
+    /// Adresse locale, adresse de l'autre côté et longueur du masque, si elles sont lues.
+    pub adresse: Option<(i64, i64, i64)>,
+    /// Réseaux distants négociés en phase 2. Ceux de `Lien::distant` viennent des routes.
+    pub negocie: Vec<Iv>,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Tunnel {
@@ -70,6 +80,10 @@ pub struct Tunnel {
     pub liens: Vec<Lien>,
     /// Interface du tunnel arrêtée dans la conf lue.
     pub arret: bool,
+    /// Présent pour un tunnel routé, absent pour un tunnel par politique.
+    pub routee: Option<Routee>,
+    /// Une phase 2 active n'a pas pu être reprise : le tunnel est à régler, même s'il ne lui en reste aucune.
+    pub ampute: bool,
     pub comment: String,
     pub flags: Vec<Marque>,
     /// Raisons qui empêchent d'écrire le tunnel.
@@ -104,6 +118,15 @@ impl Tunnel {
     /// Réseaux distants réellement envoyés dans le tunnel, exceptions déduites.
     pub fn portes(&self) -> Vec<Iv> {
         merge(&self.liens.iter().filter(|l| l.on).flat_map(Lien::portes).collect::<Vec<_>>())
+    }
+    /// Préfixes que ses routes lui envoient, sans la route par défaut. Ceux d'un tunnel routé restent tels
+    /// qu'écrits : fondus dans un plus large, ils perdraient contre une route de longueur intermédiaire.
+    pub fn prefixes(&self) -> Vec<(i64, i64)> {
+        let l = if self.routee.is_some() { self.liens.iter().filter(|l| l.on).flat_map(|l| l.distant.clone()).collect() } else { self.portes() };
+        let mut o: Vec<(i64, i64)> = l.into_iter().filter(|v| *v != TOUT).flat_map(reseaux).collect();
+        let mut vus = HashSet::new();
+        o.retain(|x| vus.insert(*x));
+        o
     }
 }
 /// Fonctions attendues sur `Ir` par les règles.
@@ -333,7 +356,7 @@ fn exceptions_de(ir: &Ir, t: &Tunnel, distant: &[Iv]) -> Vec<Iv> {
 }
 
 /// Plus grand produit A × B, dans l'ordre, qui n'ajoute aucune combinaison absente de la source.
-fn produit<A: Clone + PartialEq, B: Clone + PartialEq>(l: &[(A, B)]) -> (Vec<A>, Vec<B>) {
+pub(crate) fn produit<A: Clone + PartialEq, B: Clone + PartialEq>(l: &[(A, B)]) -> (Vec<A>, Vec<B>) {
     let (mut a, mut b): (Vec<A>, Vec<B>) = (vec![], vec![]);
     for (x, y) in l {
         let (mut a2, mut b2) = (a.clone(), b.clone());
@@ -351,13 +374,13 @@ fn produit<A: Clone + PartialEq, B: Clone + PartialEq>(l: &[(A, B)]) -> (Vec<A>,
 }
 
 fn enc_connu(e: &str, fgt: bool) -> bool {
-    ["des", "3des", "aes128", "aes192", "aes256", "aes128gcm", "aes256gcm"].contains(&e) || (!fgt && ["aes128ctr", "aes192ctr", "aes256ctr", "aes192gcm"].contains(&e))
+    ["des", "3des", "aes128", "aes192", "aes256", "aes128gcm", "aes256gcm"].contains(&e) || (fgt && e == "chacha20poly1305") || (!fgt && ["aes128ctr", "aes192ctr", "aes256ctr", "aes192gcm"].contains(&e))
 }
 fn auth_connue(a: &str) -> bool {
     ["md5", "sha1", "sha256", "sha384", "sha512"].contains(&a)
 }
 fn gcm(e: &str) -> bool {
-    e.ends_with("gcm")
+    e.ends_with("gcm") || e == "chacha20poly1305"
 }
 const DH: [i64; 13] = [1, 2, 5, 14, 15, 16, 17, 18, 19, 20, 21, 28, 0];
 fn dh_connu(d: i64, fgt: bool) -> bool {
@@ -471,7 +494,7 @@ pub fn juger(ir: &mut Ir, fgt: bool) {
             if l.local.is_empty() || l.distant.is_empty() {
                 t.refuse(format!("phase 2 « {} » : réseaux illisibles ou objet absent", l.nom));
             }
-            if merge(&l.local) == [TOUT] || merge(&l.distant) == [TOUT] {
+            if (t.routee.is_none() && merge(&l.local) == [TOUT]) || merge(&l.distant) == [TOUT] {
                 t.flag("manual", if fgt {
                     format!("Phase 2 « {} » : « tous les réseaux » d'un côté au moins. Préciser les réseaux, ou régler les routes à la main, avant de l'activer.", l.nom)
                 } else {
@@ -588,7 +611,7 @@ fn trace(t: &Tunnel, vers: String) -> Trace {
     }
     let l = |d: bool| premiers(&t.reseaux(d).into_iter().map(plage).collect::<Vec<_>>(), 3);
     Trace {
-        de: format!("VPN {}", t.nom), nom: if t.dns.is_empty() { t.passerelle.map_or(String::new(), n2ip) } else { t.dns.clone() }, on: t.actif(),
+        de: format!("VPN {}", t.nom), nom: if t.dns.is_empty() { t.passerelle.map_or(String::new(), n2ip) } else { t.dns.clone() }, on: t.actif() || (t.ampute && !t.arret),
         vers: if t.refus.is_empty() { vers } else { "Non créé".into() }, flags, off: t.off(), pass: true, effet: "Flux coupé", flux: format!("{} ↔ {}", l(false), l(true)),
     }
 }
@@ -654,6 +677,7 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> (Fichier, Vec<Trace>) {
                 Dpd::Passif => set("dpd disable".into()),
                 Dpd::Lent => ["dpd on-idle", "dpd-retrycount 5", "dpd-retryinterval 10"].iter().for_each(|s| set(s.to_string())),
                 Dpd::Rapide => ["dpd on-idle", "dpd-retrycount 3", "dpd-retryinterval 5"].iter().for_each(|s| set(s.to_string())),
+                Dpd::Precis(n, d) => ["dpd on-idle".to_string(), format!("dpd-retrycount {n}"), format!("dpd-retryinterval {d}")].into_iter().for_each(&mut set),
             }
             set(format!("nattraversal {}", if t.natt_force { "forced" } else { "enable" }));
             if !clean(&t.comment).is_empty() {
@@ -668,13 +692,18 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> (Fichier, Vec<Trace>) {
                 cles.push(n.clone());
             }
             p1.push("    next".into());
-            if t.off() || !t.actif() {
-                bas.extend([format!("    edit {}", q(&n)), "        set status down".into(), "    next".into()]);
+            let adresse = t.routee.as_ref().and_then(|r| r.adresse);
+            if t.off() || !t.actif() || adresse.is_some() {
+                bas.push(format!("    edit {}", q(&n)));
+                if let Some((a, b, m)) = adresse {
+                    bas.extend([format!("        set ip {} 255.255.255.255", n2ip(a)), format!("        set remote-ip {} {}", n2ip(b), n2ip(len2mask(m)))]);
+                }
+                bas.extend([format!("        set status {}", if t.off() || !t.actif() { "down" } else { "up" }), "    next".into()]);
             }
             let mut k = 0;
             for l in t.liens.iter().filter(|l| l.on) {
                 for a in &l.local {
-                    for b in &l.distant {
+                    for b in t.routee.as_ref().map_or(&l.distant, |r| &r.negocie) {
                         k += 1;
                         p2.push(format!("    edit {}", q(&noms.get(&format!("{n}:{k}"), &format!("{n}_p2_{k}")))));
                         let mut set = |s: String| p2.push(format!("        set {s}"));
@@ -708,15 +737,16 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> (Fichier, Vec<Trace>) {
                     }
                 }
             }
-            if t.reseaux(true).len() * t.reseaux(false).len() > 1 {
+            if t.routee.is_none() && t.reseaux(true).len() * t.reseaux(false).len() > 1 {
                 suivi.flag("info", "Une phase 2 est écrite par couple de réseaux.");
             }
         }
         // Un tunnel non créé garde ses routes « blackhole » : ses flux ne doivent pas partir en clair.
         if t.actif() {
-            let mut cibles: Vec<(i64, i64)> = t.portes().into_iter().filter(|v| *v != TOUT).flat_map(reseaux).collect();
+            let mut cibles = t.prefixes();
             // Une route plus précise l'emporterait sur le tunnel, alors que Stormshield consulte l'IPsec d'abord.
-            let precises: Vec<&Route> = ir.routes.iter().filter(|r| r.on && r.len > 0 && cibles.iter().any(|&(a, m)| r.len >= m && net_start(r.net, m) == a)).collect();
+            // Un tunnel routé suit la table de routage : là, elle doit l'emporter.
+            let precises: Vec<&Route> = ir.routes.iter().filter(|r| t.routee.is_none() && r.on && r.len > 0 && cibles.iter().any(|&(a, m)| r.len >= m && net_start(r.net, m) == a)).collect();
             for r in precises {
                 let suite = if t.off() { "une politique placée en tête bloque ces réseaux tant que le tunnel n'est pas actif." } else { "celle du tunnel est écrite prioritaire (distance 5), comme sur Stormshield. À confirmer." };
                 suivi.flag("verify", format!("Une route existe vers {}/{}{}, dans les réseaux du tunnel : {suite}", n2ip(r.net), r.len, if r.ifc.is_empty() { String::new() } else { format!(" par {}", ir.map_if(&r.ifc)) }));
@@ -807,7 +837,7 @@ pub fn stormshield(ir: &Ir, slot: i64, points: &mut Vec<Point>) -> (Fichier, Vec
             }
             let src = t.local_gw.map_or_else(|| format!("Firewall_{}", crate::ecrit_ifs::nom_sur(&ir.map_if(&t.ifc))), |x| objet((x, x)));
             let mut s = format!("CONFIG IPSEC PEER NEW name={n} dst={} src={src} conf=P1_{n} ikeversion={} dpd_mode={} method={} natt={}", objet((g, g)), t.ike,
-                match t.dpd { Dpd::Passif => "passive", Dpd::Lent => "low", Dpd::Rapide => "high" }, if t.certificat { "pki" } else { "psk" }, if t.natt_force { "force" } else { "auto" });
+                match t.dpd { Dpd::Passif => "passive", Dpd::Lent => "low", Dpd::Rapide | Dpd::Precis(..) => "high" }, if t.certificat { "pki" } else { "psk" }, if t.natt_force { "force" } else { "auto" });
             if t.ike == 1 {
                 s += if t.agressif { " mode=aggressive" } else { " mode=main" };
             } else {

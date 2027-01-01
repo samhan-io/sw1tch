@@ -11,7 +11,7 @@
 | VPN | Mode web du VPN SSL, IPsec pour postes nomades, tunnels par politique ou routés |
 | Sécurité | Plannings, profils de sécurité |
 | Réseau | IPv6, RIP, IS-IS, routage dynamique IPv6 |
-| Interfaces | Tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, QinQ, administration vers Stormshield |
+| Interfaces | Tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, QinQ, administration vers Stormshield. Les tunnels routés de pfSense et d'OPNsense gardent leur nom d'interface |
 | Load balancer | Politique d'accès F5 APM (à construire à la main), contenu servi sur place, authentification |
 
 ## À savoir

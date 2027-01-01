@@ -67,4 +67,4 @@ VLAN, agrégats (LACP, redondant), loopbacks, adresses fixes, secondaires ou DHC
 | `allowaccess` (vers FortiGate) | Écrit seulement si une règle ouvrait déjà ce service à tous depuis une interface interne |
 | Interface en DHCP, PPPoE ou adresse publique, sans rôle | Tenue pour externe (FortiGate) |
 
-À refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ). Un LACP statique n'a pas d'équivalent Stormshield.
+À refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ). Un LACP statique n'a pas d'équivalent Stormshield. Les tunnels routés de pfSense et d'OPNsense vers FortiGate gardent leur nom d'interface.

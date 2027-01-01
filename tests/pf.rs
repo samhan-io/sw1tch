@@ -335,7 +335,7 @@ fn un_tunnel_non_repris_ne_part_pas_en_clair() {
     assert_eq!(r.ir.tunnels.len(), 1);
     let tout: String = r.fichiers.iter().map(|f| f.texte.as_str()).collect();
     contient(&tout, &["10.99.0.0"]);
-    nommee(&r, &["n'est pas encore codée"]);
+    nommee(&r, &["Tunnel non créé", "méthode d'authentification absente"]);
     assert_eq!(r.elargis(), 0);
 }
 #[test]
