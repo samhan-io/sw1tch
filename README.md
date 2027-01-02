@@ -4,7 +4,7 @@ Un projet de **Thomas SAUTIER [@Samhan](https://github.com/samhan-io)**.
 
 Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un seul fichier `sw1tch.exe`, écrit en Rust, rien à installer.
 
-- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense, Palo Alto → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN. Depuis pfSense, OPNsense et Palo Alto, le routage dynamique n'est pas repris.
+- **Pare-feu** : **Stormshield ⇄ FortiGate**, dans les deux sens, et **pfSense, OPNsense, Palo Alto → FortiGate**. Règles, NAT, interfaces, tunnels IPsec, BGP, OSPF et SD-WAN. [IPv6](#ipv6) pour les adresses, les objets, les règles et les routes statiques. Depuis pfSense, OPNsense et Palo Alto, le routage dynamique n'est pas repris.
 - **FortiGate → FortiGate** : changement de modèle ou de version de FortiOS.
 - **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 - **Accès distant** : **VPN SSL FortiGate → F5 APM** (BIG-IP). Les objets sortent en texte ; la politique d'accès se construit à la main, avec les étapes fournies.
@@ -25,6 +25,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 | Stormshield ⇄ FortiGate : règles, NAT, interfaces, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : BGP, OSPF et SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | Stormshield ⇄ FortiGate : accès distant (VPN SSL) | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
+| IPv6 : adresses, objets, règles et routes statiques, vers FortiGate et de FortiGate vers Stormshield | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, jamais essayé sur un équipement réel |
 | FortiGate à plusieurs VDOM → un Stormshield par VDOM | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Disponible, en bêta |
 | FortiGate → FortiGate : changement de modèle ou de version de FortiOS | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | En bêta, jamais importé sur un vrai FortiGate |
 | pfSense, OPNsense → FortiGate : règles, alias, NAT, interfaces, routes, DHCP, IPsec | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | En bêta, à confirmer avec un vrai export |
@@ -100,6 +101,19 @@ Charger la conf de l'équipement cible, même presque vide (écran « Interfaces
 
 Sans conf cible, choisir le modèle (`--modele`) donne une liste tirée de la documentation des constructeurs et de [confs d'usine FortiOS](https://github.com/SpyL1nk/fortigate_default_config) : 84 modèles FortiGate F et G sur 113, et le SN2000. **Les 29 autres FortiGate n'ont que des informations partielles** : ils restent en saisie libre, et sont [à confirmer](https://github.com/samhan-io/sw1tch/issues/8). Pour les autres Stormshield, seuls quelques noms d'usage sont publiés, à vérifier sur l'équipement : le numéro `ethernetN` suit alors une règle générale, signalée dans le rapport. Les regroupements d'usine (`internal`, `lan`, `fortilink`) sont signalés quand ils sont connus : vérifier que les ports choisis sont libres. La conf cible, plus sûre, passe toujours avant le modèle.
 
+## IPv6
+
+Depuis Stormshield, FortiGate, Palo Alto, pfSense et OPNsense vers FortiGate, et de FortiGate vers Stormshield : adresses d'interface fixes, objets, groupes mixtes, services ICMPv6, règles de filtrage et routes statiques. Les anciennes tables `policy6` et `consolidated` de FortiOS sont lues.
+
+- **FortiGate cible.** Il faut FortiOS 6.4 ou plus. En dessous, rien n'est écrit en IPv6 et chaque règle perdue est signalée.
+- **Stormshield cible.** Les règles IPv6 passent en tête, suivies de deux blocages, pour qu'un `any` prévu en IPv4 n'ouvre pas l'IPv6. Les règles IPv4 sont donc numérotées plus loin. IPv6 est à activer à la main sur le boîtier : sw1tch ne le fait jamais, car l'éditeur présente ce réglage comme irréversible.
+- **IPv6 coupé dans la source.** Aucune autorisation IPv6 n'est écrite. Si sw1tch ne sait pas, les règles « any vers any » ne sont pas étendues à IPv6.
+- **Contrôles.** La conf écrite est relue et rejouée en IPv6. La comparaison signale tout écart IPv6. Une retouche qui changerait la partie IPv6 est refusée.
+
+Restent signalés, sans être convertis : le NAT IPv6 (VIP6, NAT66, NAT64, NAT46, NPt), les tunnels en IPv6, DHCPv6 et les annonces de routeur, le routage dynamique IPv6, le SD-WAN IPv6, les accès d'administration IPv6 et les adresses `fe80`.
+
+Rien n'a été essayé sur un équipement réel en IPv6. Un `any` de Stormshield est supposé valoir aussi pour IPv6. Détails dans le [manuel](https://samhan-io.github.io/sw1tch/manuel/pare-feu/ipv6/).
+
 ## FortiGate vers FortiGate
 
 Pour changer de modèle ou de version de FortiOS.
@@ -134,7 +148,7 @@ Repris : objets et groupes, zones, interfaces, routes statiques d'une table de r
 - **Refus.** Un blocage qui dépend d'un critère perdu est écrit sans effet, et compté comme perdu. Seule exception : refuser une des six applications courantes devient le refus de tout son port (le port 22 pour ssh). Ce blocage plus large est signalé « BLOCAGE ÉLARGI », à vérifier.
 - **Plusieurs vsys.** Un seul est converti, le premier ou celui de `--vdom NOM`. Les autres sont nommés.
 - **VPN.** Les tunnels IPsec site à site sont repris (voir ci-dessous).
-- **Non repris, mais nommé** : GlobalProtect, haute disponibilité, routage dynamique, PBF, déchiffrement, profils de sécurité, IPv6, et ce que Panorama pousse.
+- **Non repris, mais nommé** : GlobalProtect, haute disponibilité, routage dynamique, PBF, déchiffrement, profils de sécurité, et ce que Panorama pousse. [IPv6](#ipv6) est repris en partie.
 
 ### Tunnels IPsec de Palo Alto
 
@@ -166,7 +180,7 @@ Repris : interfaces (VLAN, agrégats, ponts, PPPoE, adresses virtuelles), alias,
 - **Passerelle imposée par une règle** : la règle est limitée à l'interface de cette passerelle. Le routage par politique reste à refaire.
 - **VPN.** Les tunnels IPsec site à site sont repris (voir ci-dessous). Les accès des postes nomades, OpenVPN et WireGuard sont à refaire. Leurs réseaux lus sont bloqués pour que rien ne parte en clair.
 - **DHCP.** Serveurs ISC, Kea et dnsmasq : seul le service en marche est repris, avec plages, passerelle, DNS, domaine, bail et réservations. Jamais deux serveurs sur une interface, ni rien du côté externe. Un serveur réservé aux machines connues le reste. Si les postes utilisaient le pare-feu comme DNS, le rapport demande d'activer ce service sur le FortiGate. Les autres options DHCP sont nommées, à refaire.
-- Non repris, mais signalés : service DNS, DHCP en IPv6, IPv6, QoS, extensions. Ces fichiers ne vont pas vers Stormshield, et le masquage les refuse.
+- Non repris, mais signalés : service DNS, DHCP en IPv6, QoS, extensions. [IPv6](#ipv6) est repris en partie. Ces fichiers ne vont pas vers Stormshield, et le masquage les refuse.
 
 ### Tunnels IPsec de pfSense et d'OPNsense
 
@@ -178,7 +192,7 @@ Les tunnels par politique et les tunnels routés (VTI) sont repris vers FortiGat
 - **Tunnels non créés.** NAT dans le tunnel, AH, algorithmes « default », plusieurs adresses de correspondant, réglages illisibles. Leurs réseaux distants sont bloqués pour que rien ne parte en clair.
 - **Tunnels écrits arrêtés.** Certificat, mode agressif avec clé partagée, identité keyid, port IKE particulier, groupe de passerelles, deux tunnels vers la même adresse, réglage inconnu, route par défaut dans le tunnel, interrupteur IPsec absent ou éteint alors que des tunnels sont actifs.
 - **À régler à la main.** Tunnel par politique et tunnel routé vers des réseaux communs, tunnel routé sans route connue, routage dynamique actif, filtrage OPNsense réglé à moitié, mode transport seul (non repris).
-- IPv6 n'est pas repris.
+- Les tunnels en IPv6 ne sont pas repris.
 
 ## Tunnels IPsec site à site
 
@@ -285,7 +299,8 @@ Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : celui d'un 
 ## Limites connues
 
 - Accès distant : aucune commande n'a été essayée sur un équipement réel. Essayer un compte de chaque groupe, et un compte sans droit.
-- Non convertis : VPN IPsec pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), plannings, profils de sécurité, IPv6 (adresses d'interfaces comprises), RIP, IS-IS et routage dynamique en IPv6.
+- Non convertis : VPN IPsec pour postes nomades, tunnels IPsec par politique (FortiGate) ou routés (Stormshield 5.1), plannings, profils de sécurité, RIP, IS-IS.
+- [IPv6](#ipv6) : NAT, tunnels, DHCPv6, annonces de routeur, routage dynamique, SD-WAN, accès d'administration et adresses `fe80` ne sont pas convertis.
 - Interfaces à refaire à la main : accès d'administration vers Stormshield, interfaces de tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, VLAN dans un VLAN (QinQ). Chacune est nommée dans le rapport. Un LACP statique n'a pas d'équivalent Stormshield. Les tunnels routés de pfSense et d'OPNsense, et les tunnels de Palo Alto, gardent leur nom d'interface vers FortiGate.
 - VRF : un tunnel d'une VRF n'est pas créé, et ses réseaux sont bloqués sur la cible. Les routes d'une VRF, ou d'une zone SD-WAN sans équivalent, ne sont pas écrites, mais elles servent encore à protéger les tunnels coupés.
 - SD-WAN : liens, secours, poids, sondes ping et TCP, seuils de latence, de gigue et de perte, et règles par source, destination et service sont repris dans les deux sens. Restent à la main, et nommés dans le rapport : choix du meilleur lien ou selon le débit, Internet Service, champ DSCP, utilisateurs, et tout lien qui est un tunnel IPsec, car Stormshield choisit un tunnel d'après les adresses. Sans répartition, Stormshield n'utilise qu'un lien et un seul secours : à partir de trois liens, le rapport nomme ceux qui ne servent jamais. Deux liens de même passerelle sont refusés. Les sondes et les seuils demandent SNS 4.3.0 ou plus récent. L'ordre exact entre route statique et choix du lien reste à tester sur l'équipement.

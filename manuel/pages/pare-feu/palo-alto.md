@@ -40,12 +40,13 @@ Plusieurs vsys : un seul est converti, le premier. `--vdom vsys2` en choisit un 
 | Règles | Dans l'ordre, avec négation, règles désactivées et types *universal*, *intrazone*, *interzone* |
 | Règles par défaut | Ouvert dans une même zone, fermé entre zones, ou selon les réglages modifiés |
 | NAT | Source par interface ou pool, redirections, statique dans les deux sens, exceptions. Une règle dont le NAT source change selon le flux est découpée |
+| [IPv6](ipv6.md) | Adresses fixes, objets, règles et routes statiques |
 | Routes statiques | D'un seul routeur virtuel, celui qui a le plus d'interfaces. S'il y en a d'autres : risque, code 2 |
 | Tunnels IPsec site à site | Repris, clé à saisir. Voir plus bas |
 
 ## Ce qui ne l'est pas
 
-Nommés au rapport : GlobalProtect, haute disponibilité, routage dynamique, PBF, déchiffrement, profils de sécurité, listes externes, régions, groupes dynamiques, masques génériques, serveurs DHCP, IPv6, autres vsys et routeurs virtuels.
+Nommés au rapport : GlobalProtect, haute disponibilité, routage dynamique, PBF, déchiffrement, profils de sécurité, listes externes, régions, groupes dynamiques, masques génériques, serveurs DHCP, le NAT et les tunnels en [IPv6](ipv6.md), autres vsys et routeurs virtuels.
 
 Les routes par un tunnel non repris, et le réseau de son interface, sont écrits en « blackhole » : rien ne part en clair tant que le tunnel n'est pas refait.
 

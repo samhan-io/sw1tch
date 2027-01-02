@@ -30,6 +30,7 @@ Stormshield ⇄ FortiGate, dans les deux sens.
 | Accès distant (VPN SSL) : Stormshield ⇄ FortiGate | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Vers FortiGate, il devient un IPsec IKEv2 : le client est à changer sur chaque PC. Un second facteur exigé de tous ou d'un groupe bloque l'accès ; exigé d'un seul utilisateur, il est signalé (code 2). Mode web, favoris, domaines et contrôles du poste sont seulement signalés |
 | BGP et OSPF en IPv4 | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Groupes de voisins, agrégats et chemins multiples sont seulement signalés |
 | SD-WAN | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. Le choix du meilleur lien ou selon le débit, Internet Service et les tunnels IPsec membres restent à refaire à la main |
+| IPv6 : adresses, objets, règles et routes statiques (vers FortiGate depuis toutes les sources pare-feu, et de FortiGate vers Stormshield) | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Un essai sur un vrai équipement. NAT, tunnels, DHCPv6, annonces de routeur, routage dynamique, SD-WAN et accès d'administration en IPv6 sont seulement signalés |
 
 Vers Stormshield seulement.
 
@@ -41,8 +42,8 @@ Vers FortiGate seulement.
 
 | Fonction | Avancement | Il manque |
 |---|---|---|
-| pfSense et OPNsense → FortiGate | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Lecture et conversion codées d'après le code source public, **à confirmer avec un vrai export** : la sauvegarde `config.xml`, sans cocher le chiffrement ([ticket&nbsp;6](https://github.com/samhan-io/sw1tch/issues/6) pour OPNsense, [ticket&nbsp;7](https://github.com/samhan-io/sw1tch/issues/7) pour pfSense). Serveurs et relais DHCP repris. Tunnels IPsec site à site, par politique et routés (VTI), jamais essayés sur un vrai FortiGate. Postes nomades, OpenVPN et WireGuard sont à refaire, leurs réseaux lus sont bloqués. IPv6 non repris |
-| Palo Alto → FortiGate | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Lecture et conversion essayées sur des exemples publiés par l'éditeur (PAN-OS 7.1 à 11.2), **à confirmer avec un vrai export** : le fichier `running-config.xml` ([ticket&nbsp;5](https://github.com/samhan-io/sw1tch/issues/5)). Si le pare-feu est géré par Panorama, donner aussi l'export *device state*. Tunnels IPsec site à site repris, jamais essayés sur un vrai équipement : la clé est à saisir. GlobalProtect, haute disponibilité, routage dynamique, PBF et IPv6 sont seulement signalés ; Panorama et les commandes `set` sont refusés |
+| pfSense et OPNsense → FortiGate | ![4 sur 5](docs/jauges/4.svg)&nbsp;4/5 | Lecture et conversion codées d'après le code source public, **à confirmer avec un vrai export** : la sauvegarde `config.xml`, sans cocher le chiffrement ([ticket&nbsp;6](https://github.com/samhan-io/sw1tch/issues/6) pour OPNsense, [ticket&nbsp;7](https://github.com/samhan-io/sw1tch/issues/7) pour pfSense). Serveurs et relais DHCP repris. Tunnels IPsec site à site, par politique et routés (VTI), jamais essayés sur un vrai FortiGate. Postes nomades, OpenVPN et WireGuard sont à refaire, leurs réseaux lus sont bloqués |
+| Palo Alto → FortiGate | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Lecture et conversion essayées sur des exemples publiés par l'éditeur (PAN-OS 7.1 à 11.2), **à confirmer avec un vrai export** : le fichier `running-config.xml` ([ticket&nbsp;5](https://github.com/samhan-io/sw1tch/issues/5)). Si le pare-feu est géré par Panorama, donner aussi l'export *device state*. Tunnels IPsec site à site repris, jamais essayés sur un vrai équipement : la clé est à saisir. GlobalProtect, haute disponibilité, routage dynamique et PBF sont seulement signalés ; Panorama et les commandes `set` sont refusés |
 | FortiGate → FortiGate (nouveau modèle ou nouvelle version de FortiOS) | ![3 sur 5](docs/jauges/3.svg)&nbsp;3/5 | Un import sur un vrai FortiGate, jamais essayé. HA, commutateur matériel, FortiSwitch, points d'accès, FortiToken, Security Fabric et licences sont à refaire |
 
 Load balancers, dans l'interface et en ligne de commande.
@@ -91,7 +92,7 @@ Pour envoyer une maquette, voir [comment fournir un fichier](#fournir-un-fichier
 |---|---|
 | Cisco ASA | Dès qu'un export de maquette est fourni. |
 | Check Point | Dès qu'un export de maquette est fourni. |
-| IPv6 | Ensuite. |
+| IPv6, suite | NAT, tunnels, DHCPv6 et routage dynamique en IPv6. |
 
 L'ordre peut changer selon les fichiers reçus. Aucune date n'est promise.
 

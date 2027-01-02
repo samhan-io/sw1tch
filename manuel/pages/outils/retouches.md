@@ -44,6 +44,7 @@ Le même fichier sert pour tous les VDOM. Une retouche peut nommer le sien avec 
 - Renommer et fusionner ne doivent changer aucun flux. Sinon c'est refusé.
 - Une règle modifiée qui ouvre un accès de plus est un risque, avec le code de retour 2. Si sw1tch ne peut pas démontrer qu'une modification n'ouvre rien, il le signale aussi comme un risque.
 - Un accès fermé est signalé « à vérifier ».
+- Une retouche qui changerait la partie [IPv6](../pare-feu/ipv6.md) est refusée.
 - Une retouche impossible (objet ou règle absent, nom déjà pris, valeur illisible) est ignorée. Le rapport la cite et la commande rend le code 2.
 
 Les flux d'essai sont des échantillons : relire les règles modifiées. Deux noms DNS différents sont tenus pour deux adresses différentes.

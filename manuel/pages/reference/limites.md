@@ -10,7 +10,8 @@
 |---|---|
 | VPN | Mode web du VPN SSL, IPsec pour postes nomades, tunnels par politique ou routés |
 | Sécurité | Plannings, profils de sécurité |
-| Réseau | IPv6, RIP, IS-IS, routage dynamique IPv6 |
+| Réseau | RIP, IS-IS |
+| [IPv6](../pare-feu/ipv6.md) | NAT, tunnels, DHCPv6, annonces de routeur, routage dynamique, SD-WAN, accès d'administration, adresses `fe80` |
 | Interfaces | Tunnel, Wi-Fi, VRF, VRRP, EMAC VLAN, QinQ, administration vers Stormshield. Les tunnels routés de pfSense et d'OPNsense, et les tunnels de Palo Alto, gardent leur nom d'interface |
 | Load balancer | Politique d'accès F5 APM (à construire à la main), contenu servi sur place, authentification |
 
@@ -20,6 +21,7 @@
 - Un port physique sans adresse, VLAN ni agrégat n'est pas repris, mais il est listé.
 - Pont avec un port externe : « internet » y devient « tout sauf les réseaux internes ».
 - DHCP : un seul réseau et une seule liste de machines par interface côté FortiGate. DHCP en IPv6 non repris. Sans indication d'activité sur Stormshield, le serveur sort désactivé. Rien n'est distribué ni relayé côté externe.
+- IPv6 : jamais essayé sur un équipement réel. Vers Stormshield, un `any` est supposé valoir aussi pour IPv6.
 - Portail captif : non repris. Les règles restent actives sans authentification, et c'est signalé.
 - Le format CSV des règles Stormshield a été reconstitué sans liste officielle des colonnes. Les colonnes inconnues sont signalées.
 - Sauvegardes `.na` : illisibles.

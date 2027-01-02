@@ -15,6 +15,8 @@
 
 La [contre-vérification](../commencer/resultat.md) rejoue aussi les translations.
 
+Le NAT IPv6 n'est pas converti, il est signalé (voir [IPv6](ipv6.md)).
+
 ## Serveurs publiés (VIP)
 
 Vers FortiGate, une VIP ne vaut que pour les interfaces de sa redirection : c'est le réglage `srcintf-filter`.

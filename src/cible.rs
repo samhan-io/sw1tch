@@ -234,11 +234,12 @@ fn cites(ir: &Ir) -> HashSet<String> {
             o.insert(n.to_string());
         }
     };
-    for r in ir.rules.iter().chain(&ir.nats) {
+    for r in ir.rules.iter().chain(&ir.nats).chain(ir.six.iter().flat_map(|x| &x.rules).map(|r| &r.base)) {
         r.sif.iter().chain(&r.dif).for_each(|n| voir(n));
         r.to_src.iter().filter_map(|t| t.strip_prefix("@if:")).for_each(&mut voir);
     }
     ir.routes_lues().for_each(|r| voir(&r.ifc));
+    ir.six.iter().flat_map(|x| &x.routes).for_each(|r| voir(&r.ifc));
     ir.tunnels.iter().for_each(|t| voir(&t.ifc));
     ir.sdwan.membres.iter().for_each(|m| voir(&m.ifc));
     o

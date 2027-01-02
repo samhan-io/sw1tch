@@ -100,14 +100,14 @@ impl Conf<'_> {
                 let t = if e.a("ip-netmask") { e.t("ip-netmask") } else { e.t("ip-range") };
                 match Self::valeur(t) {
                     Some(v) => o.iv.push(v),
-                    None => o.flou |= !v6(t),
+                    None => o.flou |= !v6(t) || crate::six::lit_panos::attrape_v4(t),
                 }
             }
             Some((e, _)) if e.a("static") => textes(e, "static").iter().for_each(|m| self.ajoute(m, o, vus)),
             Some(_) => o.flou = true,
             None => match Self::valeur(n) {
                 Some(v) => o.iv.push(v),
-                None => o.flou |= !v6(n),
+                None => o.flou |= !v6(n) || crate::six::lit_panos::attrape_v4(n),
             },
         }
     }

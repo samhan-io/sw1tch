@@ -4,7 +4,7 @@
 //! les commandes qui ont évolué et ce qui tient à l'ancien équipement. Plusieurs VDOM restent une seule conf.
 //! Les secrets sont retirés et listés. Le résultat est relu par `juge`, qui compare les deux confs.
 
-mod arbre;
+pub(crate) mod arbre;
 mod juge;
 mod materiel;
 mod ordre;

@@ -1044,9 +1044,28 @@ fn definitions_stormshield() {
         ("groupe de pays", conf("CONFIG OBJECT GEOGROUP NEW name=zone\nCONFIG OBJECT GEOGROUP ADDTO group=zone node=fr\n", "srcgeo=zone"), "node=fr", "node=us"),
         ("pays", conf("", "srcgeo=fr"), "srcgeo=fr", "srcgeo=us"),
         ("groupe de réputation", conf("CONFIG OBJECT IPREPGROUP NEW name=rep\nCONFIG OBJECT IPREPGROUP ADDTO group=rep node=spam\n", "srciprep=rep"), "node=spam", "node=tor"),
-        ("objet IPv6 seul", conf("CONFIG OBJECT HOST NEW name=six ipv6=2001:db8::1\n", "").replace("srctarget=any", "srctarget=six"), "db8::1", "db8::2"),
         ("profil de filtrage", conf("", "urlfiltering=strict"), "urlfiltering=strict", "urlfiltering=libre"),
     ]);
+}
+/// Un objet IPv6 change : risque dès qu'une règle peut laisser passer ou bloquer ce trafic, simple remarque sinon.
+#[test]
+fn objet_ipv6_redefini_stormshield() {
+    let conf = |action: &str, dst: &str, ip: &str| format!("CONFIG OBJECT HOST NEW name=srv ip=172.16.10.10\nCONFIG OBJECT HOST NEW name=srv6 ipv6=2001:db8:1::9\nCONFIG OBJECT HOST NEW name=six ipv6={ip}\nCONFIG FILTER RULE INSERT index=1 type=filter state=on action={action} srctarget=six srcif=out dsttarget={dst} dstif=dmz dstport=https\n");
+    let juge = |a: &str, b: &str| comparer(&seule(a, &[]), &seule(b, &[]), ["", ""]).unwrap();
+    for (action, dst) in [("pass", "any"), ("pass", "srv6"), ("block", "any"), ("block", "srv6")] {
+        let (a, b) = (conf(action, dst, "2001:db8::1"), conf(action, dst, "2001:db8::2"));
+        rien(&juge(&a, &a));
+        for c in [juge(&a, &b), juge(&b, &a)] {
+            assert!(c.code() == 2 && c.nouveaux.iter().any(|p| p.risque && p.lieu == "IPv6"), "{action} {dst} {:#?}", c.nouveaux);
+        }
+    }
+    // Source IPv6, destination IPv4 : aucun paquet ne correspond. L'objet changé est dit, sans risque annoncé.
+    let (a, b) = (conf("pass", "srv", "2001:db8::1"), conf("pass", "srv", "2001:db8::2"));
+    let c = juge(&a, &b);
+    assert!(c.code() == 0 && c.ouverts.is_empty() && c.nouveaux.iter().any(|p| p.msg.contains("Objets ou services IPv6 différents")), "{:#?}", c.nouveaux);
+    assert!(convertir(&a, detecter(&a).unwrap(), &Options::default()).rapport().contains("elles ne visent aucun trafic"));
+    // La même règle prend une destination IPv6 : elle se met à ouvrir, et c'est un risque.
+    assert_eq!(juge(&a, &conf("pass", "srv6", "2001:db8::1")).code(), 2);
 }
 #[test]
 fn definitions_pfsense_et_opnsense() {

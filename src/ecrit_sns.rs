@@ -4,10 +4,10 @@ use crate::modele::*;
 use crate::outils::*;
 use std::collections::{HashMap, HashSet};
 
-fn q(s: &str) -> String {
+pub(crate) fn q(s: &str) -> String {
     if !s.is_empty() && s.chars().all(|c| est_mot(c) || matches!(c, '.' | '-' | ',' | '!' | ':')) { s.into() } else { format!("\"{}\"", clean(s)) }
 }
-fn com(s: &str) -> String {
+pub(crate) fn com(s: &str) -> String {
     format!("\"{}\"", tronque(&clean(s), 200))
 }
 
@@ -29,21 +29,38 @@ impl Famille {
 }
 
 /// Un objet service Stormshield = un port ou une plage. Au-delà, on crée un groupe.
-struct Services<'a> {
+pub(crate) struct Services<'a> {
     ir: &'a Ir,
-    noms: Nommeur,
+    pub(crate) noms: Nommeur,
     /// Ports de chaque service source.
-    parts: HashMap<String, Vec<String>>,
+    pub(crate) parts: HashMap<String, Vec<String>>,
     faits: HashMap<String, String>,
     groupes: HashMap<String, String>,
     protos: HashMap<i64, String>,
-    cli: Vec<String>,
-    csv: Vec<String>,
+    pub(crate) cli: Vec<String>,
+    pub(crate) csv: Vec<String>,
 }
-fn complet(a: &Atom) -> bool {
+pub(crate) fn complet(a: &Atom) -> bool {
     a.avec_ports() && a.a <= 1 && a.b >= 65535
 }
-impl Services<'_> {
+impl<'a> Services<'a> {
+    fn new(ir: &'a Ir) -> Self {
+        Services { ir, noms: Nommeur::new(60, true), parts: HashMap::new(), faits: HashMap::new(), groupes: HashMap::new(), protos: HashMap::new(), cli: vec![], csv: vec![] }
+    }
+    /// Reprend les noms d'une écriture finie : ce qui existe déjà est réutilisé, et `cli` ne reçoit que le neuf.
+    pub(crate) fn reprendre(ir: &'a Ir, noms: Nommeur) -> Self {
+        let mut s = Services::new(ir);
+        for (k, n) in noms.map.iter() {
+            if let Some(g) = k.strip_prefix("g:") {
+                s.groupes.insert(g.into(), n.clone());
+            } else if let Some(p) = k.strip_prefix("proto").and_then(num) {
+                s.protos.insert(p, n.clone());
+            } else if k.starts_with('@') && !k.starts_with("@sonde:") {
+                s.faits.insert(k.clone(), n.clone());
+            }
+        }
+        Services { noms, ..s }
+    }
     fn port(&mut self, voulu: &str, a: Atom, c: &str) -> String {
         let k = format!("@{}:{}-{}", a.p, a.a, a.b);
         if let Some(n) = self.faits.get(&k) {
@@ -58,7 +75,7 @@ impl Services<'_> {
         self.faits.insert(k, n.clone());
         n
     }
-    fn groupe(&mut self, nom: &str, membres: &[String], c: &str) -> String {
+    pub(crate) fn groupe(&mut self, nom: &str, membres: &[String], c: &str) -> String {
         if let Some(n) = self.groupes.get(nom) {
             return n.clone();
         }
@@ -69,7 +86,7 @@ impl Services<'_> {
         self.groupes.insert(nom.into(), n.clone());
         n
     }
-    fn protocole(&mut self, p: i64) -> String {
+    pub(crate) fn protocole(&mut self, p: i64) -> String {
         if let Some(n) = self.protos.get(&p) {
             return n.clone();
         }
@@ -78,7 +95,7 @@ impl Services<'_> {
         self.protos.insert(p, n.clone());
         n
     }
-    fn declarer(&mut self, n: &str) {
+    pub(crate) fn declarer(&mut self, n: &str) {
         let Some(s) = self.ir.svc.get(n) else { return };
         let Some(atoms) = &s.atoms else { return };
         let t: Vec<Atom> = atoms.iter().filter(|a| a.avec_ports() && !complet(a)).copied().collect();
@@ -88,7 +105,7 @@ impl Services<'_> {
         }).collect();
         self.parts.insert(n.into(), l);
     }
-    fn feuilles(ir: &Ir, n: &str, vus: &mut HashSet<String>, o: &mut Vec<String>) {
+    pub(crate) fn feuilles(ir: &Ir, n: &str, vus: &mut HashSet<String>, o: &mut Vec<String>) {
         match ir.sgrp.get(n) {
             Some(g) => {
                 if vus.insert(n.into()) {
@@ -165,7 +182,7 @@ fn cotes(ir: &Ir, l: &[String]) -> Vec<(String, Vec<String>)> {
     o
 }
 /// Interface d'entrée d'une règle. Le VPN SSL n'en est pas une : c'est une provenance.
-fn entree_par(n: &str) -> String {
+pub(crate) fn entree_par(n: &str) -> String {
     if n == crate::acces::SNS { "any via=sslvpn".into() } else { q(n) }
 }
 type Limites = (Option<Vec<Iv>>, Option<Vec<Iv>>);
@@ -264,7 +281,7 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
             points.push(point("info", format!("Groupe {n}"), "Sous-groupes avec éléments communs : groupe aplati."));
         }
     }
-    let mut sv = Services { ir, noms: Nommeur::new(60, true), parts: HashMap::new(), faits: HashMap::new(), groupes: HashMap::new(), protos: HashMap::new(), cli: vec![], csv: vec![] };
+    let mut sv = Services::new(ir);
     us.iter().for_each(|n| sv.declarer(n));
 
     let mut cible = |na: &mut Nommeur, l: &[String], neg: bool| {
@@ -554,6 +571,7 @@ pub fn ecrire(ir: &Ir, garder: bool, slot: i64) -> Sortie {
         trace,
         renommes: na.map.iter().chain(sv.noms.map.iter()).filter(|(a, b)| a != b && !a.starts_with('@') && !a.starts_with("g:") && !a.starts_with("proto")).map(|(a, b)| (a.clone(), b.clone())).collect(),
         points,
+        noms: Noms { addr: na, svc: sv.noms, regles: Nommeur::new(60, true) },
     }
 }
 

@@ -14,6 +14,9 @@ use crate::lit_panos_vpn;
 use crate::lit_pf::{commun, dit, est_v6, nom_objet, nom_plage, plage, refus};
 use crate::modele::*;
 use crate::outils::*;
+use crate::six::lit_panos::{attrape_v4, APPLIS_V4, APPLIS_V6};
+use crate::six::lit_pf::{cite6, joindre, plage6, services_icmp6};
+use crate::six::{Addr6, Etat6, Genre6, Ir6};
 use crate::xml::{self, Noeud};
 use std::collections::{HashMap, HashSet};
 
@@ -107,7 +110,7 @@ fn part(rs: &Cote, neg: bool, ns: &Cote, noms: &[String]) -> Result<Option<Champ
         return Err(());
     })
 }
-const CYCLE: &str = "groupe qui se contient lui-même";
+pub(crate) const CYCLE: &str = "groupe qui se contient lui-même";
 
 /* ---------- reconnaissance ---------- */
 
@@ -248,6 +251,15 @@ struct Pan<'a> {
     cites: HashMap<(&'static str, String), &'a Noeud>,
     /// Adresses des interfaces `tunnel.N`.
     ips_tunnel: HashMap<String, (i64, i64)>,
+    /// Partie IPv6 en cours de lecture : objets, puis règles, et vrai si l'une d'elles cite IPv6.
+    six: Ir6,
+    lues6: Vec<Lue>,
+    cite6: bool,
+    /// Objets et groupes dont un préfixe attrape aussi l'IPv4.
+    larges: HashSet<String>,
+    /// Table de routage dont les routes sont écrites, et les autres.
+    table: Option<&'a Noeud>,
+    autres_tables: Vec<&'a Noeud>,
     /// Redirections sans VIP possible : l'écriture marque les règles qui les visaient.
     perdues: Vec<Regle>,
 }
@@ -283,7 +295,7 @@ pub fn lire(texte: &str, choix: &str, ifaces: &[LigneIface]) -> Ir {
     let ir = Ir { source: NOM, ..Default::default() };
     let mut p = Pan {
         x: &x, dev, v, ir, zones: vec![], hors_zone: false, locaux: HashSet::new(), communs: HashSet::new(), v6: HashSet::new(), vues_v6: vec![],
-        port_source: HashSet::new(), applis: HashMap::new(), listes: HashSet::new(), cites: HashMap::new(), ips_tunnel: HashMap::new(), perdues: vec![],
+        port_source: HashSet::new(), applis: HashMap::new(), listes: HashSet::new(), cites: HashMap::new(), ips_tunnel: HashMap::new(), perdues: vec![], six: Ir6::default(), lues6: vec![], cite6: false, larges: HashSet::new(), table: None, autres_tables: vec![],
     };
     if couples.len() > 1 {
         let autres: Vec<String> = couples.iter().filter(|c| !std::ptr::eq(c.1, v)).map(|c| dit(&c.1.cle)).collect();
@@ -298,6 +310,7 @@ pub fn lire(texte: &str, choix: &str, ifaces: &[LigneIface]) -> Ir {
     let lues = p.regles();
     let dnats = p.traductions();
     p.ordonner(lues, dnats);
+    p.six();
     p.bilan();
     let siennes: HashSet<i64> = p.ir.ifaces.values().flat_map(|i| i.ip.iter().chain(&i.secondaires)).map(|a| a.0).collect();
     p.ir.addr.values_mut().filter(|o| o.ip().is_some_and(|(a, b)| a == b && siennes.contains(&a))).for_each(|o| o.fw = true);
@@ -433,6 +446,9 @@ impl<'a> Pan<'a> {
             o.wan = true;
         }
         o.mtu = num(e.t("mtu")).filter(|m| *m != 1500);
+        if let Some(i) = crate::six::lit_panos::interface(e, |n| self.adresse_brute(n)) {
+            self.six.ifaces.set(&o.name, i);
+        }
         o.ipv6 = e.enfant("ipv6").is_some_and(|v| oui(v, "enabled") || !v.chemin("address/entry").is_empty());
     }
     /// Valeur d'un objet adresse, avant que les objets ne soient lus.
@@ -539,6 +555,7 @@ impl<'a> Pan<'a> {
                     if v.split('-').next().is_some_and(est_v6) {
                         self.v6.insert(nom.clone());
                         self.vues_v6.push(format!("adresse {nom}"));
+                        self.objet6(&nom, v, &clean(e.t("description")));
                         continue;
                     }
                     plage(v).map_or_else(|| Genre::Bad(format!("adresse « {} » illisible", dit(v))), |(a, b)| Genre::Ip(a, b))
@@ -557,6 +574,9 @@ impl<'a> Pan<'a> {
                 let nom = self.nom('a', &e.cle, commun);
                 if self.ir.addr.has(&nom) || self.v6.contains(&nom) {
                     self.v6.remove(&nom);
+                    if self.six.addr.has(&nom) {
+                        self.six.addr.set(&nom, Addr6::new(&nom, Genre6::Bad("même nom pour une adresse et un groupe".into()), ""));
+                    }
                     self.ir.addr.set(&nom, Addr::new(&nom, Genre::Bad("même nom pour une adresse et un groupe".into()), ""));
                     continue;
                 }
@@ -577,6 +597,7 @@ impl<'a> Pan<'a> {
                 groupes.push((nom, l, clean(e.t("description"))));
             }
         }
+        self.groupes6(&groupes);
         // Un groupe qui ne contient que de l'IPv6 est traité comme une adresse IPv6, de proche en proche.
         loop {
             let avant = groupes.len();
@@ -638,6 +659,44 @@ impl<'a> Pan<'a> {
             }
         }
     }
+    /// Objet IPv6, du même nom qu'en IPv4.
+    fn objet6(&mut self, nom: &str, v: &str, com: &str) {
+        let genre = plage6(v).map_or_else(|| Genre6::Bad(format!("adresse « {} » illisible", dit(v))), |(a, b)| Genre6::Ip(a, b));
+        self.six.addr.set(nom, Addr6::new(nom, genre, com));
+        if attrape_v4(v) {
+            self.larges.insert(nom.into());
+        }
+    }
+    /// Groupes tels qu'écrits : chacun ne garde en IPv6 que ce qui peut y servir. Un groupe IPv4 seul n'y existe pas.
+    fn groupes6(&mut self, l: &[(String, Vec<String>, String)]) {
+        let noms: HashSet<&String> = l.iter().map(|g| &g.0).collect();
+        let boucles = cycliques(l);
+        // Un nom DNS vaut dans les deux familles, un élément illisible ou absent aussi.
+        let utile = |p: &Self, m: &String| p.six.addr.has(m) || (!noms.contains(m) && !p.ir.addr.get(m).is_some_and(|o| matches!(o.genre, Genre::Ip(..))));
+        let mut pleins: HashSet<&String> = HashSet::new();
+        loop {
+            let avant = (pleins.len(), self.larges.len());
+            for (n, m, _) in l {
+                if m.iter().any(|m| utile(self, m) || pleins.contains(m)) {
+                    pleins.insert(n);
+                }
+                if m.iter().any(|m| self.larges.contains(m)) {
+                    self.larges.insert(n.clone());
+                }
+            }
+            if (pleins.len(), self.larges.len()) == avant {
+                break;
+            }
+        }
+        for (n, m, comment) in l.iter().filter(|g| pleins.contains(&g.0)) {
+            if boucles.contains(n) {
+                self.six.addr.set(n, Addr6::new(n, Genre6::Bad(CYCLE.into()), ""));
+                continue;
+            }
+            let members = m.iter().filter(|m| utile(self, m) || pleins.contains(m)).cloned().collect();
+            self.six.agrp.set(n, Groupe { members, comment: comment.clone() });
+        }
+    }
     /// Objet du modèle pour un nom cité, une adresse littérale, une région ou une liste.
     fn membre(&mut self, n: &str, commun: bool) -> String {
         if n == "any" {
@@ -653,6 +712,7 @@ impl<'a> Pan<'a> {
         if n.split('-').next().is_some_and(est_v6) {
             self.vues_v6.push(format!("adresse {o}"));
             self.v6.insert(o.clone());
+            self.objet6(&o, n, "");
             return o;
         }
         let motif = if self.listes.contains(n) {
@@ -711,6 +771,40 @@ impl<'a> Pan<'a> {
         if vide && neg { Bout { noms: seul("any"), neg: false, v6: false } } else { Bout { noms, neg, v6: vide } }
     }
 
+    /// Le même côté de la règle, en IPv6. `None` : elle n'y vise rien.
+    fn bout6(&mut self, r: &Noeud, champ: &str, negation: &str) -> Option<(Vec<String>, bool)> {
+        let l: Vec<String> = uniq(membres(r, champ).iter().map(|m| self.membre(m, false)));
+        let neg = oui(r, negation);
+        if neg && l.iter().any(|m| m == "any") {
+            return None;
+        }
+        self.cite6 |= l.iter().any(|n| cite6(&self.six, n));
+        // « Sauf ::/0 » ne laisse personne.
+        let c = crate::six::Resolveur6::new(&self.ir, &self.six).cote(&l, neg);
+        if neg && !c.missing && c.noms.is_empty() && c.iv.is_empty() {
+            return None;
+        }
+        crate::six::projeter(&self.ir, &self.six, &l, neg, true).cote(neg)
+    }
+    /// « ::/0 » attrape aussi l'IPv4. Un blocage vaut donc pour tout l'IPv4 ; une autorisation n'y est pas ouverte, et le
+    /// rapport le dit ; niée, la liste ne laisse rien en IPv4. Vrai si une part IPv4 n'est pas reprise.
+    fn large(&self, e: &Noeud, pass: bool, s: &mut Bout, d: &mut Bout) -> bool {
+        let mut perdue = false;
+        for (b, champ, nie) in [(s, "source", "negate-source"), (d, "destination", "negate-destination")] {
+            if !membres(e, champ).iter().any(|m| self.larges.contains(&self.designe('a', m, false).unwrap_or_else(|| nom_objet(&clean(m))))) {
+                continue;
+            }
+            if oui(e, nie) {
+                *b = Bout { noms: seul("any"), neg: false, v6: true };
+            } else if pass {
+                perdue = true;
+            } else {
+                *b = Bout { noms: seul("any"), neg: false, v6: false };
+            }
+        }
+        perdue
+    }
+
     /* ---------- règles ---------- */
 
     fn regles(&mut self) -> Vec<Lue> {
@@ -719,6 +813,8 @@ impl<'a> Pan<'a> {
             self.ir.point("manual", "Règles", "Aucune règle de sécurité dans ce fichier.");
         }
         let (mut o, mut profils, mut six, mut inertes) = (vec![], vec![], vec![], vec![]);
+        let (mut seules6, mut larges) = (vec![], vec![]);
+        self.six.lues = l.len();
         for (k, e) in l.into_iter().enumerate() {
             let id = (k + 1).to_string();
             let mut r = Regle { id: id.clone(), name: clean(&e.cle), on: !oui(e, "disabled"), comment: clean(e.t("description")), log: oui(e, "log-start") || e.t("log-end") != "no", ..Default::default() };
@@ -728,19 +824,40 @@ impl<'a> Pan<'a> {
             if !["allow", "deny", "drop", "reset-client", "reset-server", "reset-both"].contains(&action) {
                 r.flag("verify", format!("Action « {} » inconnue : traitée comme un refus.", dit(action)));
             }
-            let (s, d) = (self.bout(e, "source", "negate-source"), self.bout(e, "destination", "negate-destination"));
-            if s.v6 || d.v6 {
-                six.push(format!("{id} ({})", r.name));
-                continue;
+            let (mut s, mut d) = (self.bout(e, "source", "negate-source"), self.bout(e, "destination", "negate-destination"));
+            if self.large(e, r.pass, &mut s, &mut d) {
+                larges.push(format!("{id} ({})", r.name));
             }
-            (r.src, r.src_neg, r.dst, r.dst_neg) = (s.noms, s.neg, d.noms, d.neg);
+            let (s6, d6) = (self.bout6(e, "source", "negate-source"), self.bout6(e, "destination", "negate-destination"));
             let sorte = match e.t("rule-type") { "intrazone" => Sorte::Intra, "interzone" => Sorte::Inter, _ => Sorte::Universelle };
             let ((de, mut pd), (vers, pv)) = (self.zones_de(e, "from"), if sorte == Sorte::Intra { (None, vec![]) } else { self.zones_de(e, "to") });
             pd.extend(pv);
             if !pd.is_empty() {
                 r.flag("info", format!("Zone inconnue ou sans interface, laissée de côté : {}.", premiers(&uniq(pd), 6)));
             }
-            self.criteres(e, &mut r);
+            let mut r6 = s6.zip(d6).map(|((src, src_neg), (dst, dst_neg))| Regle { src, src_neg, dst, dst_neg, ..r.clone() });
+            // IPv4 d'abord : sans IPv6, l'ordre des services créés ne change pas.
+            let quatre = !(s.v6 || d.v6) && self.criteres(e, &mut r, false);
+            if let Some(mut r) = r6.take() {
+                if self.criteres(e, &mut r, true) {
+                    r6 = Some(r);
+                }
+            }
+            (r.src, r.src_neg, r.dst, r.dst_neg) = (s.noms, s.neg, d.noms, d.neg);
+            if !quatre {
+                let nom = format!("{id} ({})", r.name);
+                if r6.is_some() { seules6.push((r.pass, nom)) } else { six.push(nom) }
+            }
+            if let Some(r) = r6 {
+                let l = Lue { r, de: de.clone(), vers: vers.clone(), sorte };
+                if !quatre && self.couples(&l).is_empty() {
+                    inertes.push(id.clone());
+                }
+                self.lues6.push(l);
+            }
+            if !quatre {
+                continue;
+            }
             if !e.chemin("profile-setting/profiles").iter().all(|p| p.enfants.is_empty()) || !e.chemin("profile-setting/group/member").is_empty() {
                 profils.push(id.clone());
             }
@@ -749,6 +866,16 @@ impl<'a> Pan<'a> {
                 inertes.push(id);
             }
             o.push(l);
+        }
+        // Coupé sur le pare-feu lu : une autorisation IPv6 n'est pas écrite, un blocage le reste.
+        let coupe = !self.a_six() || self.etat6().0 == Etat6::Inactif;
+        let (perdues, ecrites): (Vec<_>, Vec<_>) = seules6.into_iter().partition(|x| coupe && (x.0 || !self.a_six()));
+        six.extend(perdues.into_iter().map(|x| x.1));
+        if !ecrites.is_empty() {
+            self.ir.point("info", "IPv6", format!("Règles qui ne valent que pour l'IPv6, sans partie IPv4 : {}.", premiers(&ecrites.into_iter().map(|x| x.1).collect::<Vec<_>>(), 20)));
+        }
+        if !larges.is_empty() {
+            self.ir.point("manual", "IPv6", format!("Autorisations qui citent « ::/0 » ou un préfixe de « ::/8 » à « ::/96 » : d'après l'éditeur, elles laissaient aussi passer l'IPv4. Cette part IPv4 n'est pas ouverte, à ajouter si elle servait : {}.", premiers(&larges, 20)));
         }
         if !six.is_empty() {
             self.ir.point("manual", "IPv6", format!("Règles limitées à l'IPv6, ou sans adresse possible, non écrites : {}.", premiers(&six, 20)));
@@ -761,8 +888,8 @@ impl<'a> Pan<'a> {
         }
         o
     }
-    /// Application, service et critères sans équivalent.
-    fn criteres(&mut self, e: &Noeud, r: &mut Regle) {
+    /// Application, service et critères sans équivalent. Faux : les applications n'existent que dans l'autre famille.
+    fn criteres(&mut self, e: &Noeud, r: &mut Regle, v6: bool) -> bool {
         let mut perdus = vec![];
         for (c, l) in criteres_perdus(e) {
             let quoi = match c.as_str() {
@@ -808,18 +935,41 @@ impl<'a> Pan<'a> {
             if defaut {
                 r.flag("manual", "Service « application-default » avec toute application : les ports permis dépendent d'App-ID, sans équivalent ici.");
             }
-            return;
+            return true;
         }
-        let applis = self.applications(&citees);
+        let toutes = self.applications(&citees);
+        let propre6 = |a: &String| APPLIS_V6.iter().any(|x| x.0 == a);
+        self.cite6 |= toutes.iter().any(propre6);
+        let applis: Vec<String> = toutes.iter().filter(|a| if v6 { !APPLIS_V4.contains(&a.as_str()) } else { !propre6(a) }).cloned().collect();
+        if applis.is_empty() && !toutes.is_empty() {
+            return false;
+        }
+        // Le protocole ICMPv6 dit tout de ces applications : rien n'est perdu.
+        if v6 && applis.iter().all(propre6) && !applis.is_empty() {
+            let libre_ou_defaut = r.svc == ["any"];
+            r.critere("application", true, applis.iter().map(|a| self.valeur(&["application"], a)).collect(), format!("application {}", premiers(&applis, 6)));
+            if !libre_ou_defaut {
+                r.flag("manual", "ICMPv6 avec un service TCP ou UDP : la règle ne correspondait à rien.");
+                r.vide = true;
+                return true;
+            }
+            let l: Vec<(i64, i64)> = APPLIS_V6.iter().filter(|x| applis.iter().any(|a| a == x.0)).map(|x| x.1).collect();
+            r.svc = services_icmp6(&self.ir, &mut self.six, &l);
+            return true;
+        }
+        // Mélange d'ICMPv6 et d'autres applications : chacune garde son service.
+        let (icmp6, autres): (Vec<String>, Vec<String>) = applis.iter().cloned().partition(propre6);
         let noms = premiers(&applis.iter().map(|a| dit(a)).collect::<Vec<_>>(), 6);
         r.critere("application", true, applis.iter().map(|a| self.valeur(&["application"], a)).collect(), format!("application {noms}"));
-        let connues: Option<Vec<Atom>> = if applis.is_empty() { None } else { applis.iter().map(|a| APPLIS.iter().find(|x| x.0 == a)).collect::<Option<Vec<_>>>().map(|l| l.iter().flat_map(|x| x.1).map(|&(p, n)| Atom::new(p, n, n)).collect()) };
+        let connues: Option<Vec<Atom>> = if autres.is_empty() { None } else { autres.iter().map(|a| APPLIS.iter().find(|x| x.0 == a)).collect::<Option<Vec<_>>>().map(|l| l.iter().flat_map(|x| x.1).map(|&(p, n)| Atom::new(p, n, n)).collect()) };
         // PAN-OS ne refusait que l'application ; ici, c'est le port qui est refusé.
         let large = if r.pass { "" } else { " BLOCAGE ÉLARGI : le port est refusé en entier, même pour une autre application." };
         let ports = |l: &[Atom]| l.iter().map(|a| if a.p == 1 { "ICMP echo".into() } else { format!("{} {}", pname(a.p).unwrap_or(""), a.ports()) }).collect::<Vec<_>>().join(", ");
         match connues {
             Some(l) if defaut => {
                 r.svc = self.services(&l);
+                let types: Vec<(i64, i64)> = APPLIS_V6.iter().filter(|x| icmp6.iter().any(|a| a == x.0)).map(|x| x.1).collect();
+                r.svc.extend(services_icmp6(&self.ir, &mut self.six, &types));
                 r.flag("verify", format!("Application ({noms}) remplacée par son port par défaut : {}. Son contenu n'est plus contrôlé.{large}", ports(&l)));
             }
             Some(l) if !libre(&r.svc) && !self.ir.svc_inconnu(&r.svc) && s_cov(Some(&l), sl(&Resolveur::new(&self.ir).svcs(&r.svc))) => {
@@ -828,6 +978,7 @@ impl<'a> Pan<'a> {
             Some(l) => r.flag("manual", format!("Application non reprise : {noms}. Port par défaut : {}.", ports(&l))),
             None => r.flag("manual", format!("Application non reprise : {noms}.")),
         }
+        true
     }
     fn avec_port_source(&self, l: &[String]) -> bool {
         fn rec(p: &Pan, n: &str, vus: &mut HashSet<String>) -> bool {
@@ -1337,6 +1488,77 @@ impl<'a> Pan<'a> {
         self.ir.rules = sortie;
     }
 
+    /* ---------- IPv6 ---------- */
+
+    /// Y a-t-il une interface, une route ou une règle IPv6 à convertir ?
+    fn a_six(&self) -> bool {
+        self.cite6 || !self.six.ifaces.is_empty() || !self.six.routes.is_empty()
+    }
+    fn etat6(&self) -> (Etat6, String) {
+        let active = |n: &String| self.ir.ifaces.get(n).is_some_and(|i| !i.off);
+        crate::six::lit_panos::etat(self.dev, self.six.ifaces.iter().any(|(n, i)| active(n) && !i.notes.iter().any(|m| m.starts_with("IPv6 non activé"))))
+    }
+    /// Routes de la table retenue. Appelée par `routes`.
+    fn routes6(&mut self) {
+        // Une interface d'un autre système virtuel n'a rien à faire ici.
+        let (ir, mut l) = (&self.ir, Carte::new());
+        self.six.ifaces.iter().filter(|x| ir.ifaces.has(x.0)).for_each(|(n, i)| l.set(n, i.clone()));
+        self.six.ifaces = l;
+        let (v, x) = (self.v, self.x);
+        let brut = move |n: &str| v.chemin("address/entry").into_iter().chain(x.chemin("shared/address/entry")).find(|e| e.cle == n).map(|e| e.t("ip-netmask").to_string());
+        if let Some(t) = self.table {
+            crate::six::lit_panos::routes(&mut self.ir, &mut self.six, t, brut);
+        }
+        let autres = self.autres_tables.iter().filter(|t| !t.chemin("routing-table/ipv6/static-route/entry").is_empty()).count();
+        if autres > 0 {
+            self.ir.point("manual", "Routes", format!("{RISQUE}routes IPv6 de {autres} autre(s) table(s) de routage non écrites : à refaire en VRF ou en VDOM."));
+        }
+        crate::six::lit_panos::sans_clair(&mut self.ir, &mut self.six);
+    }
+    /// Remplit `ir.six`. Le NAT IPv6 n'est pas repris, donc une règle ne se découpe pas. L'ordre est celui d'origine.
+    fn six(&mut self) {
+        if !self.a_six() {
+            return;
+        }
+        (self.six.etat, self.six.pourquoi) = self.etat6();
+        let mut sortie = vec![];
+        for l in std::mem::take(&mut self.lues6) {
+            let c = self.couples(&l);
+            if c.is_empty() {
+                let mut r = l.r;
+                r.flag("info", "Aucune interface dans ses zones : elle ne correspondait à aucun trafic.");
+                r.vider();
+                sortie.push(r);
+                continue;
+            }
+            let plusieurs = c.len() > 1;
+            for (k, (sif, dif)) in c.into_iter().enumerate() {
+                let id = if plusieurs { format!("{}.{}", l.r.id, k + 1) } else { l.r.id.clone() };
+                sortie.push(Regle { id, sif, dif, ..l.r.clone() });
+            }
+        }
+        let ((intra, li), (inter, le)) = self.defauts();
+        let defaut = |id: &str, pass: bool, log: bool, sif: Vec<String>, dif: Vec<String>| Regle { id: id.into(), name: id.into(), pass, log, sif, dif, comment: "Règle par défaut de PAN-OS".into(), ..Default::default() };
+        if intra != inter {
+            for k in self.actives() {
+                let z = &self.zones[k];
+                sortie.push(Regle { name: format!("intrazone {}", z.nom), ..defaut("intrazone-default", intra, li, z.ifs.clone(), z.ifs.clone()) });
+            }
+        }
+        if inter || le {
+            let t = self.ifs(&None);
+            sortie.push(defaut("interzone-default", inter, le, t.clone(), t));
+        }
+        let siennes: HashSet<u128> = self.six.ifaces.values().flat_map(|i| &i.adresses).map(|a| a.0).collect();
+        self.six.addr.values_mut().filter(|o| matches!(o.genre, Genre6::Ip(a, b) if a == b && siennes.contains(&a))).for_each(|o| o.fw = true);
+        // Seules les routes IPv6 rangées dans la table IPv4 restent à dire.
+        if self.six.etat != Etat6::Inactif {
+            self.vues_v6.retain(|m| m.starts_with("route "));
+            self.v6.clear();
+        }
+        joindre(&mut self.ir, std::mem::take(&mut self.six), sortie);
+    }
+
     /* ---------- routes ---------- */
 
     fn routes(&mut self) {
@@ -1358,11 +1580,13 @@ impl<'a> Pan<'a> {
         if !sienne {
             self.ir.point("manual", "Routes", "Aucune table de routage ne porte une interface de ce système virtuel : aucune route écrite, même par défaut.");
         }
+        self.table = tables.get(principal).filter(|_| sienne).map(|t| t.1);
         let utiles: Vec<usize> = (0..tables.len()).filter(|&k| (k == principal && sienne) || poids[k] > 0).collect();
         if utiles.len() > 1 {
             let autres: Vec<String> = utiles.iter().filter(|k| **k != principal).map(|k| tables[*k].0.clone()).collect();
             self.ir.point("manual", "Routes", format!("{RISQUE}{} tables de routage séparées : seules les routes de « {} » sont écrites. À refaire en VRF ou en VDOM : {}. Leurs réseaux, isolés à l'origine, se retrouvent dans la table commune.", utiles.len(), tables[principal].0, premiers(&autres, 8)));
         }
+        self.autres_tables = utiles.iter().filter(|k| **k != principal).map(|k| tables[*k].1).collect();
         let ailleurs: HashSet<String> = utiles.iter().filter(|k| **k != principal).flat_map(|k| membres(tables[*k].1, "interface")).filter(|i| self.ir.tunnel(i).is_some()).collect();
         let (mut surveillees, mut secours) = (vec![], HashSet::new());
         for k in utiles {
@@ -1472,6 +1696,7 @@ impl<'a> Pan<'a> {
             }
         }
         self.ir.routes_perdues.extend(perdues);
+        self.routes6();
     }
 
     /* ---------- ce qui n'est pas repris ---------- */

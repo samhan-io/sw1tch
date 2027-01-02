@@ -3,6 +3,7 @@
 use crate::modele::*;
 use crate::outils::*;
 use crate::reseau;
+use crate::six::Part;
 use crate::vpn::{Dpd, Lien, PropIke, Tunnel};
 use std::collections::HashMap;
 
@@ -509,6 +510,7 @@ pub(crate) fn lire_arbre(t: &Arbre, vdom: &str) -> Ir {
     for (n, a) in usuels() {
         ir.svc.set(n, Svc { auto: true, ..Svc::new(n, a, "") });
     }
+    let mut six = crate::six::Ir6 { etat: crate::six::Etat6::Actif, ..Default::default() };
     for e in sec("firewall service custom") {
         let p = e.ou("protocol", "TCP/UDP/SCTP").to_uppercase();
         let mut s = Svc::new(&e.nom, vec![], &e.ou("comment", ""));
@@ -549,6 +551,9 @@ pub(crate) fn lire_arbre(t: &Arbre, vdom: &str) -> Ir {
             }
         } else {
             s.why = Some(format!("protocole « {p} »"));
+            if p == "ICMP6" {
+                six.svc.set(&e.nom, crate::six::lit_fgt::service(e));
+            }
         }
         if s.vide() && s.why.is_none() {
             s.why = Some("aucun port".into());
@@ -558,6 +563,9 @@ pub(crate) fn lire_arbre(t: &Arbre, vdom: &str) -> Ir {
     for e in sec("firewall service group") {
         ir.sgrp.set(&e.nom, Groupe { members: e.liste("member"), comment: e.ou("comment", "") });
     }
+    let groupes_lus = ir.sgrp.clone();
+    crate::six::lit_fgt::usuels(&ir, &mut six);
+    crate::six::separer_groupes(&mut ir, &mut six, true);
 
     let mut priorites = vec![];
     for e in sec("router static") {
@@ -613,8 +621,12 @@ pub(crate) fn lire_arbre(t: &Arbre, vdom: &str) -> Ir {
     let profils = sec("firewall ssl-ssh-profile");
     let politiques = sec("firewall policy");
     let profonds = uniq(politiques.iter().map(|e| e.ou("ssl-ssh-profile", "")).filter(|p| !p.is_empty() && dechiffre(t, &profils, p)));
-    for e in politiques {
-        politique(&mut ir, e, &zones, &mut vips, &vgrp, &pools, &profonds);
+    let absentes: Vec<&Noeud> = politiques.into_iter().filter(|e| !politique(&mut ir, &six, e, &zones, &mut vips, &vgrp, &pools, &profonds)).collect();
+    ir.six = Some(Box::new(six));
+    crate::six::lit_fgt::lire(&mut ir, t, &secs, &zones);
+    dire_absentes(&mut ir, &absentes);
+    if ir.six.is_none() {
+        rendre_groupes(&mut ir, groupes_lus);
     }
     crate::acces::finir_fgt(&mut ir);
     reseau::finir_fgt(&mut ir, &fgt);
@@ -623,6 +635,34 @@ pub(crate) fn lire_arbre(t: &Arbre, vdom: &str) -> Ir {
     exceptions_utiles(&mut ir);
     non_repris(&mut ir, t, &secs);
     ir
+}
+
+/// Politiques sans partie IPv4 : rien à dire de celles que la partie IPv6 reprend, les autres sont nommées.
+fn dire_absentes(ir: &mut Ir, l: &[&Noeud]) {
+    let reprises: Vec<String> = ir.six.iter().flat_map(|x| &x.rules).map(|r| r.base.id.clone()).collect();
+    let noms: Vec<String> = l.iter().filter(|e| !reprises.contains(&e.nom)).map(|e| e.nom.clone()).collect();
+    if !noms.is_empty() {
+        ir.point("verify", "IPv6", format!("Règles non écrites, car elles ne visent aucun trafic (leurs services ne valent pas pour la famille d'adresses qu'elles citent) : {}{}.", premiers(&noms, 20), if noms.len() > 20 { format!(" et {} autre(s)", noms.len() - 20) } else { String::new() }));
+    }
+    // L'équipement demande une source et une destination de la même famille.
+    for e in l.iter().filter(|e| cotes(e, false).contains(&true) && cotes(e, false).contains(&false)) {
+        ir.point("manual", format!("Politique {}", e.nom), "Source et destination de familles différentes (IPv4 d'un côté, IPv6 de l'autre) : rien n'est écrit en IPv4. À comparer avec l'original.");
+    }
+}
+/// Sans partie IPv6, les groupes de services que rien ne cite en IPv4 restent tels que lus, avec leurs services ICMPv6.
+fn rendre_groupes(ir: &mut Ir, lus: Carte<Groupe>) {
+    let mut cites = Ens::new();
+    let mut pile: Vec<String> = ir.rules.iter().chain(&ir.nats).flat_map(|r| r.svc.iter().cloned()).collect();
+    while let Some(n) = pile.pop() {
+        if let Some(g) = ir.sgrp.get(&n).filter(|_| cites.add(&n)) {
+            pile.extend(g.members.iter().cloned());
+        }
+    }
+    let mut o = Carte::new();
+    for (n, g) in lus.iter() {
+        o.set(n, ir.sgrp.get(n).filter(|_| cites.has(n)).unwrap_or(g).clone());
+    }
+    ir.sgrp = o;
 }
 
 /// Deux routes vers le même réseau : FortiGate garde la plus petite distance, puis la plus petite priorité.
@@ -871,6 +911,7 @@ const CONDITIONS: &[(&[&str], &str)] = &[
     (&["ztna-status", "ztna-ems-tag-secondary", "ztna-geo-tag"], "ZTNA"),
     (&["internet-service-group", "internet-service-custom", "internet-service-custom-group", "internet-service-src-id", "internet-service-src-group", "internet-service-src-custom", "internet-service-src-custom-group", "network-service-dynamic", "network-service-src-dynamic"], "Internet Service"),
 ];
+const CONDITIONS6: &[(&[&str], &str)] = &[(&["reputation-minimum6"], "réputation minimale")];
 /// Réglages de politique déjà traités ailleurs, ou sans effet sur ce que la politique laisse passer.
 const POLITIQUE: &[&str] = &[
     "policy-expiry", "policy-expiry-date", "policy-expiry-date-utc",
@@ -914,13 +955,35 @@ pub(crate) fn fin(e: &Noeud) -> Fin {
     }
 }
 /// Le profil déchiffre-t-il le trafic ? Sa définition décide ; sans elle, son nom.
-fn dechiffre(t: &Arbre, profils: &[&Noeud], nom: &str) -> bool {
+pub(crate) fn dechiffre(t: &Arbre, profils: &[&Noeud], nom: &str) -> bool {
     let Some(p) = profils.iter().find(|p| p.nom == nom) else { return nom.to_lowercase().contains("deep") };
     let etats: Vec<String> = p.cfg.iter().map(|c| &t.n[c.1]).filter_map(|n| n.un("status")).collect();
     // Sans état écrit, FortiOS déchiffre.
     etats.is_empty() || etats.iter().any(|s| s == "deep-inspection")
 }
-fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips: &mut Carte<Vip>, vgrp: &HashMap<String, Vec<String>>, pools: &HashMap<String, Option<Iv>>, profonds: &[String]) {
+/// Réglage propre à « Internet Service » : source ou non, et ce qui suit dans son nom (« -name », « -group »…).
+fn internet_service(k: &str, v6: bool) -> Option<(bool, &str)> {
+    let r = k.strip_prefix("internet-service")?;
+    let r = if v6 { r.strip_prefix('6')? } else { Some(r).filter(|r| !r.starts_with('6'))? };
+    Some(r.strip_prefix("-src").map_or((false, r), |r| (true, r)))
+}
+/// Valeur d'usine ou vide : seules les conditions réelles comptent.
+fn nul(e: &Noeud, k: &str) -> bool {
+    e.liste(k).iter().all(|v| ["", "0", "0x0", "0x00", "disable"].contains(&v.as_str()))
+}
+/// La politique a-t-elle une source et une destination dans cette famille ?
+pub(crate) fn cotes(e: &Noeud, v6: bool) -> [bool; 2] {
+    let par_service = |src: bool| e.sets.keys().any(|k| internet_service(k, v6).is_some_and(|(s, r)| s == src && r != "-negate") && !nul(e, k));
+    let s = if v6 { "6" } else { "" };
+    [e.plein(&format!("srcaddr{s}")) || par_service(true), e.plein(&format!("dstaddr{s}")) || par_service(false)]
+}
+/// Réglages qui ne parlent que d'IPv6.
+fn propre_a_six(k: &str) -> bool {
+    ["srcaddr6", "dstaddr6", "srcaddr6-negate", "dstaddr6-negate", "poolname6", "reputation-minimum6", "reputation-direction6"].contains(&k) || internet_service(k, true).is_some()
+}
+/// Ce qu'une politique a de commun aux deux familles, dans la famille demandée : tout, sauf les adresses et le NAT.
+/// `None` : aucun de ses services ne vaut dans cette famille.
+pub(crate) fn commun(ir: &mut Ir, six: &crate::six::Ir6, e: &Noeud, zones: &HashMap<String, Vec<String>>, profonds: &[String], v6: bool) -> Option<Regle> {
     let accept = e.est("action", "accept");
     let mut r = Regle { id: e.nom.clone(), name: e.ou("name", ""), on: !e.est("status", "disable") && fin(e) != Fin::Passee, pass: accept, comment: e.ou("comments", ""), ..Default::default() };
     if e.est("action", "ipsec") {
@@ -965,50 +1028,65 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
     if accept && !portails.is_empty() {
         r.flag(if r.sif.is_empty() { "verify" } else { "manual" }, format!("Portail captif sur {} : l'authentification n'est pas reprise.", portails.join(", ")));
     }
-    r.src_neg = e.est("srcaddr-negate", "enable");
-    r.dst_neg = e.est("dstaddr-negate", "enable");
-    let dst: Vec<String> = e.liste("dstaddr").into_iter().flat_map(|n| vgrp.get(&n).cloned().unwrap_or_else(|| vec![n])).collect();
-    let norme = |ir: &Ir, l: Vec<String>| {
-        if l.iter().any(|n| n == "all" || ir.addr.get(n).is_some_and(|o| o.genre == Genre::Ip(0, MAX))) { vec!["any".to_string()] } else { l }
-    };
-    r.src = norme(ir, e.liste("srcaddr"));
     r.svc = e.liste("service");
     if r.svc.iter().any(|s| s == "ALL" || s == "any") {
         r.svc = vec!["any".into()];
     }
-    for (k, l) in [
+    let negation = e.est("service-negate", "enable");
+    match crate::six::projeter_svc(ir, six, &r.svc, v6) {
+        // « Tout sauf » des services de l'autre famille.
+        Part::Absente if negation && v6 => r.svc = vec!["any".into()],
+        Part::Absente if !negation => return None,
+        Part::Reste(l) | Part::Illisible(l) => {
+            r.svc = l;
+        }
+        _ => {}
+    }
+    // « Tout sauf tout » : rien. « Tout sauf rien dans cette famille » : tout.
+    let service_nie = negation && !(v6 && crate::six::projeter_svc(ir, six, &e.liste("service"), true) == Part::Absente);
+    let services: &[(&str, &str)] = if v6 { &[("ztna-ems-tag", "tags ZTNA")] } else { &[
         ("internet-service-name", "Internet Service"),
         ("internet-service-id", "Internet Service"), ("internet-service-src-name", "Internet Service en source"), ("ztna-ems-tag", "tags ZTNA"),
-    ] {
-        if let Some(v) = e.sets.get(k) {
+    ] };
+    for (k, l) in services {
+        if let Some(v) = e.sets.get(*k) {
             r.flag("manual", format!("Critère non repris : {l} ({}).", premiers(v, 4)));
         }
     }
+    if v6 {
+        let mut l: Vec<&String> = e.sets.keys().filter(|k| internet_service(k, true).is_some_and(|x| !["", "-negate"].contains(&x.1)) && !nul(e, k)).collect();
+        l.sort();
+        for k in l {
+            r.flag("manual", format!("Critère non repris : Internet Service ({}).", premiers(&e.liste(k), 4)));
+        }
+    }
     crate::utilisateurs::regle_fgt(ir, e, &mut r);
-    if (e.est("internet-service", "enable") || e.est("internet-service-src", "enable")) && !r.flags.iter().any(|f| f.msg.starts_with("Critère non repris : Internet Service")) {
+    let [vers, depuis] = if v6 { ["internet-service6", "internet-service6-src"] } else { ["internet-service", "internet-service-src"] };
+    if (e.est(vers, "enable") || e.est(depuis, "enable")) && !r.flags.iter().any(|f| f.msg.starts_with("Critère non repris : Internet Service")) {
         r.flag("manual", "Critère non repris : Internet Service.");
     }
-    if e.est("service-negate", "enable") {
+    if service_nie {
         r.flag("manual", "Négation sur le service non reprise.");
         r.svc = vec![];
     }
-    // Valeurs par défaut écartées : seules les conditions réelles comptent.
-    let nul = |k: &str| e.liste(k).iter().all(|v| ["", "0", "0x0", "0x00", "disable"].contains(&v.as_str()));
-    for (l, noms) in CONDITIONS {
-        if let Some(k) = l.iter().find(|k| !nul(k)) {
+    for (l, noms) in CONDITIONS.iter().filter(|x| !v6 || x.1 != "Internet Service").chain(if v6 { CONDITIONS6 } else { &[] }) {
+        if let Some(k) = l.iter().find(|k| !nul(e, k)) {
             r.flag("manual", format!("Critère non repris : {noms} ({}).", premiers(&e.liste(k), 4)));
         }
     }
-    let reste = crate::vpn::non_lus(e.sets.iter().map(|(k, v)| (k, v.join(" "))), POLITIQUE);
+    // Ce qui ne parle que d'IPv6 se lit avec la partie IPv6, et seulement s'il y en a une.
+    let a_six = v6 || cotes(e, true).contains(&true);
+    let perdus = if a_six { vec![] } else { crate::six::lit_fgt::icmp6_cites(six, &e.liste("service")) };
+    if !perdus.is_empty() {
+        r.flag("info", format!("Service propre à IPv6, sans effet en IPv4 : {}.", premiers(&perdus, 5)));
+    }
+    let reste = crate::vpn::non_lus(e.sets.iter().filter(|x| !a_six || !(propre_a_six(x.0) || (v6 && ["nat46", "nat64", "srcaddr4", "dstaddr4", "poolname4"].contains(&x.0.as_str())))).map(|(k, v)| (k, v.join(" "))), POLITIQUE);
     if !reste.is_empty() {
         r.flag("verify", format!("Réglages non interprétés, à comparer à la main : {}.", premiers(&reste, 12)));
     }
     let pl = e.ou("schedule", "always");
     if pl != "always" {
         r.flag("manual", format!("Planning « {pl} » à recréer."));
-    }
-    if e.sets.contains_key("srcaddr6") || e.sets.contains_key("dstaddr6") {
-        r.flag("verify", "Partie IPv6 de la règle non convertie.");
     }
     let utm: Vec<String> = ["av-profile", "webfilter-profile", "ips-sensor", "application-list", "dnsfilter-profile", "emailfilter-profile", "file-filter-profile", "waf-profile", "profile-group"]
         .iter().filter(|k| e.sets.contains_key(**k))
@@ -1026,6 +1104,23 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
     if e.sets.contains_key("traffic-shaper") || e.sets.contains_key("per-ip-shaper") {
         r.flag("info", "Limitation de débit (shaper) non reprise.");
     }
+    Some(r)
+}
+/// Partie IPv4 d'une politique. Faux : elle n'en a pas.
+#[allow(clippy::too_many_arguments)]
+fn politique(ir: &mut Ir, six: &crate::six::Ir6, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips: &mut Carte<Vip>, vgrp: &HashMap<String, Vec<String>>, pools: &HashMap<String, Option<Iv>>, profonds: &[String]) -> bool {
+    // Une liste vide à côté d'adresses IPv6 n'est pas « any ».
+    if cotes(e, false).contains(&false) && cotes(e, true).contains(&true) {
+        return false;
+    }
+    let Some(mut r) = commun(ir, six, e, zones, profonds, false) else { return false };
+    r.src_neg = e.est("srcaddr-negate", "enable");
+    r.dst_neg = e.est("dstaddr-negate", "enable");
+    let dst: Vec<String> = e.liste("dstaddr").into_iter().flat_map(|n| vgrp.get(&n).cloned().unwrap_or_else(|| vec![n])).collect();
+    let norme = |ir: &Ir, l: Vec<String>| {
+        if l.iter().any(|n| n == "all" || ir.addr.get(n).is_some_and(|o| o.genre == Genre::Ip(0, MAX))) { vec!["any".to_string()] } else { l }
+    };
+    r.src = norme(ir, e.liste("srcaddr"));
 
     let (mut vip_d, mut simples): (Vec<_>, Vec<_>) = dst.iter().cloned().partition(|n| vips.has(n));
     if !vip_d.is_empty() && r.dst_neg {
@@ -1151,6 +1246,7 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
         }
         ir.rules.push(q);
     }
+    true
 }
 
 /// Après une retouche : les exceptions « sans NAT » dépendent des règles, elles sont refaites puis triées comme à la lecture.
@@ -1198,20 +1294,23 @@ fn non_repris(ir: &mut Ir, t: &Arbre, secs: &[&(String, usize)]) {
         ("firewall shaping-policy", "Règles de QoS"), ("firewall DoS-policy", "Règles DoS"), ("system ha", "Haute disponibilité"),
         ("system admin", "Comptes administrateurs"), ("firewall central-snat-map", "Table SNAT centrale"),
     ];
-    for (p, l) in &LIBELLES {
+    let par_six = |p: &str| ir.six.is_some() && crate::six::lit_fgt::SECTIONS.contains(&p);
+    let mut vus = vec![];
+    for (p, l) in LIBELLES.iter().filter(|x| !par_six(x.0)) {
         let k: usize = secs.iter().filter(|c| c.0 == *p).map(|c| &t.n[c.1]).map(|n| if n.edits.is_empty() { usize::from(!n.sets.is_empty()) } else { n.edits.len() }).sum();
         if k > 0 {
-            ir.skipped.push((l.to_string(), k));
+            vus.push((l.to_string(), k));
         }
     }
     // Une sauvegarde complète contient toujours ces sections : elles ne comptent que si un réseau ou une interface y est cité.
     for (p, l, sous) in [("router rip", "Routage dynamique RIP", ["network", "interface"]), ("router isis", "Routage dynamique IS-IS", ["isis-net", "isis-interface"])] {
         let k: usize = secs.iter().filter(|c| c.0 == p).flat_map(|c| &t.n[c.1].cfg).filter(|c| sous.contains(&c.0.as_str())).map(|c| t.n[c.1].edits.len()).sum();
         if k > 0 {
-            ir.skipped.push((l.into(), k));
+            vus.push((l.into(), k));
         }
     }
-    let autres = uniq(secs.iter().map(|c| c.0.clone()).filter(|p| !CONNUS.contains(&p.as_str()) && !LIBELLES.iter().any(|x| x.0 == p)));
+    let autres = uniq(secs.iter().map(|c| c.0.clone()).filter(|p| !CONNUS.contains(&p.as_str()) && !par_six(p) && !LIBELLES.iter().any(|x| x.0 == p)));
+    ir.skipped.extend(vus);
     if !autres.is_empty() {
         ir.skipped.push((format!("Autres sections : {}{}", premiers(&autres, 12), if autres.len() > 12 { "…" } else { "" }), autres.len()));
     }

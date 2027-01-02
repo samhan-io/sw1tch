@@ -7,6 +7,7 @@ use crate::convertir::niveau;
 use crate::modele::*;
 use crate::pdf::{self, date_lisible};
 use crate::{compare, fgt_fgt, fortios, vdom, Options, Resultat};
+use std::collections::HashSet;
 
 pub use crate::pdf::{Bloc, Partie};
 
@@ -100,19 +101,18 @@ fn parties(r: &Resultat) -> Vec<Partie> {
     let a_regler: Vec<&Trace> = r.trace.iter().filter(|t| t.a_regler()).collect();
     let mut o = vec![];
 
-    o.push(Partie {
-        saut: true,
-        ..partie("Bilan", vec![
-            Bloc::Texte(format!("État : {}.", etat(r.etat()))),
-            mesures(&[
-                ("Règles", s.rules), ("Règles reprises", s.ok), ("Règles à vérifier", s.check), ("Règles à traiter à la main", s.manual),
-                ("Adresses et groupes", s.addr), ("Services et groupes", s.svc), ("Règles de NAT", s.nats), ("Routes", s.routes), ("Interfaces", s.ifaces), ("Tunnels VPN", s.tunnels),
-                ("Risques", r.risques().count()), ("À régler avant la mise en production", a_regler.len()), ("Règles actives avec un accès élargi", r.ouvertes()),
-                ("Accès élargis sans explication", r.elargis()), ("Blocages perdus", r.blocages_perdus()), ("Interfaces sans port valable", r.ports_fautifs()),
-                ("Écarts de contre-vérification sans explication", r.ecarts()), ("Points d'attention à traiter à la main", points("manual")), ("Points d'attention à vérifier", points("verify")),
-            ]),
-        ])
-    });
+    let mut nombres = vec![("Règles", s.rules)];
+    if r.ir.six.is_some() {
+        nombres.push(("Dont règles IPv6", s.rules6));
+    }
+    nombres.extend([
+        ("Règles reprises", s.ok), ("Règles à vérifier", s.check), ("Règles à traiter à la main", s.manual),
+        ("Adresses et groupes", s.addr), ("Services et groupes", s.svc), ("Règles de NAT", s.nats), ("Routes", s.routes), ("Interfaces", s.ifaces), ("Tunnels VPN", s.tunnels),
+        ("Risques", r.risques().count()), ("À régler avant la mise en production", a_regler.len()), ("Règles actives avec un accès élargi", r.ouvertes()),
+        ("Accès élargis sans explication", r.elargis()), ("Blocages perdus", r.blocages_perdus()), ("Interfaces sans port valable", r.ports_fautifs()),
+        ("Écarts de contre-vérification sans explication", r.ecarts()), ("Points d'attention à traiter à la main", points("manual")), ("Points d'attention à vérifier", points("verify")),
+    ]);
+    o.push(Partie { saut: true, ..partie("Bilan", vec![Bloc::Texte(format!("État : {}.", etat(r.etat()))), mesures(&nombres)]) });
 
     // Un accès élargi ou un blocage perdu est un risque, même quand il est porté par une règle.
     let mut dangers = risques(r.risques());
@@ -159,6 +159,7 @@ fn parties(r: &Resultat) -> Vec<Partie> {
     }
 
     o.push(partie("Contre-vérification", match &r.verif {
+        None if r.ir.six.is_some() => vec![Bloc::Texte("Aucune règle IPv4 : aucun flux d'essai IPv4 rejoué.".into())],
         None => vec![Bloc::Texte("Aucune règle : aucun flux d'essai rejoué.".into())],
         Some(v) => {
             let mut b = vec![Bloc::Texte(format!("La conf produite a été relue. {} flux d'essai ont été rejoués des deux côtés, {} ont la même issue. Pour le NAT : {} flux, {} de même issue. Ces essais ne couvrent pas tous les cas.", v.n, v.same, v.nat_n, v.nat_same))];
@@ -177,6 +178,29 @@ fn parties(r: &Resultat) -> Vec<Partie> {
             b
         }
     }));
+    if let (Some(six), Some(p)) = (&r.ir.six, o.last_mut()) {
+        // Un écart annoncé n'est pas recompté par le contrôle : il se lit ici.
+        let ids: HashSet<String> = six.rules.iter().map(crate::six::Regle6::id).collect();
+        let lignes: Vec<&Trace> = r.trace.iter().filter(|t| ids.contains(&t.de)).collect();
+        let nb = |f: &dyn Fn(&Trace) -> bool| lignes.iter().filter(|t| f(t)).count();
+        let absente = |t: &Trace| t.vers == "Non écrite";
+        let non_ecrites = nb(&absente);
+        let pertes: Vec<String> = [
+            ("non écrites", non_ecrites), ("avec un accès élargi", nb(&|t| t.off && !absente(t) && t.effet == "Accès élargi")), ("dont le blocage est absent ou incomplet", nb(&|t| t.off && !absente(t) && t.effet.starts_with("Blocage"))), ("écrites mais coupées", nb(&|t| t.off && !absente(t) && t.effet == "Flux coupé")),
+        ].iter().filter(|x| x.1 > 0).map(|(m, n)| format!("Règles IPv6 {m} : {n}.")).collect();
+        let n = s.ecarts6;
+        let rejeu = if n > 0 {
+            format!("La partie IPv6 a été contrôlée à part : {n} écart(s) que rien n'annonce, à lire dans les risques et les points d'attention.")
+        } else if non_ecrites > 0 && non_ecrites == lignes.len() {
+            "Aucune règle IPv6 n'est écrite : il n'y a rien à rejouer.".into()
+        } else if pertes.is_empty() {
+            "Les règles IPv6 ont été rejouées à part : aucun écart.".into()
+        } else {
+            "Les règles IPv6 ont été rejouées à part : aucun autre écart que ceux annoncés ci-dessous.".into()
+        };
+        p.blocs.extend([Bloc::SousTitre("IPv6".into()), Bloc::Texte(rejeu)]);
+        p.blocs.extend(pertes.into_iter().map(Bloc::Texte));
+    }
 
     let mut autres: Vec<&Point> = r.ir.issues.iter().filter(|p| !p.msg.starts_with(RISQUE)).collect();
     autres.sort_by_key(|p| match p.sev { "manual" => 0, "verify" => 1, _ => 2 });

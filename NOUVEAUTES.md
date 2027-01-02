@@ -1,5 +1,25 @@
 # Nouveautés
 
+## À venir
+
+**IPv6, premier lot**
+
+- Depuis Stormshield, FortiGate, Palo Alto, pfSense et OPNsense vers FortiGate, et de FortiGate vers Stormshield : adresses d'interface fixes, objets, groupes mixtes, services ICMPv6, règles de filtrage et routes statiques.
+- Les anciennes tables `policy6` et `consolidated` de FortiOS sont lues.
+- Vers FortiGate, il faut FortiOS 6.4 ou plus. En dessous, rien n'est écrit en IPv6 et chaque règle perdue est signalée.
+- Vers Stormshield, les règles IPv6 passent en tête, suivies de deux blocages. Les numéros des règles IPv4 sont donc décalés. IPv6 est à activer à la main sur le boîtier.
+- Si la source a IPv6 coupé, aucune autorisation IPv6 n'est écrite. Si sw1tch ne sait pas, les règles « any vers any » ne sont pas étendues à IPv6. Une règle propre à IPv6 dans ce cas n'est pas écrite du tout, et le rapport la nomme.
+- La conf écrite est relue et rejouée en IPv6. La comparaison signale tout écart IPv6. Une retouche qui changerait la partie IPv6 est refusée.
+- Restent signalés : NAT IPv6, tunnels en IPv6, DHCPv6, annonces de routeur, routage dynamique, SD-WAN, accès d'administration et adresses `fe80`.
+- Jamais essayé sur un équipement réel en IPv6. Un `any` de Stormshield est supposé valoir aussi pour IPv6.
+
+**Corrections**
+
+- Une politique FortiGate qui ne visait qu'IPv6 devenait une règle IPv4 « any vers any ». Elle était annoncée « ACCÈS ÉLARGI ».
+- Un service `PING6` faisait passer les services d'une règle à `any`. C'était annoncé aussi.
+- pfSense et OPNsense : une règle ou un NAT qui excluait une adresse IPv6 s'ouvrait à tout l'IPv4, sans message. L'autorisation n'est plus ouverte, le NAT n'est plus repris, et le rapport le dit.
+- pfSense et OPNsense : une règle ou un NAT qui excluait à la fois un alias vide et une adresse s'appliquait à tout le monde, sans message. L'adresse reste maintenant exclue, et le rapport nomme l'alias vide.
+
 ## 0.5.0 (2 janvier 2027)
 
 **Retouches**

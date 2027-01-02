@@ -352,7 +352,28 @@ fn ligne_de_correspondance_incomplete_garde_adresse_et_cote_lus() {
 fn ipv6_et_ports_libres_signales() {
     let r = vers_sns(&[e("port1", "set ip 10.0.1.1 255.255.255.0;config ipv6;set ip6-address 2001:db8::1/64;end"), e("port9", "set status down")]);
     let l = |x: &str| r.ir.issues.iter().any(|i| i.msg.contains(x));
-    assert!(l("IPv6 non reprises : port1") && l("port9 (désactivé)"));
+    assert!(!l("IPv6 non reprises") && l("port9 (désactivé)"), "{:?}", r.ir.issues);
+    contient(ifs(&r), &["CONFIG NETWORK INTERFACE IPV6 ADDRESS ADD ifname=ethernet1 address=2001:db8::1 mask=64"]);
+}
+#[test]
+fn adresses_ipv6_d_un_fortigate() {
+    let r = vers_sns(&[
+        e("port1", "set ip 10.0.1.1 255.255.255.0;config ipv6;set ip6-address 2001:db8::1/64;set ip6-send-adv enable;config ip6-extra-addr;edit 2001:db8:1::1/64;next;edit fe80::1/64;next;end;end"),
+        e("port2", "config ipv6;set ip6-mode dhcp;set ip6-address 2001:db8:9::1/64;end"), e("port3", "config ipv6;set autoconf enable;end"), e("port4", "config ipv6;set ip6-mode delegated;set ip6-subnet ::1:0:0:0:1/64;end"),
+        e("port5", "config ipv6;set ip6-address ::/0;end"),
+    ]);
+    let six = r.ir.six.as_ref().unwrap();
+    let i = |n: &str| six.ifaces.get(n).unwrap();
+    assert_eq!(i("port1").adresses.iter().map(|x| x.1).collect::<Vec<_>>(), [64, 64]);
+    assert!(i("port1").auto.is_none() && i("port1").notes.iter().any(|n| n.contains("fe80::1")) && i("port1").notes.iter().any(|n| n.contains("RA")));
+    for (n, a) in [("port2", "DHCPv6"), ("port3", "SLAAC"), ("port4", "préfixe délégué")] {
+        assert!(i(n).auto.as_deref() == Some(a) && i(n).adresses.is_empty(), "{n}");
+    }
+    assert!(i("port4").notes.iter().any(|n| n.contains("ip6-subnet")) && !six.ifaces.has("port5"));
+    // Une adresse de lien local seule, ou des réglages d'usine : pas d'IPv6 à convertir.
+    for c in ["config ipv6;set ip6-address fe80::1/64;end", "config ipv6;set ip6-address ::/0;set ip6-send-adv enable;end"] {
+        assert!(vers_sns(&[e("port1", &format!("set ip 10.0.1.1 255.255.255.0;{c}"))]).ir.six.is_none(), "{c}");
+    }
 }
 
 /* ---------- ce qui ne peut pas être créé ---------- */

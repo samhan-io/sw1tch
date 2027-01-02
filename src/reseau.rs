@@ -461,13 +461,21 @@ fn remplacer_iface(ir: &mut Ir, de: &str, vers: &str) {
             *x = vers.into();
         }
     };
-    for r in ir.rules.iter_mut().chain(ir.nats.iter_mut()) {
+    for r in ir.rules.iter_mut().chain(ir.nats.iter_mut()).chain(ir.six.iter_mut().flat_map(|x| x.rules.iter_mut()).map(|r| &mut r.base)) {
         r.sif.iter_mut().chain(r.dif.iter_mut()).for_each(change);
         if r.to_src.as_deref().and_then(|t| t.strip_prefix("@if:")) == Some(de) {
             r.to_src = Some(format!("@if:{vers}"));
         }
     }
     ir.routes.iter_mut().chain(&mut ir.routes_perdues).for_each(|r| change(&mut r.ifc));
+    if let Some(six) = &mut ir.six {
+        six.routes.iter_mut().for_each(|r| change(&mut r.ifc));
+        let mut l = Carte::new();
+        for (n, i) in six.ifaces.iter() {
+            l.set(if n == de { vers } else { n }, i.clone());
+        }
+        six.ifaces = l;
+    }
     ir.tunnels.iter_mut().for_each(|t| change(&mut t.ifc));
     ir.multicast.iter_mut().for_each(|m| { change(&mut m.de); change(&mut m.vers); });
     ir.sdwan.renommer(change);
@@ -732,7 +740,7 @@ fn ports_en_pont(ir: &mut Ir) {
     for (pont, membres) in &ponts {
         let externes: Vec<String> = membres.iter().filter(|m| ir.est_wan(m)).cloned().collect();
         // Un NAT signalé « manual » serait abandonné : il reste, avec un avertissement.
-        for (r, sev) in ir.rules.iter_mut().map(|r| (r, "manual")).chain(ir.nats.iter_mut().map(|r| (r, "verify"))) {
+        for (r, sev) in ir.rules.iter_mut().map(|r| (r, "manual")).chain(ir.nats.iter_mut().map(|r| (r, "verify"))).chain(ir.six.iter_mut().flat_map(|x| x.rules.iter_mut()).map(|r| &mut r.base).map(|r| (r, "manual"))) {
             for l in [&mut r.sif, &mut r.dif] {
                 let vus: Vec<String> = l.iter().filter(|n| membres.contains(n)).cloned().collect();
                 if vus.is_empty() {
@@ -756,6 +764,10 @@ fn ports_en_pont(ir: &mut Ir) {
         let mut p = vec![];
         for r in ir.routes.iter_mut().filter(|r| membres.contains(&r.ifc)) {
             p.push(point("verify", format!("Route {}/{}", n2ip(r.net), r.len), format!("Le port « {} » fait partie du pont « {pont} » : la route sort par ce pont.", r.ifc)));
+            r.ifc = pont.clone();
+        }
+        for r in ir.six.iter_mut().flat_map(|x| x.routes.iter_mut()).filter(|r| membres.contains(&r.ifc)) {
+            p.push(point("verify", format!("Route {}/{}", crate::six::texte6(r.net), r.len), format!("Le port « {} » fait partie du pont « {pont} » : la route sort par ce pont.", r.ifc)));
             r.ifc = pont.clone();
         }
         for t in ir.tunnels.iter_mut().filter(|t| membres.contains(&t.ifc)) {
@@ -810,7 +822,7 @@ pub fn absentes(ir: &mut Ir, fgt: bool) {
     if manque.is_empty() {
         return;
     }
-    for r in ir.rules.iter_mut().chain(&mut ir.nats) {
+    for r in ir.rules.iter_mut().chain(&mut ir.nats).chain(ir.six.iter_mut().flat_map(|x| x.rules.iter_mut()).map(|r| &mut r.base)) {
         for n in uniq(r.sif.iter().chain(&r.dif).filter(|n| manque.contains_key(*n)).cloned()) {
             let m = format!("Interface « {n} » {} : la créer ou la corriger avant l'import, sinon cette règle sera refusée.", manque[&n]);
             // Refusé à l'import, un blocage laisse passer ce qu'il arrêtait.
@@ -825,6 +837,11 @@ pub fn absentes(ir: &mut Ir, fgt: bool) {
     for r in ir.routes.iter().filter(|r| !r.blackhole) {
         if let Some((n, m)) = ir.route_if(r).and_then(|n| manque.get_key_value(&n)) {
             p.push(point("manual", format!("Route {}/{}", n2ip(r.net), r.len), format!("Sort par « {n} », interface {m} : la corriger avant l'import.")));
+        }
+    }
+    for r in ir.six.iter().flat_map(|x| &x.routes).filter(|r| !r.blackhole) {
+        if let Some((n, m)) = manque.get_key_value(&r.ifc) {
+            p.push(point("manual", format!("Route {}/{}", crate::six::texte6(r.net), r.len), format!("Sort par « {n} », interface {m} : la corriger avant l'import.")));
         }
     }
     ir.issues.extend(p);

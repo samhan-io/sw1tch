@@ -46,6 +46,7 @@ pub mod routage_bird;
 pub mod routage_fgt;
 pub mod sdwan;
 pub mod serveur;
+pub(crate) mod six;
 pub mod utilisateurs;
 pub mod vdom;
 pub mod verif;

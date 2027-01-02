@@ -63,6 +63,7 @@ nav:
       - Palo Alto vers FortiGate: pare-feu/palo-alto.md
       - Interfaces et ports de la cible: pare-feu/interfaces.md
       - NAT: pare-feu/nat.md
+      - IPv6: pare-feu/ipv6.md
       - IPsec: pare-feu/ipsec.md
       - Accès distant (VPN SSL): pare-feu/acces-distant.md
       - BGP et OSPF: pare-feu/bgp-ospf.md

@@ -34,6 +34,7 @@ sw1tch convertir exemples/fortigate.txt --politique 5 --sns 4.3 --sortie resulta
 | Politiques | Numéro de politique au choix |
 | [NAT](nat.md) | VIP et pools |
 | Routes statiques | |
+| [IPv6](ipv6.md) | Adresses, objets, règles et routes statiques. Les règles IPv6 passent en tête |
 | [Interfaces](interfaces.md) | Zones remplacées par leurs interfaces, jamais par `any` |
 | [IPsec](ipsec.md) | Écrit dans la politique VPN n° 9 |
 | [BGP et OSPF](bgp-ospf.md) | Syntaxe BIRD |
@@ -42,7 +43,7 @@ sw1tch convertir exemples/fortigate.txt --politique 5 --sns 4.3 --sortie resulta
 
 ## Ce qui ne l'est pas
 
-Tunnels IPsec par politique, VPN IPsec pour postes nomades, plannings, profils de sécurité, IPv6, accès d'administration sur les interfaces, NAT central (`central-nat`), Internet Service. Pour le VPN SSL, voir [Accès distant](acces-distant.md). Une section non reprise est nommée dans « Points d'attention ».
+Tunnels IPsec par politique, VPN IPsec pour postes nomades, plannings, profils de sécurité, accès d'administration sur les interfaces, NAT central (`central-nat`), Internet Service, et en [IPv6](ipv6.md) le NAT, les tunnels, DHCPv6 ou le routage dynamique. Pour le VPN SSL, voir [Accès distant](acces-distant.md). Une section non reprise est nommée dans « Points d'attention ».
 
 ## Plusieurs VDOM
 

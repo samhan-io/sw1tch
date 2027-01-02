@@ -9,7 +9,7 @@ use std::collections::HashMap;
 type Champs = HashMap<String, String>;
 
 /// Champs d'une ligne CSV.
-fn csv_ligne(l: &str, d: char) -> Vec<String> {
+pub(crate) fn csv_ligne(l: &str, d: char) -> Vec<String> {
     let (mut o, mut c, mut q) = (vec![], String::new(), false);
     let mut it = l.chars().peekable();
     while let Some(x) = it.next() {
@@ -67,7 +67,7 @@ pub(crate) fn cles_valeurs(s: &str) -> Champs {
     o
 }
 /// Commande CLI sans ses paramètres : `OBJECT HOST NEW`.
-fn commande(s: &str) -> String {
+pub(crate) fn commande(s: &str) -> String {
     let c: Vec<char> = s.chars().collect();
     let mut fin = c.len();
     for i in 0..c.len() {
@@ -121,7 +121,7 @@ fn usuels() -> Vec<(&'static str, Vec<Atom>)> {
 
 impl Ir {
     fn ip_v6(&mut self, n: &str) {
-        self.addr.set(n, Addr::new(n, Genre::Bad("objet IPv6 seul".into()), ""));
+        self.addr.set(n, Addr::new(n, Genre::Bad(crate::six::ADRESSE_V6.into()), ""));
     }
     fn plage(&mut self, n: &str, iv: Option<Iv>, comment: &str, dynamique: bool) {
         match iv {
@@ -150,7 +150,7 @@ impl Ir {
         };
         self.svc.set(n, s);
     }
-    fn voir_iface(&mut self, n: &str) {
+    pub(crate) fn voir_iface(&mut self, n: &str) {
         if !n.is_empty() && !n.eq_ignore_ascii_case("any") && !n.eq_ignore_ascii_case("all") && !self.ifaces.has(n) {
             self.ifaces.set(n, Iface { name: n.into(), wan: a_prefixe(n, &["out", "wan", "internet"]), ..Default::default() });
         }
@@ -326,6 +326,8 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     let (mut delim, mut ignorees, mut inconnues) = (',', 0, Ens::new());
     let mut ini: Vec<(String, Champs)> = vec![];
     let mut dans_ini = false;
+    // État d'IPv6 dans le fichier réseau, rendu comme la commande qui le règle.
+    let mut etat_six = None;
     let mut comptes = crate::utilisateurs::Lecture::default();
     let mut distant = crate::acces::Lecture::default();
     for ligne in texte.split('\n') {
@@ -383,6 +385,9 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
                 continue;
             }
         }
+        if let Some((_, v)) = l.split_once('=').filter(|(k, _)| k.trim().eq_ignore_ascii_case("ipv6state")) {
+            etat_six = Some(if ["0", "off"].contains(&valeur_ini(v).to_lowercase().as_str()) { "NETWORK IPV6 STATE OFF" } else { "NETWORK IPV6 STATE ON" });
+        }
         if let Some(h) = &entete {
             let o: Champs = h.iter().cloned().zip(csv_ligne(l, delim)).filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k, v.trim().to_string())).collect();
             if !champ(&o, "action").is_empty() || !champ(&o, "srctarget").is_empty() {
@@ -411,8 +416,10 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     let mut slots = Ens::new();
     let (mut routes, mut ignorees_cli, mut position): (Vec<Champs>, usize, bool) = (vec![], 0, false);
     let mut ipsec = Ipsec::default();
+    // Interfaces qui ont une adresse IPv6, et si elle est fixe.
+    let mut seizes: Vec<(String, bool)> = vec![];
     let mut services = reseau::Sns::default();
-    for c in cli {
+    for &c in &cli {
         let o = cles_valeurs(c);
         let v = |k| champ(&o, k);
         let (n, com) = (v("name"), v("comment"));
@@ -453,9 +460,13 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
             }
             "NETWORK ROUTE ADD" => routes.push(o),
             "NETWORK DEFAULTROUTE SET" => {
-                if v("type") != "ipv6" && !n.is_empty() {
+                if !v("type").eq_ignore_ascii_case("ipv6") && !n.is_empty() {
                     routes.push([("remote", "any"), ("gateway", n)].map(|(a, b)| (a.to_string(), b.to_string())).into());
                 }
+            }
+            "NETWORK INTERFACE IPV6 ADDRESS ADD" if !v("ifname").is_empty() => {
+                seizes.push((v("ifname").into(), crate::six::lit_sns::fixe(v("address"), v("mask"), v("eui64") == "1")));
+                ignorees_cli += 1;
             }
             h @ ("NETWORK INTERFACE CREATE" | "NETWORK INTERFACE UPDATE") if !v("ifname").is_empty() => {
                 // UPDATE ne change pas les adresses : c'est ADDRESS ADD.
@@ -554,6 +565,14 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
         }
     }
     routes.iter().for_each(|o| ir.voir_iface(champ(o, "interface")));
+    for (n, _) in seizes.iter_mut() {
+        *n = noms.iter().find(|(_, u)| u.eq_ignore_ascii_case(n)).or_else(|| noms.iter().find(|(s, _)| s.eq_ignore_ascii_case(n))).map_or(n.clone(), |x| x.1.clone());
+        ir.voir_iface(n);
+    }
+    for (k, (_, c)) in ini.iter().enumerate() {
+        let fixe = |x: String| crate::six::lit_sns::fixe(champ(c, &format!("ipv6address{x}")), champ(c, &format!("ipv6mask{x}")), champ(c, "eui64") == "1");
+        seizes.push((nom_usage(&ini, k), fixe(String::new()) || (1..64).any(|x| fixe(x.to_string()))));
+    }
     // BIRD cite les noms système : les montrer pour que l'utilisateur donne leur équivalent.
     for n in crate::routage_bird::interfaces_citees(&bird) {
         if !ir.ifaces.values().any(|i| i.name.eq_ignore_ascii_case(&n) || i.alias.eq_ignore_ascii_case(&n)) {
@@ -603,9 +622,14 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     comptes.finir(&mut ir);
     distant.finir(&mut ir);
     crate::routage_bird::lire(&mut ir, &bird);
+    // Sans aucune adresse IPv4, l'adresse du pare-feu sur ces interfaces est connue, en IPv6.
+    let seules: Vec<String> = seizes.into_iter().filter(|x| x.1).map(|x| x.0).filter(|n| ir.ifaces.get(n).is_some_and(|i| i.ip.is_none() && !i.dhcp && i.pppoe.is_none())).collect();
     for o in &regles {
-        regle(&mut ir, o);
+        regle(&mut ir, o, &seules);
     }
+    let ifaces: Vec<(String, Champs)> = (0..ini.len()).map(|k| (nom_usage(&ini, k), ini[k].1.clone())).collect();
+    let commandes: Vec<&str> = etat_six.into_iter().chain(cli.iter().copied()).collect();
+    crate::six::lit_sns::lire(&mut ir, &commandes, &csv, &ifaces);
     let dy: Vec<String> = ir.addr.values().filter(|o| o.dynamique && !o.bad()).map(|o| o.name.clone()).collect();
     for n in dy {
         ir.point("info", format!("Objet {n}"), "Résolution DNS dynamique : converti avec son adresse IP actuelle.");
@@ -928,8 +952,8 @@ impl Ipsec {
 }
 
 /// Adresse du pare-feu reçue de l'opérateur (DHCP, PPPoE) : inconnue ici, elle ne doit jamais devenir « any ».
-fn adresse_dynamique(ir: &Ir, r: &mut Regle) {
-    let absente = |n: &String| !ir.addr.has(n) && !ir.agrp.has(n) && iface_fw(n).is_some_and(|i| i.eq_ignore_ascii_case("all") || ir.ifaces.get(i).is_some_and(|i| i.ip.is_none()));
+fn adresse_dynamique(ir: &Ir, r: &mut Regle, seules: &[String]) {
+    let absente = |n: &String| !ir.addr.has(n) && !ir.agrp.has(n) && iface_fw(n).filter(|i| !seules.iter().any(|s| s == i)).is_some_and(|i| i.eq_ignore_ascii_case("all") || ir.ifaces.get(i).is_some_and(|i| i.ip.is_none()));
     for (l, neg, quoi, bout) in [(&mut r.dst, r.dst_neg, "vers", "destination"), (&mut r.src, r.src_neg, "depuis", "source")] {
         let noms: Vec<String> = l.iter().filter(|n| absente(n)).cloned().collect();
         if noms.is_empty() || neg || !r.pass {
@@ -946,7 +970,7 @@ fn adresse_dynamique(ir: &Ir, r: &mut Regle) {
     }
 }
 
-fn regle(ir: &mut Ir, o: &Champs) {
+fn regle(ir: &mut Ir, o: &Champs, seules: &[String]) {
     let v = |k: &str| champ(o, k);
     let nat = v("type").to_lowercase().contains("nat") || v("action") == "nat";
     let mut r = Regle { name: v("rulename").into(), comment: v("comment").into(), ..Default::default() };
@@ -986,7 +1010,8 @@ fn regle(ir: &mut Ir, o: &Champs) {
     r.log = ["log", "minor", "major"].contains(&v("loglevel"));
 
     let pr = if v("ipproto").is_empty() { "any".into() } else { v("ipproto").to_lowercase() };
-    let pn = proto(&pr).or_else(|| ir.svc.get(&pr).and_then(|s| s.atoms.as_ref()).filter(|a| a.len() == 1).map(|a| a[0].p)).filter(|&p| p != 0);
+    let icmp6 = ["icmpv6", "ipv6-icmp", "icmp6", "58"].contains(&pr.as_str());
+    let pn = icmp6.then_some(crate::six::ICMP6).or_else(|| proto(&pr)).or_else(|| ir.svc.get(&pr).and_then(|s| s.atoms.as_ref()).filter(|a| a.len() == 1).map(|a| a[0].p)).filter(|&p| p != 0);
     let op = if v("dstportop").is_empty() { "eq".into() } else { v("dstportop").to_lowercase() };
     r.svc = liste(o.get("dstport"));
     if r.svc.iter().any(|x| x.eq_ignore_ascii_case("any")) {
@@ -996,18 +1021,19 @@ fn regle(ir: &mut Ir, o: &Champs) {
     if tous && pr != "any" {
         match pn {
             None => r.flag("manual", format!("Protocole IP « {pr} » inconnu.")),
-            Some(1) => {
+            Some(p @ (1 | crate::six::ICMP6)) => {
+                let (court, dit) = if p == 1 { ("icmp", "ICMP") } else { ("icmp6", "ICMPv6") };
                 let t = v("icmptype");
                 let x = num(t).filter(|&x| x >= 0);
                 if !t.is_empty() && x.is_none() {
-                    r.flag("manual", format!("Type ICMP « {t} » non reconnu : tout ICMP."));
+                    r.flag("manual", format!("Type {dit} « {t} » non reconnu : tout {dit}."));
                 }
                 r.svc = vec![match x {
-                    Some(x) => ir.nouveau_svc(&format!("icmp_type_{t}"), vec![Atom::new(1, x, x)]),
-                    None => ir.nouveau_svc("icmp_all", vec![Atom::new(1, 0, 255)]),
+                    Some(x) => ir.nouveau_svc(&format!("{court}_type_{t}"), vec![Atom::new(p, x, x)]),
+                    None => ir.nouveau_svc(&format!("{court}_all"), vec![Atom::new(p, 0, 255)]),
                 }];
                 if !v("icmpcode").is_empty() {
-                    r.flag("manual", "Code ICMP précis non repris.");
+                    r.flag("manual", format!("Code {dit} précis non repris."));
                 }
             }
             Some(p @ (6 | 17)) => r.svc = vec![ir.nouveau_svc(&format!("{pr}_all"), vec![Atom::new(p, 1, 65535)])],
@@ -1141,6 +1167,6 @@ fn regle(ir: &mut Ir, o: &Champs) {
     if pose("qosid") {
         r.flag("info", "QoS non reprise.");
     }
-    adresse_dynamique(ir, &mut r);
+    adresse_dynamique(ir, &mut r, seules);
     ir.rules.push(r);
 }

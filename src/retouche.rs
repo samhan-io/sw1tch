@@ -10,6 +10,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::retouche_flux::{mesurer, Mesure, Vu};
+use crate::six;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const MAX_OPS: usize = 5000;
@@ -365,6 +366,10 @@ fn usages(ir: &Ir, canon: impl Fn(bool, &str) -> String) -> HashMap<Cle, usize> 
     let o = std::cell::RefCell::new(HashMap::new());
     let plus = |s: bool, n: &str| *o.borrow_mut().entry((s, canon(s, n))).or_insert(0) += 1;
     citer(&mut ir.clone(), |s, l| l.iter().for_each(|n| plus(s, n)), |s, n| plus(s, n));
+    for r in ir.six.iter().flat_map(|x| &x.rules) {
+        r.src.iter().chain(&r.dst).for_each(|n| plus(false, n));
+        r.base.svc.iter().for_each(|n| plus(true, n));
+    }
     o.into_inner()
 }
 
@@ -509,18 +514,56 @@ fn texte_addr(a: &Addr) -> String {
 const SURS: &[&str] = &["name", "comment", "log"];
 const SURS_ETAT: &[&str] = &["name", "comment", "log", "on"];
 const SAUF_IF: &[&str] = &["name", "comment", "log", "on", "pass", "src", "dst", "svc"];
+const DOUBLE: &[&str] = &["name", "comment", "log", "src", "dst"];
+const REGLE_DOUBLE: &str = "Cette règle vaut aussi en IPv6 : son état, son action, ses services et ses interfaces sont communs aux deux parties, et la partie IPv6 ne se retouche pas.";
+const CITE_V6: &str = "la partie IPv6 de la conf s'en sert, et elle ne se retouche pas";
 struct Verrous {
     nat: HashSet<usize>,
     ids: HashMap<String, usize>,
+    /// Règles qui ont aussi une partie IPv6.
+    doubles: HashSet<usize>,
+}
+/// Noms que la partie IPv6 définit ou cite, groupes ouverts, en minuscules. Vrai : service.
+fn cites_v6(ir: &Ir) -> HashSet<Cle> {
+    fn rec(ir: &Ir, x: &six::Ir6, svc: bool, n: &str, o: &mut HashSet<Cle>) {
+        if !o.insert((svc, n.to_lowercase())) {
+            return;
+        }
+        let g = if svc { [&x.sgrp, &ir.sgrp] } else { [&x.agrp, &ir.agrp] };
+        g.iter().filter_map(|g| g.get(n)).flat_map(|g| &g.members).for_each(|m| rec(ir, x, svc, m, o));
+    }
+    let mut o = HashSet::new();
+    let Some(x) = ir.six.as_deref() else { return o };
+    for r in &x.rules {
+        r.src.iter().chain(&r.dst).for_each(|n| rec(ir, x, false, n, &mut o));
+        r.base.svc.iter().for_each(|n| rec(ir, x, true, n, &mut o));
+    }
+    x.addr.keys().chain(x.agrp.keys()).for_each(|n| rec(ir, x, false, n, &mut o));
+    x.svc.keys().chain(x.sgrp.keys()).for_each(|n| rec(ir, x, true, n, &mut o));
+    o
 }
 impl Verrous {
     fn new(ir: &Ir) -> Self {
         let mut ids = HashMap::new();
         ir.rules.iter().for_each(|r| *ids.entry(r.id.clone()).or_insert(0) += 1);
-        Verrous { nat: ir.nats.iter().filter(|n| !n.keep).filter_map(|n| n.regle).collect(), ids }
+        let six: HashSet<&str> = ir.six.iter().flat_map(|x| &x.rules).map(|r| r.base.id.as_str()).collect();
+        // Une politique FortiGate découpée (« 3a », « 3b ») n'a qu'une partie IPv6, « 3 ».
+        let double = |id: &str| !six.is_empty() && (six.contains(id) || (ir.fgt && six.contains(id.trim_end_matches(|c: char| c.is_ascii_lowercase()))));
+        Verrous { doubles: ir.rules.iter().enumerate().filter(|x| double(&x.1.id)).map(|x| x.0).collect(), nat: ir.nats.iter().filter(|n| !n.keep).filter_map(|n| n.regle).collect(), ids }
     }
     /// Champs encore permis, et pourquoi pas les autres. `None` : tout se modifie.
     fn de(&self, ir: &Ir, k: usize) -> Option<(&'static [&'static str], &'static str)> {
+        let l = self.en_v4(ir, k);
+        if !self.doubles.contains(&k) {
+            return l;
+        }
+        Some(match l {
+            Some((SURS, m)) => (SURS, m),
+            Some((l, _)) if !l.contains(&"src") => (SURS, REGLE_DOUBLE),
+            _ => (DOUBLE, REGLE_DOUBLE),
+        })
+    }
+    fn en_v4(&self, ir: &Ir, k: usize) -> Option<(&'static [&'static str], &'static str)> {
         let r = &ir.rules[k];
         let id = r.id.as_str();
         let part_fgt = ir.fgt && id.ends_with(|c: char| c.is_ascii_lowercase()) && chiffres(&id[..id.len() - 1]);
@@ -598,12 +641,14 @@ struct Moteur {
     crees: HashSet<Cle>,
     /// Noms cités sans être définis : les donner à un objet changerait ce que ces citations visent.
     perdus: HashSet<Cle>,
+    /// Noms de la partie IPv6, en minuscules.
+    six: HashSet<Cle>,
     verrous: Verrous,
 }
 impl Moteur {
     fn new(ir: Ir, vers_fgt: bool) -> Self {
         let cites = usages(&ir, |_, k| k.to_string());
-        let mut m = Moteur { perdus: HashSet::new(), verrous: Verrous::new(&ir), ir, vers_fgt, noms: HashMap::new(), par_nom: HashMap::new(), pris: HashMap::new(), doubles: HashSet::new(), vers: HashMap::new(), fusions: vec![], regles_renommees: BTreeMap::new(), touchees: BTreeMap::new(), crees: HashSet::new() };
+        let mut m = Moteur { perdus: HashSet::new(), six: cites_v6(&ir), verrous: Verrous::new(&ir), ir, vers_fgt, noms: HashMap::new(), par_nom: HashMap::new(), pris: HashMap::new(), doubles: HashSet::new(), vers: HashMap::new(), fusions: vec![], regles_renommees: BTreeMap::new(), touchees: BTreeMap::new(), crees: HashSet::new() };
         for s in [Sorte::Addr, Sorte::Agrp, Sorte::Svc, Sorte::Sgrp] {
             for k in m.cles(s) {
                 let c = (s.service(), k.clone());
@@ -670,6 +715,9 @@ impl Moteur {
         if reserve(k) {
             return Some("nom réservé, ou objet de l'équipement");
         }
+        if self.six.contains(&(s.service(), k.to_lowercase())) {
+            return Some(CITE_V6);
+        }
         match s {
             Sorte::Addr => self.ir.addr.get(k).and_then(|a| if a.fw { Some("objet de l'équipement") } else if a.bad() { Some("objet illisible, il n'est pas écrit") } else { None }),
             Sorte::Svc => self.ir.svc.get(k).and_then(|x| if x.auto { Some("service usuel, absent de la conf lue") } else if x.why.is_some() { Some("service illisible, il n'est pas écrit") } else { None }),
@@ -695,7 +743,7 @@ impl Moteur {
     }
 
     fn inconnu(&self, s: Sorte, n: &str) -> Result<(), String> {
-        if self.perdus.contains(&(s.service(), n.to_string())) { Err(format!("« {} » est déjà cité dans la conf, sans y être défini", cite(n))) } else { Ok(()) }
+        if self.perdus.contains(&(s.service(), n.to_string())) { Err(format!("« {} » est déjà cité dans la conf, sans y être défini", cite(n))) } else if self.six.contains(&(s.service(), n.to_lowercase())) { Err(format!("« {} » est déjà un nom de la partie IPv6", cite(n))) } else { Ok(()) }
     }
 
     /* ----- renommer ----- */
@@ -748,10 +796,25 @@ impl Moteur {
         let e = |n: &str| ecrit(Sorte::Regle, self.vers_fgt, n).to_lowercase();
         let v = e(n);
         self.ir.rules.iter().enumerate().any(|(k, r)| !sauf.contains(&k) && !r.name.is_empty() && e(&r.name) == v)
+            || self.ir.six.iter().flat_map(|x| &x.rules).any(|r| !r.base.name.is_empty() && e(&r.base.name) == v && !sauf.iter().any(|&k| self.jumelle(&self.ir.rules[k].id, &r.base.id)))
+    }
+    /// La règle IPv6 `six` est-elle l'autre partie de la règle `id` ?
+    fn jumelle(&self, id: &str, six: &str) -> bool {
+        id == six || (self.ir.fgt && id.trim_end_matches(|c: char| c.is_ascii_lowercase()) == six)
+    }
+    /// Nom, commentaire et journal de la partie IPv6 : ils suivent, et ne changent aucun flux.
+    fn suivre(&mut self, k: usize) {
+        let Some(mut x) = self.ir.six.take() else { return };
+        let r = &self.ir.rules[k];
+        for s in x.rules.iter_mut().map(|s| &mut s.base).filter(|s| self.jumelle(&r.id, &s.id)) {
+            (s.name, s.comment, s.log) = (r.name.clone(), r.comment.clone(), r.log);
+        }
+        self.ir.six = Some(x);
     }
     fn nommer_regle(&mut self, k: usize, n: &str) {
         self.regles_renommees.entry(k).or_insert(self.ir.rules[k].name.clone());
         self.ir.rules[k].name = n.into();
+        self.suivre(k);
     }
     fn renommer_regles(&mut self, l: &[(Sorte, &str, &str)]) -> Result<Vec<usize>, Refus> {
         let mut faits = vec![];
@@ -839,7 +902,7 @@ impl Moteur {
         }
         f.msg = format!("{} nom(s) changé(s).", f.change);
         if laisses > 0 {
-            f.msg += &format!(" {laisses} objet(s) de l'équipement ou illisible(s) laissé(s) tels quels.");
+            f.msg += &format!(" {laisses} objet(s) de l'équipement{} ou illisible(s) laissé(s) tels quels.", if self.ir.six.is_some() { ", cité(s) en IPv6" } else { "" });
         }
         f
     }
@@ -1021,6 +1084,9 @@ impl Moteur {
             }
         }
         f.msg = format!("{} nom(s) en trop fusionné(s).{}", f.change, perdus(&p));
+        if self.ir.six.is_some() {
+            f.msg += " Les objets et services cités en IPv6 sont laissés tels quels.";
+        }
         f
     }
 
@@ -1071,7 +1137,7 @@ impl Moteur {
                 }
                 let (mut nom, mut i) = (base.clone(), 2);
                 let s = if svc { Sorte::Svc } else { Sorte::Addr };
-                let libre = |n: &str| !self.par_nom.contains_key(&(svc, n.to_string())) && !self.perdus.contains(&(svc, n.to_string())) && self.pris.get(&self.place(s, "", n)).is_none_or(|l| l.is_empty())
+                let libre = |n: &str| !self.six.contains(&(svc, n.to_lowercase())) && !self.par_nom.contains_key(&(svc, n.to_string())) && !self.perdus.contains(&(svc, n.to_string())) && self.pris.get(&self.place(s, "", n)).is_none_or(|l| l.is_empty())
                     && !if svc { self.ir.svc.has(n) || self.ir.sgrp.has(n) } else { self.ir.addr.has(n) || self.ir.agrp.has(n) };
                 while !libre(&nom) {
                     nom = format!("{base}_{i}");
@@ -1113,7 +1179,11 @@ impl Moteur {
     }
     fn regle(&mut self, id: &str, c: &Champs) -> Result<Fait, Refus> {
         let rangs: Vec<usize> = (0..self.ir.rules.len()).filter(|&k| self.ir.rules[k].id == id).collect();
-        let Some(&k) = rangs.first() else { return Err(absent(Sorte::Regle, id)) };
+        let Some(&k) = rangs.first() else {
+            // Une règle qui ne vaut que pour IPv6 existe bien, mais pas ici.
+            let seule = self.ir.six.iter().flat_map(|x| &x.rules).any(|r| r.base.id == id || r.id() == id);
+            return Err(if seule { format!("la règle « {} » ne se retouche pas en IPv6", cite(id)).into() } else { absent(Sorte::Regle, id) });
+        };
         let avant = &self.ir.rules[k];
         let mut r = avant.clone();
         let (mut neufs, mut champs): (Vec<Neuf>, Vec<&'static str>) = (vec![], vec![]);
@@ -1186,6 +1256,10 @@ impl Moteur {
                 msg += &format!(" La négation de la {n} est gardée : « tout sauf » ces objets.");
             }
         }
+        let double = self.verrous.doubles.contains(&k);
+        if double && (champs.contains(&"src") || champs.contains(&"dst")) {
+            msg += " Partie IPv6 inchangée : seule la partie IPv4 de la règle change.";
+        }
         let vieux = self.ir.refs(avant);
         for ((svc, n), v) in neufs {
             msg += &format!(" Objet créé : {n}.");
@@ -1216,6 +1290,7 @@ impl Moteur {
             let t = self.touchees.entry(i).or_default();
             champs.iter().for_each(|c| if !t.contains(c) { t.push(c) });
         }
+        self.suivre(k);
         if champs.contains(&"on") {
             self.ir.nats.iter_mut().filter(|n| n.regle == Some(k)).for_each(|n| n.on = r.on);
         }
@@ -1378,7 +1453,7 @@ fn memes(a: &Ir, b: &Ir) -> bool {
 }
 
 /// Rejoue les opérations sur la conf lue. `vdoms` : ceux du fichier ; `choisi` : celui qui est converti.
-pub(crate) fn appliquer(ir: &mut Ir, ops: &[Op], vers_fgt: bool, vdoms: &[String], choisi: &str) -> Bilan {
+pub fn appliquer(ir: &mut Ir, ops: &[Op], vers_fgt: bool, vdoms: &[String], choisi: &str) -> Bilan {
     if ops.is_empty() {
         return Bilan::default();
     }
@@ -1386,7 +1461,7 @@ pub(crate) fn appliquer(ir: &mut Ir, ops: &[Op], vers_fgt: bool, vdoms: &[String
     let mut m = Moteur::new(avant.clone(), vers_fgt);
     let mut etats = m.jouer(ops, vdoms, choisi, false);
     let mut apres = m.poser();
-    if !memes(&m.ir, &apres) {
+    if !memes(&m.ir, &apres) || !six::compare::memes(&avant, &apres) {
         m = Moteur::new(avant.clone(), vers_fgt);
         etats = m.jouer(ops, vdoms, choisi, true);
         apres = m.poser();
@@ -1410,6 +1485,13 @@ pub(crate) fn appliquer(ir: &mut Ir, ops: &[Op], vers_fgt: bool, vdoms: &[String
         apres.touches.set(&id, t);
     }
     let mut points = vec![];
+    // Garde-fou : rien ci-dessus ne doit toucher à la partie IPv6.
+    if !six::compare::memes(&avant, &apres) {
+        points.push(point("manual", "Retouches", format!("{RISQUE}une retouche a changé la partie IPv6 de la conf. Reprendre la conversion sans elle.")));
+    }
+    for (k, _) in touchees.iter().filter(|x| m.verrous.doubles.contains(x.0)) {
+        points.push(point("verify", format!("Règle {}", apres.rules[*k].id), "Retouche : seule la partie IPv4 de cette règle change. Sa partie IPv6 garde sa source et sa destination d'origine."));
+    }
     for e in etats.iter().filter(|e| e.etat != "ok") {
         points.push(point("manual", lieu(e.i), format!("{} : {}", e.quoi, e.msg)));
     }

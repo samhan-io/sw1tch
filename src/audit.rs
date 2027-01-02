@@ -51,7 +51,14 @@ pub fn auditer(ir: &Ir) -> Vec<Constat> {
     for x in ir.rules.iter().filter(|x| !x.on) {
         dire("Désactivée", "info", &x.id, "Règle déjà désactivée dans la conf d'origine.".into());
     }
-    let (ua, us) = utilises(ir, false);
+    let (mut ua, us) = utilises(ir, false);
+    // Un objet cité par une règle IPv6 sert, même s'il n'a pas de partie IPv4.
+    let mut pile: Vec<&String> = ir.six.iter().flat_map(|x| &x.rules).flat_map(|r| r.src.iter().chain(&r.dst)).collect();
+    while let Some(n) = pile.pop() {
+        if ua.add(n) {
+            pile.extend(ir.agrp.get(n).iter().chain(&ir.six.as_ref().and_then(|x| x.agrp.get(n))).flat_map(|g| &g.members));
+        }
+    }
     let inutiles: Vec<String> = ir.addr.keys().chain(ir.agrp.keys()).filter(|n| !ua.has(n) && !implicite(n) && *n != "all")
         .chain(ir.svc.values().filter(|s| !s.auto && !us.has(&s.name) && s.name != "ALL").map(|s| &s.name))
         .chain(ir.sgrp.keys().filter(|n| !us.has(n))).cloned().collect();

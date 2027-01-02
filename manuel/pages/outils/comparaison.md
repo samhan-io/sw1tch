@@ -37,6 +37,7 @@ Les deux conversions doivent viser le même produit.
 ## Limites
 
 - Chaque règle changée est croisée avec toutes celles qui décident l'inverse. Une recherche arrêtée avant la fin est un risque signalé, avec le code 2.
+- Tout écart en [IPv6](../pare-feu/ipv6.md) est signalé.
 - Un critère perdu ou changé (horaire, pays, Internet Service, ZTNA, profil, groupe) est un risque, avec le code 2.
 - DHCP, routage dynamique, annuaires, VPN SSL, SD-WAN et multicast sont comparés par le texte des fichiers et les points d'attention. Depuis un FortiGate, les comptes et groupes cités par une règle sont comparés.
 - De FortiGate vers FortiGate, seules les règles `firewall policy` et leurs objets sont comparés par le sens. Une autre section de filtrage qui change est un risque signalé, avec le code 2.

@@ -5,6 +5,7 @@
 
 use crate::modele::*;
 use crate::outils::*;
+use crate::six::texte6;
 use std::collections::{HashMap, HashSet};
 
 /// Nom système d'un port Stormshield à partir de son nom d'usine.
@@ -74,7 +75,7 @@ pub fn connu(ir: &Ir, nom: &str, fgt: bool) -> bool {
 }
 /// Interfaces écrites sur la cible : un service ne peut s'appuyer que sur elles.
 pub fn reprises(ir: &Ir, fgt: bool) -> HashSet<String> {
-    let p = planifier(ir, fgt, &mut vec![]);
+    let p = planifier(ir, fgt, !ir.six.as_ref().is_some_and(|x| x.sans_ecriture), &mut vec![]);
     p.ports.iter().chain(&p.creees).filter(|i| i.refus.is_none()).map(|i| i.name.clone()).collect()
 }
 
@@ -85,8 +86,46 @@ struct Plan<'a> {
     creees: Vec<&'a Iface>,
 }
 
-fn planifier<'a>(ir: &'a Ir, fgt: bool, points: &mut Vec<Point>) -> Plan<'a> {
+/// Adresse de lien local : chaque équipement se donne la sienne.
+fn lien_local(n: u128) -> bool {
+    n >> 118 == 0xfe80 >> 6
+}
+/// Adresses IPv6 à écrire sur une interface. Vide sans partie IPv6.
+fn adresses6(ir: &Ir, n: &str) -> Vec<(u128, u8)> {
+    ir.six.as_ref().and_then(|x| x.ifaces.get(n)).map_or(vec![], |i| i.adresses.iter().copied().filter(|a| !lien_local(a.0)).collect())
+}
+/// Ce qui n'est pas écrit en IPv6, interface par interface. `six` : la cible reçoit-elle de l'IPv6 ?
+fn signaler6(ir: &Ir, p: &Plan, six: bool, points: &mut Vec<Point>) {
+    let Some(x) = &ir.six else { return };
+    let ecrites: HashSet<&str> = p.ports.iter().chain(&p.creees).filter(|i| i.refus.is_none()).map(|i| i.name.as_str()).collect();
+    let (mut perdues, mut locales) = (vec![], vec![]);
+    for (n, i) in x.ifaces.iter() {
+        if !adresses6(ir, n).is_empty() && !(six && ecrites.contains(n.as_str())) {
+            perdues.push(n.clone());
+        }
+        if i.adresses.iter().any(|a| lien_local(a.0)) {
+            locales.push(n.clone());
+        }
+        if let Some(a) = &i.auto {
+            points.push(point("manual", format!("Interface {n}"), format!("Adresse IPv6 reçue du réseau ({}) : non écrite. À régler à la main sur la cible.", clean(a))));
+        }
+        if !i.notes.is_empty() {
+            points.push(point("manual", format!("Interface {n}"), format!("À compléter en IPv6 : {}.", i.notes.join(" ; "))));
+        }
+    }
+    if !perdues.is_empty() {
+        let raison = if six { "ces interfaces ne sont pas écrites" } else { "FortiOS avant 6.4 ne reçoit rien en IPv6" };
+        points.push(point("manual", "Interfaces", format!("Adresses IPv6 non reprises, car {raison} : {}.", perdues.join(", "))));
+    }
+    if !locales.is_empty() {
+        points.push(point("info", "Interfaces", format!("Adresses IPv6 de lien local (fe80::) non reprises : {}. La cible se donne les siennes. Une machine qui a l'ancienne pour passerelle est à corriger.", locales.join(", "))));
+    }
+}
+
+/// `six` : reprendre aussi les adresses IPv6.
+fn planifier<'a>(ir: &'a Ir, fgt: bool, six: bool, points: &mut Vec<Point>) -> Plan<'a> {
     let connu = |i: &Iface| connu(ir, &i.name, fgt);
+    let adressee = |i: &Iface| i.adressee() || (six && !adresses6(ir, &i.name).is_empty());
     let porteurs: HashSet<&str> = ir.ifaces.values().filter(|i| i.a_creer()).flat_map(|i| i.membres.iter().chain([&i.parent])).map(String::as_str).collect();
     let membres: HashSet<&str> = ir.ifaces.values().filter(|i| matches!(i.genre, TypeIf::Agregat | TypeIf::Pont)).flat_map(|i| &i.membres).map(String::as_str).collect();
     let mut p = Plan { ports: vec![], creees: vec![] };
@@ -95,7 +134,7 @@ fn planifier<'a>(ir: &'a Ir, fgt: bool, points: &mut Vec<Point>) -> Plan<'a> {
     let mut rejetes: HashSet<&str> = HashSet::new();
     let mut vides = vec![];
     for i in ir.ifaces.values().filter(|i| i.genre == TypeIf::Port || (i.genre == TypeIf::Inconnu && porteurs.contains(i.name.as_str()))) {
-        if !i.adressee() && i.refus.is_none() && !porteurs.contains(i.name.as_str()) {
+        if !adressee(i) && i.refus.is_none() && !porteurs.contains(i.name.as_str()) {
             if i.off && !i.to.is_empty() && connu(i) && cibles.insert(ir.map_if(&i.name).to_lowercase()) {
                 p.ports.push(i);
                 continue;
@@ -139,7 +178,7 @@ fn planifier<'a>(ir: &'a Ir, fgt: bool, points: &mut Vec<Point>) -> Plan<'a> {
     if !vides.is_empty() {
         points.push(point("info", "Ports physiques", format!("Sans adresse, VLAN ni agrégat, donc laissés tels quels sur la cible : {}.", vides.join(", "))));
     }
-    let v6: Vec<&str> = ir.ifaces.values().filter(|i| i.ipv6).map(|i| i.name.as_str()).collect();
+    let v6: Vec<&str> = ir.ifaces.values().filter(|i| i.ipv6 && !ir.six.as_ref().is_some_and(|x| x.ifaces.has(&i.name))).map(|i| i.name.as_str()).collect();
     if !v6.is_empty() {
         points.push(point("manual", "Interfaces", format!("Adresses IPv6 non reprises : {}.", v6.join(", "))));
     }
@@ -202,6 +241,7 @@ fn planifier<'a>(ir: &'a Ir, fgt: bool, points: &mut Vec<Point>) -> Plan<'a> {
     if !autres.is_empty() {
         points.push(point("manual", "Interfaces", format!("À recréer à la main : {}.", autres.join(", "))));
     }
+    signaler6(ir, &p, six, points);
     if !fgt {
         a_verifier(ir, &p, points);
     } else {
@@ -255,8 +295,9 @@ fn texte(s: &str, n: usize) -> String {
     format!("\"{}\"", tronque(&clean(s), n))
 }
 
-pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
-    let p = planifier(ir, true, points);
+/// `six` : la version visée reçoit de l'IPv6.
+pub fn fortigate(ir: &Ir, six: bool, points: &mut Vec<Point>) -> Fichier {
+    let p = planifier(ir, true, six, points);
     let mut o: Vec<String> = vec![];
     let q = |n: &str| format!("\"{}\"", ir.map_if(n));
     let mut ponts: Vec<String> = vec![];
@@ -337,6 +378,20 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
             }
             o.push("        end".into());
         }
+        // « ip6-allowaccess » n'est jamais écrit : il ouvrirait l'administration.
+        if let Some(((a, l), autres)) = adresses6(ir, &i.name).split_first().filter(|_| six && i.refus.is_none()) {
+            o.push("        config ipv6".into());
+            if !neuve {
+                o.push("            set ip6-mode static".into());
+            }
+            o.push(format!("            set ip6-address {}/{l}", texte6(*a)));
+            if !autres.is_empty() {
+                o.push("            config ip6-extra-addr".into());
+                o.extend(autres.iter().flat_map(|(a, l)| [format!("                edit {}/{l}", texte6(*a)), "                next".into()]));
+                o.push("            end".into());
+            }
+            o.push("        end".into());
+        }
         o.push("    next".into());
     }
     if !o.is_empty() {
@@ -352,7 +407,7 @@ pub fn fortigate(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
 }
 
 pub fn stormshield(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
-    let p = planifier(ir, false, points);
+    let p = planifier(ir, false, true, points);
     let mut o: Vec<String> = vec![];
     // Nom système de chaque interface : ethernet1, agg0, vlan3…
     let mut sys: HashMap<&str, String> = ir.ifaces.values().filter(|i| matches!(i.genre, TypeIf::Port | TypeIf::Inconnu)).filter_map(|i| Some((i.name.as_str(), systeme(ir, &ir.map_if(&i.name))?))).collect();
@@ -381,7 +436,7 @@ pub fn stormshield(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
         format!(" Protected={} State={}{mtu}{c}", u8::from(!i.wan), u8::from(!i.off))
     };
     let adresse = |i: &Iface, (a, l): (i64, i64)| format!("CONFIG NETWORK INTERFACE ADDRESS ADD ifname={} address={} mask={}", sys[i.name.as_str()], n2ip(a), n2ip(len2mask(l)));
-    let mut secondaires = vec![];
+    let (mut secondaires, mut six) = (vec![], vec![]);
     let apres = |i: &&&Iface| matches!(i.genre, TypeIf::Vlan | TypeIf::Modem);
     for i in p.creees.iter().filter(|i| !apres(i)).chain(&p.ports).chain(p.creees.iter().filter(apres)) {
         let s = &sys[i.name.as_str()];
@@ -410,8 +465,12 @@ pub fn stormshield(ir: &Ir, points: &mut Vec<Point>) -> Fichier {
         if !i.dhcp && i.refus.is_none() {
             secondaires.extend(i.secondaires.iter().map(|&x| adresse(i, x)));
         }
+        if i.refus.is_none() {
+            six.extend(adresses6(ir, &i.name).iter().map(|(a, l)| format!("CONFIG NETWORK INTERFACE IPV6 ADDRESS ADD ifname={s} address={} mask={l}", texte6(*a))));
+        }
     }
     o.extend(secondaires);
+    o.extend(six);
     if !o.is_empty() {
         o.push(String::new());
     }

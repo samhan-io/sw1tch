@@ -44,6 +44,7 @@ Le format de `interfaces.txt` est dans [Interfaces et ports](interfaces.md).
 | Règles de filtrage | Dans l'ordre |
 | [NAT](nat.md) source et destination | |
 | Routes statiques | |
+| [IPv6](ipv6.md) | Adresses, objets, règles et routes statiques |
 | [Interfaces](interfaces.md), VLAN, agrégats, loopbacks, ponts | |
 | [IPsec](ipsec.md) site à site | Clés à ressaisir |
 | [BGP et OSPF](bgp-ospf.md) en IPv4 | Avec `bird.conf` |
@@ -53,7 +54,7 @@ Le format de `interfaces.txt` est dans [Interfaces et ports](interfaces.md).
 
 ## Ce qui ne l'est pas
 
-VPN IPsec pour postes nomades, tunnels routés (SNS 5.1), plannings, profils de sécurité, IPv6, RIP, IS-IS. Pour le VPN SSL, voir [Accès distant](acces-distant.md). Les inspections (antivirus, filtrage d'URL…) sont nommées sur la règle : les recréer en profils FortiGate.
+VPN IPsec pour postes nomades, tunnels routés (SNS 5.1), plannings, profils de sécurité, RIP, IS-IS, et une partie de l'[IPv6](ipv6.md) (NAT, tunnels, DHCPv6, routage dynamique). Pour le VPN SSL, voir [Accès distant](acces-distant.md). Les inspections (antivirus, filtrage d'URL…) sont nommées sur la règle : les recréer en profils FortiGate.
 
 ## Sur la cible
 

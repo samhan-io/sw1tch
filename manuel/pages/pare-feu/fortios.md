@@ -16,6 +16,8 @@ Vers FortiGate, la conversion vise la version [recommandée par Fortinet](https:
 | 30E, 35D, 50E, 51E, 52E | 6.2.17, fin de support |
 | 98D, 240D, 280D | 6.0.18, fin de support |
 
+Pour l'[IPv6](ipv6.md), il faut la branche 6.4 ou plus. En dessous, rien n'est écrit en IPv6.
+
 ## Indiquer la cible
 
 Dans l'interface : « FortiOS visé » et « Modèle cible ». En ligne de commande : `--fortios` et `--modele`.

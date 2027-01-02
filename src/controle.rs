@@ -6,6 +6,7 @@
 use crate::lit_fgt::{Arbre, Noeud};
 use crate::modele::*;
 use crate::reseau::{admin_refusee, externe};
+use crate::six::Regle6;
 use crate::verif::Ecart;
 use std::collections::HashMap;
 
@@ -135,7 +136,61 @@ fn regles_fgt(t: &Arbre, vdom: &str, ir: &Ir) -> Vec<Ecart> {
             comparer(&mut o, r, k, ecrites, |n| l.iter().any(|x| x == n) || modem(n));
         }
     }
+    if let Some(six) = &ir.six {
+        let vips6: Vec<String> = ["firewall vip6", "firewall vipgrp6"].iter().flat_map(|p| corps(p)).flat_map(edits).map(|v| v.nom.clone()).collect();
+        for r in &six.rules {
+            let base = Regle { id: r.id(), ..r.base.clone() };
+            let modem = |l: &[String], n: &str| ir.ifaces.get(n).is_some_and(|i| i.genre == TypeIf::Modem && l.contains(&i.parent));
+            // Règle ajoutée à la lecture pour une zone qui laisse passer le trafic entre ses interfaces. Le texte doit le dire.
+            let zone = r.base.id.strip_prefix("zone ").and_then(|n| corps("system zone").into_iter().flat_map(edits).find(|z| z.nom == n && z.est("intrazone", "allow")));
+            if let Some(z) = zone {
+                let l = z.liste("interface");
+                for (k, ecrites) in [("srcintf", &r.base.sif), ("dstintf", &r.base.dif)] {
+                    comparer(&mut o, &base, k, ecrites, |n| l.iter().any(|x| x == n) || modem(&l, n));
+                }
+                continue;
+            }
+            // L'ancienne table « policy6 » a ses propres numéros.
+            let (sections, id): (&[&str], &str) = match r.base.id.strip_suffix("(policy6)") {
+                Some(n) => (&["firewall policy6"], n.trim_end()),
+                None => (&["firewall policy", "firewall consolidated policy"], &r.base.id),
+            };
+            let source = sections.iter().flat_map(|p| corps(p)).flat_map(edits).find(|e| id.strip_prefix(e.nom.as_str()).is_some_and(|s| s.is_empty() || (s.len() <= 2 && s.bytes().all(|c| c.is_ascii_lowercase()))));
+            let Some(e) = source else {
+                o.push(ecart(r.id(), "règle IPv6 absente de la conf lue".into()));
+                continue;
+            };
+            let ancienne = sections.len() == 1;
+            let sans_adresse = !ancienne && !["srcaddr6", "dstaddr6"].iter().any(|k| e.plein(k)) && !e.sets.keys().any(|k| k.starts_with("internet-service6"));
+            accord(&mut o, r, e.est("action", "accept"), !e.est("status", "disable"), sans_adresse);
+            for (k, ecrites) in [("srcintf", &r.base.sif), ("dstintf", &r.base.dif)] {
+                // Vers une adresse publiée, l'interface du serveur n'a plus de sens.
+                if k == "dstintf" && ecrites.is_empty() && e.liste(if ancienne { "dstaddr" } else { "dstaddr6" }).iter().any(|n| vips6.contains(n)) {
+                    continue;
+                }
+                let noms = e.liste(k);
+                if noms.is_empty() || noms.iter().any(|n| n == "any") {
+                    continue;
+                }
+                let l: Vec<String> = noms.iter().flat_map(|n| zones.get(n).cloned().unwrap_or_else(|| vec![n.clone()])).collect();
+                comparer(&mut o, &base, k, ecrites, |n| l.iter().any(|x| x == n) || modem(&l, n));
+            }
+        }
+    }
     o
+}
+/// Une règle IPv6 n'autorise que si la règle lue autorisait, était allumée et visait bien IPv6. Les retouches n'y changent rien.
+fn accord(o: &mut Vec<Ecart>, r: &Regle6, permise: bool, allumee: bool, sans_adresse: bool) {
+    if !r.base.pass || !r.base.on || r.base.vide {
+        return;
+    }
+    if !permise {
+        o.push(ecart(r.id(), "blocage devenu une autorisation IPv6".into()));
+    } else if !allumee {
+        o.push(ecart(r.id(), "règle éteinte devenue une autorisation IPv6 active".into()));
+    } else if sans_adresse {
+        o.push(ecart(r.id(), "règle sans adresse IPv6 devenue une autorisation IPv6".into()));
+    }
 }
 
 fn regles_sns(texte: &str, ir: &Ir) -> Vec<Ecart> {
@@ -145,7 +200,8 @@ fn regles_sns(texte: &str, ir: &Ir) -> Vec<Ecart> {
     // Règles lues en partie dans un tableau CSV : l'ordre ne permet plus de les rapprocher.
     // La part d'une règle qui concerne le VPN SSL (« 3v ») vient de la même ligne.
     let rang = |r: &Regle| r.id.trim_end_matches('v').parse::<usize>().ok().and_then(|n| n.checked_sub(1));
-    if filtres.len() != ir.rules.iter().filter(|r| !r.id.ends_with('v')).count() {
+    // Une règle qui ne vaut que pour IPv6 n'est pas dans `ir.rules` : chaque règle garde son rang dans la conf lue.
+    if filtres.len() != ir.six.as_ref().map_or_else(|| ir.rules.iter().filter(|r| !r.id.ends_with('v')).count(), |s| s.lues) {
         return vec![];
     }
     // Modems PPPoE : noms, et port qui les porte.
@@ -169,10 +225,17 @@ fn regles_sns(texte: &str, ir: &Ir) -> Vec<Ecart> {
     let meme = |n: &str, brut: &str| n.eq_ignore_ascii_case(brut) || ir.ifaces.get(n).is_some_and(|i| i.alias.eq_ignore_ascii_case(brut));
     let direct = |n: &str, brut: &str| meme(n, brut) || modems.iter().any(|m| m.0.iter().any(|x| x.eq_ignore_ascii_case(brut)) && meme(n, &m.1));
     let mut o = vec![];
-    for (c, r) in ir.rules.iter().filter_map(|r| Some((filtres.get(rang(r)?)?, r))) {
+    let mut regles: Vec<(&HashMap<String, String>, Regle, bool)> = ir.rules.iter().filter_map(|r| Some((filtres.get(rang(r)?)?, r.clone(), false))).collect();
+    for r in ir.six.iter().flat_map(|s| &s.rules) {
+        let Some(c) = rang(&r.base).and_then(|k| filtres.get(k)) else { continue };
+        let vaut = |k: &str, l: &[&str]| l.iter().any(|x| val(c, k).eq_ignore_ascii_case(x));
+        accord(&mut o, r, vaut("action", &["", "pass", "decrypt"]), !vaut("state", &["off", "0", "disable", "disabled", "false"]), false);
+        regles.push((c, Regle { id: r.id(), ..r.base.clone() }, true));
+    }
+    for (c, r, v6) in &regles {
         // « via » remplace l'interface d'entrée par les tunnels.
         for (k, ecrites) in [("srcif", &r.sif), ("dstif", &r.dif)].into_iter().filter(|x| x.0 == "dstif" || val(c, "via").is_empty()) {
-            let choisies = ir.touches.get(&r.id).and_then(|t| if k == "srcif" { t.sif.as_ref() } else { t.dif.as_ref() });
+            let choisies = ir.touches.get(&r.id).filter(|_| !*v6).and_then(|t| if k == "srcif" { t.sif.as_ref() } else { t.dif.as_ref() });
             let l: Vec<String> = choisies.map_or_else(|| val(c, k), |l| l.join(",")).split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
             if l.is_empty() || l.iter().any(|x| x.eq_ignore_ascii_case("any")) {
                 continue;

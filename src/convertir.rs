@@ -6,7 +6,7 @@ use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
 use crate::verif::{verifier, Ecart, Verif};
-use crate::{acces_cible, controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, juge_panos, juge_vip, lit_fgt, lit_panos, lit_pf, lit_sns, modeles, reseau, routage, sdwan, utilisateurs, vpn};
+use crate::{acces_cible, controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, juge_panos, juge_vip, lit_fgt, lit_panos, lit_pf, lit_sns, modeles, reseau, routage, sdwan, six, utilisateurs, vpn};
 use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
@@ -44,6 +44,10 @@ pub struct Stats {
     pub routes: usize,
     pub ifaces: usize,
     pub tunnels: usize,
+    /// Parmi `rules`, celles qui ne valent que pour IPv6.
+    pub rules6: usize,
+    /// Écarts trouvés par le contrôle IPv6.
+    pub ecarts6: usize,
 }
 pub struct Resultat {
     pub ir: Ir,
@@ -168,11 +172,15 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
         crate::retouche::appliquer(&mut ir, &opt.retouches, !de_fgt, &vdoms, &choisi)
     };
     let lu = ir.clone();
+    if let Some(x) = ir.six.as_mut().filter(|_| !de_fgt) {
+        x.sans_ecriture = fortios::visee(&opt.fortios, &opt.modele) < six::ecrit_fgt::DEPUIS;
+    }
     reseau::adapter(&mut ir);
     acces_cible::juger(&mut ir, !de_fgt, &opt.sns);
-    utilisateurs::juger(&mut ir, !de_fgt);
+    six::avec_bases(&mut ir, |ir| utilisateurs::juger(ir, !de_fgt));
     acces_cible::verrouiller(&mut ir, !de_fgt);
     ir.completer();
+    six::completer6(&mut ir);
     ecrit_ifs::nommer(&mut ir, !de_fgt);
     reseau::absentes(&mut ir, !de_fgt);
     vpn::juger(&mut ir, !de_fgt);
@@ -182,7 +190,10 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
         sdwan::juger_version(&mut ir, &opt.sns);
     }
     let mut s = if de_fgt { ecrit_sns::ecrire(&ir, opt.garder, opt.slot.clamp(1, 10)) } else { ecrit_fgt::ecrire(&ir, opt.garder) };
-    s.fichiers.push(if de_fgt { ecrit_ifs::stormshield(&ir, &mut s.points) } else { ecrit_ifs::fortigate(&ir, &mut s.points) });
+    if ir.six.is_some() {
+        if de_fgt { six::ecrit_sns::ecrire(&ir, &mut s, opt.garder, opt.slot.clamp(1, 10)) } else { six::ecrit_fgt::ecrire(&ir, &mut s, opt.garder, fortios::visee(&opt.fortios, &opt.modele)) }
+    }
+    s.fichiers.push(if de_fgt { ecrit_ifs::stormshield(&ir, &mut s.points) } else { ecrit_ifs::fortigate(&ir, fortios::visee(&opt.fortios, &opt.modele) >= six::ecrit_fgt::DEPUIS, &mut s.points) });
     if !de_fgt {
         ecrit_fgt::defaut_double(&ir, &s.fichiers.last().unwrap().texte, &mut s.points);
     }
@@ -193,6 +204,9 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
         s.trace.extend(t);
     }
     s.fichiers.extend(routage::ecrire(&ir, &opt.sns, opt.slot.clamp(1, 10), &mut s.points));
+    if de_fgt && ir.six.is_some() {
+        six::ecrit_sns::apres_le_bloc(&mut s.fichiers);
+    }
     s.fichiers.extend(if de_fgt { utilisateurs::stormshield(&ir, &mut s.points) } else { utilisateurs::fortigate(&ir, &mut s.points) });
     let (f, t) = if de_fgt { acces_cible::stormshield(&ir) } else { acces_cible::fortigate(&ir, &mut s.points) };
     s.fichiers.extend(f);
@@ -239,6 +253,12 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
     if !croises.is_empty() {
         verif.get_or_insert_default().diffs.extend(croises);
     }
+    let mut ecarts6 = 0;
+    if ir.six.is_some() {
+        let p = six::verif::verifier(&ir, &crate::verif::relire(&s.fichiers[0].texte, !de_fgt, fortios::visee(&opt.fortios, &opt.modele), &tbl), &s.trace, &s.fichiers);
+        ecarts6 = p.len();
+        ir.issues.extend(p);
+    }
     let mut par: Carte<usize> = Carte::new();
     for t in s.trace.iter().filter(|t| !t.tunnel()) {
         let w = if t.off { 2 } else { usize::from(t.flags.iter().any(|f| f.sev == "verify")) };
@@ -246,10 +266,13 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
         par.set(&t.de, w);
     }
     let nb = |k: usize| par.values().filter(|&&w| w == k).count();
+    let ids6: HashSet<String> = ir.six.iter().flat_map(|x| &x.rules).map(six::Regle6::id).collect();
     let stats = Stats {
         rules: par.len(), ok: nb(0), check: nb(1), manual: nb(2),
         addr: ir.addr.len() + ir.agrp.len(), svc: ir.svc.values().filter(|s| !s.auto).count() + ir.sgrp.len(),
         nats: ir.nats.iter().filter(|x| !x.keep).count(), routes: ir.routes.len(), ifaces: ir.ifaces.values().filter(|i| !matches!(i.genre, TypeIf::Inconnu | TypeIf::Tunnel)).count(), tunnels: ir.tunnels.len(),
+        ecarts6,
+        rules6: par.keys().filter(|k| ids6.contains(*k)).count(),
     };
     Resultat { ir, ifaces, fichiers: s.fichiers, trace: s.trace, renommes: s.renommes, audit, verif, stats, hors_branche, cible, avis, propositions, lu, retouche }
 }
@@ -320,7 +343,7 @@ impl Resultat {
     }
     pub fn vide(&self) -> bool {
         let s = &self.stats;
-        s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0 && !self.ir.dynamique.present() && self.ir.ident.vide() && self.ir.acces.vide()
+        s.rules + s.addr + s.svc + s.routes + s.ifaces + s.tunnels == 0 && !self.ir.dynamique.present() && self.ir.ident.vide() && self.ir.acces.vide() && self.ir.six.is_none()
     }
     /// Rapport CSV, lisible dans un tableur.
     pub fn rapport(&self) -> String {
@@ -349,6 +372,13 @@ impl Resultat {
         let avis = |n: &str| J::L(self.avis.iter().filter(|a| a.iface == n).map(|a| J::O(vec![("sev", t(a.sev)), ("msg", t(&a.msg))])).collect());
         let offre = |n: &str| self.propositions.iter().find(|p| p.iface == n).map_or(J::Nul, |p| J::O(vec![("port", t(&p.port)), ("why", t(&p.raison))]));
         let [objets, regles, doubles] = crate::retouche::inventaire(&self.lu, !self.lu.fgt);
+        let mut stats = vec![
+            ("rules", n(s.rules)), ("ok", n(s.ok)), ("check", n(s.check)), ("manual", n(s.manual)), ("addr", n(s.addr)), ("svc", n(s.svc)), ("nats", n(s.nats)), ("routes", n(s.routes)), ("ifaces", n(s.ifaces)), ("tunnels", n(s.tunnels)),
+        ];
+        // Une clé de plus, même nulle, changerait le JSON des confs sans IPv6.
+        if self.ir.six.is_some() {
+            stats.push(("rules6", n(s.rules6)));
+        }
         J::O(vec![
             objets, regles, doubles, ("edits", self.retouche.json()),
             ("target", self.cible.as_ref().map_or(J::Nul, Cible::json)),
@@ -363,9 +393,7 @@ impl Resultat {
                 ("n", n(v.n)), ("same", n(v.same)), ("diffs", ecarts(&v.diffs, "expected")), ("blind", J::B(v.aveugle)),
                 ("nat", J::O(vec![("n", n(v.nat_n)), ("same", n(v.nat_same)), ("diffs", ecarts(&v.nat_diffs, "known"))])),
             ]))),
-            ("stats", J::O(vec![
-                ("rules", n(s.rules)), ("ok", n(s.ok)), ("check", n(s.check)), ("manual", n(s.manual)), ("addr", n(s.addr)), ("svc", n(s.svc)), ("nats", n(s.nats)), ("routes", n(s.routes)), ("ifaces", n(s.ifaces)), ("tunnels", n(s.tunnels)),
-            ])),
+            ("stats", J::O(stats)),
             ("rapport", t(&self.rapport())),
         ])
     }

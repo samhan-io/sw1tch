@@ -46,13 +46,13 @@ impl Pol<'_> {
     }
 }
 
-fn q(s: &str) -> String {
+pub(crate) fn q(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
-fn cites(l: &[String]) -> String {
+pub(crate) fn cites(l: &[String]) -> String {
     l.iter().map(|s| q(s)).collect::<Vec<_>>().join(" ")
 }
-fn commentaire(k: &str, c: &str) -> Option<String> {
+pub(crate) fn commentaire(k: &str, c: &str) -> Option<String> {
     let c = clean(c);
     (!c.is_empty()).then(|| format!("{k} {}", q(&tronque(&c, 250))))
 }
@@ -66,7 +66,7 @@ pub(crate) fn condition(l: &[String]) -> Vec<String> {
 fn plage(v: Iv) -> String {
     if v.0 == v.1 { n2ip(v.0) } else { format!("{}-{}", n2ip(v.0), n2ip(v.1)) }
 }
-fn bloc(out: &mut Vec<String>, titre: &str, items: Vec<(String, Vec<String>)>) {
+pub(crate) fn bloc(out: &mut Vec<String>, titre: &str, items: Vec<(String, Vec<String>)>) {
     if items.is_empty() {
         return;
     }
@@ -78,7 +78,7 @@ fn bloc(out: &mut Vec<String>, titre: &str, items: Vec<(String, Vec<String>)>) {
     }
     out.extend(["end".into(), String::new()]);
 }
-fn def_svc(atoms: &[Atom]) -> Option<Vec<String>> {
+pub(crate) fn def_svc(atoms: &[Atom]) -> Option<Vec<String>> {
     if atoms.iter().all(|a| [6, 17, 132].contains(&a.p)) {
         return Some([(6, "tcp"), (17, "udp"), (132, "sctp")].iter().filter_map(|(p, k)| {
             let l: Vec<String> = atoms.iter().filter(|a| a.p == *p).map(Atom::ports).collect();
@@ -807,5 +807,6 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
         trace,
         renommes: na.map.iter().chain(ns.map.iter()).filter(|(a, b)| a != b && !a.starts_with('\u{1}')).map(|(a, b)| (a.clone(), b.clone())).collect(),
         points,
+        noms: Noms { addr: na, svc: ns, regles: nr },
     }
 }

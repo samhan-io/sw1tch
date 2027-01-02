@@ -35,13 +35,14 @@ sw1tch convertir exemples/opnsense.xml --sortie resultat-opn
 | Règles | D'interface, de groupe et flottantes. OPNsense : ancien et nouvel emplacement |
 | NAT | Redirections de ports, un pour un, sortant |
 | Routes et passerelles | |
+| [IPv6](ipv6.md) | Adresses fixes, règles et routes statiques |
 | Serveurs DHCP | ISC, Kea et dnsmasq : plages, passerelle, DNS, domaine, bail, réservations, WINS, serveur de temps. Dans `fortigate-reseau.conf` |
 | Relais DHCP | Serveurs de chaque interface, dans `fortigate-interfaces.conf` |
 | Tunnels IPsec site à site | Par politique et routés (VTI). Voir plus bas |
 
 ## Ce qui ne l'est pas
 
-VPN des postes nomades, OpenVPN et WireGuard (à refaire ; leurs réseaux lus sont bloqués pour que rien ne parte en clair), service DNS, IPv6 (DHCP compris), QoS, extensions, comptes. Pas de routage dynamique. Ces fichiers ne vont pas vers Stormshield.
+VPN des postes nomades, OpenVPN et WireGuard (à refaire ; leurs réseaux lus sont bloqués pour que rien ne parte en clair), service DNS, DHCP en IPv6, le NAT et les tunnels en [IPv6](ipv6.md), QoS, extensions, comptes. Pas de routage dynamique. Ces fichiers ne vont pas vers Stormshield.
 
 ## Tunnels IPsec
 
@@ -69,7 +70,7 @@ Pour les tunnels routés (VTI), le nom d'interface est gardé, et les adresses e
 | Écrit arrêté | Certificat, mode agressif avec clé partagée, identité keyid, port IKE particulier, groupe de passerelles, deux tunnels vers la même adresse, réglage inconnu, route par défaut dans le tunnel, interrupteur IPsec absent ou éteint alors que des tunnels sont actifs |
 | À régler à la main | Tunnel par politique et tunnel routé vers des réseaux communs, tunnel routé sans route connue, routage dynamique actif, filtrage OPNsense réglé à moitié, mode transport seul (non repris) |
 
-IPv6 n'est pas repris.
+Les tunnels en IPv6 ne sont pas repris.
 
 ## Sur la cible
 

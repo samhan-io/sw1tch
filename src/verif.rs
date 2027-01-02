@@ -202,6 +202,17 @@ fn inverse(tbl: &[LigneIface]) -> Vec<LigneIface> {
 pub fn verifier(src: &Ir, texte: &str, vers_fgt: bool, tbl: &[LigneIface]) -> Verif {
     verifier_lu(src, if vers_fgt { lit_fgt::lire(texte, "") } else { lit_sns::lire(texte, &inverse(tbl)) }, vers_fgt, tbl)
 }
+/// Conf produite, lue comme une conf d'origine. Ses interfaces portent leur nom sur la cible.
+/// `branche` : version de FortiOS visée, que le texte ne dit pas et dont dépend le sens de certains réglages.
+pub(crate) fn relire(texte: &str, vers_fgt: bool, branche: (u32, u32), tbl: &[LigneIface]) -> Ir {
+    let retour = inverse(tbl);
+    if !vers_fgt {
+        return lit_sns::lire(texte, &retour);
+    }
+    let mut ir = lit_fgt::lire(&format!("{}{}.{}\n{texte}", crate::fgt_fgt::arbre::MARQUE, branche.0, branche.1), "");
+    ir.appliquer_ifaces(&retour);
+    ir
+}
 /// Comme `verifier`, sur une conf produite déjà relue.
 pub(crate) fn verifier_lu(src: &Ir, mut dst: Ir, vers_fgt: bool, tbl: &[LigneIface]) -> Verif {
     let retour = inverse(tbl);

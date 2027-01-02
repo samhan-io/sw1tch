@@ -10,12 +10,14 @@
 
 use crate::modele::*;
 use crate::outils::*;
+use crate::six::Famille;
 use crate::vpn::inter;
 use crate::xml::{self, Noeud};
 use std::collections::{HashMap, HashSet};
 
 mod dhcp;
 mod ipsec;
+mod six;
 
 /// Produit qui a écrit ce texte. Une sauvegarde chiffrée compte aussi, pour pouvoir la refuser clairement.
 pub fn produit(t: &str) -> Option<&'static str> {
@@ -67,7 +69,8 @@ enum Cible {
     Objet(String),
     /// Adresse du pare-feu lui-même, reçue de l'opérateur : objet illisible à ce nom.
     Mobile(String),
-    V6,
+    /// Adresse de l'autre famille.
+    Autre,
     /// Existe, mais ne contient aucune adresse : rien ne lui correspond, et sa négation est « tout ».
     Vide(String),
     /// Interface éteinte : le produit écarte la règle, négation comprise.
@@ -107,6 +110,12 @@ struct Bout {
     /// Éléments d'une liste laissés de côté : sans effet à l'origine, puis inconnus.
     oublis: Vec<String>,
     inconnus: Vec<String>,
+    /// Éléments d'une exclusion qui ne retirent personne : alias vide, adresse de l'autre famille.
+    sans: Vec<String>,
+    /// L'un d'eux est vide : pour pf, « tout sauf » cet élément vise déjà tout le monde.
+    creuse: bool,
+    /// Exclusion dont l'effet d'origine n'est pas connu : une autorisation n'est pas ouverte sur ce doute.
+    doute: bool,
 }
 /// Interfaces actives, interfaces de VPN, noms inconnus.
 type Ifs = (Vec<String>, Vec<String>, Vec<String>);
@@ -123,6 +132,8 @@ struct Lue {
     sort: bool,
     /// Créée par une redirection : elle ne sert qu'à elle.
     liee: bool,
+    /// La règle dit elle-même viser IPv6.
+    six: bool,
 }
 /// Redirection de port, ou NAT un pour un.
 struct Fwd {
@@ -167,6 +178,15 @@ struct Pf<'a> {
     ports_eteints: HashSet<String>,
     plannings: HashSet<String>,
     v6: Vec<String>,
+    /// Éléments de `v6` que la partie IPv6 reprend, s'il y en a une.
+    v6_repris: HashSet<String>,
+    /// Partie IPv6 en cours de lecture, et vrai pendant la lecture de ses règles.
+    six: crate::six::Ir6,
+    mode6: bool,
+    /// La règle en cours n'écrit pas sa famille d'adresses.
+    sans_famille: bool,
+    /// Alias sans contenu en IPv6.
+    vides6: HashMap<String, String>,
     /// Règles non écrites : lieu, raison, et si le produit n'en faisait rien non plus.
     omises: Vec<(String, String, bool)>,
     dhcp_tenus: Vec<dhcp::Tenu>,
@@ -196,7 +216,7 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     let ir = Ir { source: if opn { "OPNsense" } else { "pfSense" }, ..Default::default() };
     let mut p = Pf {
         x: &x, opn, ir, noms: HashMap::new(), eteintes: HashSet::new(), cartes: HashMap::new(), externes: vec![], groupes: vec![], ports: HashMap::new(),
-        vides: HashMap::new(), ports_eteints: HashSet::new(), plannings: HashSet::new(), v6: vec![], omises: vec![], dhcp_tenus: vec![], vti: HashSet::new(), filtre_vti: false, filtre_doute: false,
+        vides: HashMap::new(), ports_eteints: HashSet::new(), plannings: HashSet::new(), v6: vec![], v6_repris: HashSet::new(), six: Default::default(), mode6: false, sans_famille: false, vides6: HashMap::new(), omises: vec![], dhcp_tenus: vec![], vti: HashSet::new(), filtre_vti: false, filtre_doute: false,
     };
     p.interfaces();
     p.ir.appliquer_ifaces(ifaces);
@@ -210,11 +230,17 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
     p.ordonner(lues, fwds);
     p.nat_sortant();
     p.dhcp();
+    p.six();
     p.bilan();
     p.ir.verifier_refs();
     p.ir
 }
 
+/// Règle dans les messages du rapport.
+fn lieu(id: &str, com: &str) -> String {
+    if com.is_empty() { id.into() } else { format!("{id} « {} »", tronque(com, 60)) }
+}
+const DOUBLE: &str = "Règle IPv4 et IPv6 : seule la partie IPv4 est reprise.";
 /// Garde un nom sans conflit avec les mots réservés du modèle.
 pub(crate) fn nom_objet(n: &str) -> String {
     if ["any", "internet"].contains(&n.to_lowercase().as_str()) || implicite(n) { format!("alias_{n}") } else { n.into() }
@@ -546,6 +572,12 @@ impl<'a> Pf<'a> {
             // pfSense garde dans la sauvegarde les adresses d'une liste « url » ; OPNsense, seulement sa source.
             let compris = |e: &String| noms.contains(e.as_str()) || plage(e).is_some() || est_v6(e) || est_dns(e);
             let lisible = ["host", "network", "networkgroup"].contains(&t) || (t == "url" && !self.opn && !el.is_empty() && el.iter().all(compris));
+            // Par nature sans IPv4 : ni illisible, ni « any ».
+            if t.eq_ignore_ascii_case("dynipv6host") {
+                v6.push(format!("alias « {n} »"));
+                self.vides.insert(n.into(), format!("l'alias « {n} » n'a que des adresses IPv6"));
+                continue;
+            }
             if !lisible {
                 self.ir.addr.set(&nom, Addr::new(&nom, Genre::Bad(format!("liste « {} », dont le contenu n'est pas dans la sauvegarde", dit(t))), &com));
                 continue;
@@ -607,12 +639,13 @@ impl<'a> Pf<'a> {
                 break;
             }
             for n in creux {
-                self.vides.insert(n.clone(), format!("l'alias « {n} » est vide"));
+                let six = self.ir.agrp.get(&n).is_some_and(|g| g.members.iter().any(|m| self.vides[m].ends_with("IPv6")));
+                self.vides.insert(n.clone(), format!("l'alias « {n} » {}", if six { "n'a que des adresses IPv6" } else { "est vide" }));
             }
         }
         let vides: HashSet<String> = self.vides.keys().map(|n| nom_objet(n)).collect();
         self.ir.agrp.values_mut().for_each(|g| g.members.retain(|m| !vides.contains(m)));
-        self.v6.extend(v6);
+        v6.into_iter().for_each(|m| self.v6_lu(m));
         (self.ports, self.ports_eteints) = (faits.into_iter().collect(), ports_eteints);
         self.plannings = x.chemin("schedules/schedule").into_iter().map(|s| s.t("name").to_string()).collect();
         // Une adresse du pare-feu citée autrement reste la sienne.
@@ -661,6 +694,9 @@ impl<'a> Pf<'a> {
         }
     }
     fn adresse(&mut self, t: &str) -> Cible {
+        if self.mode6 {
+            return self.adresse6(t);
+        }
         let b = t.to_lowercase();
         if b == "any" {
             return Cible::Tout;
@@ -700,7 +736,7 @@ impl<'a> Pf<'a> {
             return Cible::Objet(self.ir.nouvelle_addr(&nom_plage(v), v.0, v.1));
         }
         if est_v6(t) {
-            return Cible::V6;
+            return Cible::Autre;
         }
         if VPNS.contains(&b.as_str()) {
             let n = format!("Postes_{b}");
@@ -716,15 +752,25 @@ impl<'a> Pf<'a> {
     fn bout(&mut self, l: &str, neg: bool) -> Result<Bout, Refus> {
         let (mut o, tout) = (Bout { neg, ..Default::default() }, Bout { noms: vec!["any".into()], ..Default::default() });
         let mut lus = 0;
+        let (mut autres, mut doute) = (false, false);
+        let seul = l.split(',').filter(|x| !x.trim().is_empty()).count() == 1;
         for x in l.split(',').map(str::trim).filter(|x| !x.is_empty()) {
             match self.adresse(x) {
                 // Les deux produits ignorent la négation de « any ».
-                Cible::Tout => return Ok(tout),
+                Cible::Tout if !neg || seul => return Ok(tout),
+                Cible::Tout => {
+                    o.creuse = true;
+                    o.sans.push("« any »".into());
+                }
                 Cible::Objet(n) => {
                     lus += 1;
                     if n == "Firewall_all" {
-                        o.mobiles.extend(self.ir.addr.values().filter(|a| a.fw && a.bad()).map(|a| a.name.clone()));
-                        if !self.ir.agrp.has(&n) {
+                        if self.mode6 {
+                            o.mobiles.extend(self.six.addr.values().filter(|a| a.fw && a.bad()).map(|a| a.name.clone()));
+                        } else {
+                            o.mobiles.extend(self.ir.addr.values().filter(|a| a.fw && a.bad()).map(|a| a.name.clone()));
+                        }
+                        if !(if self.mode6 { &self.six.agrp } else { &self.ir.agrp }).has(&n) {
                             continue;
                         }
                     }
@@ -734,12 +780,25 @@ impl<'a> Pf<'a> {
                     lus += 1;
                     o.mobiles.push(n);
                 }
-                // « Tout sauf rien » : la règle vise tout le monde.
-                Cible::V6 | Cible::Vide(_) if neg => return Ok(tout),
-                Cible::V6 => o.oublis.push("adresse IPv6".into()),
+                // « Tout sauf rien » vise tout le monde. L'effet à l'origine n'est pas sûr pour le réseau d'une interface
+                // sans IPv6, ni pour un alias d'une seule famille dans une règle qui n'écrit pas la sienne.
+                Cible::Vide(m) if neg => {
+                    o.creuse = true;
+                    doute |= (self.sans_famille && (self.mode6 || m.ends_with("n'a que des adresses IPv6"))) || m.ends_with("pas d'adresse IPv6");
+                    o.sans.push(m);
+                }
+                // Une adresse exclue de l'autre famille : pf n'a pas de règle pour celle-ci.
+                Cible::Autre if neg => {
+                    autres = true;
+                    o.sans.push(format!("{} « {} »", if self.mode6 { "adresse IPv4" } else { "adresse IPv6" }, dit(x)));
+                }
+                Cible::Autre => o.oublis.push(if self.mode6 { "adresse IPv4" } else { "adresse IPv6" }.into()),
                 Cible::Vide(m) | Cible::Eteinte(m) => o.oublis.push(m),
                 Cible::Absente(m) => o.inconnus.push(m),
             }
+        }
+        if lus == 0 && !o.sans.is_empty() && o.inconnus.is_empty() {
+            return Ok(Bout { doute: doute || autres, oublis: o.oublis, sans: o.sans, creuse: o.creuse, ..tout });
         }
         if lus == 0 || (neg && !o.inconnus.is_empty()) {
             return match (o.inconnus.is_empty(), o.oublis.is_empty()) {
@@ -752,9 +811,21 @@ impl<'a> Pf<'a> {
         if neg && lus > 1 {
             let n = "Exclusion_multiple".to_string();
             self.ir.addr.set(&n, Addr::new(&n, Genre::Bad("négation de plusieurs adresses".into()), ""));
-            o = Bout { noms: vec![n], oublis: o.oublis, ..Default::default() };
+            o = Bout { noms: vec![n], neg: false, mobiles: vec![], ..o };
         }
         Ok(o)
+    }
+    /// Même lecture pour le NAT, où une exclusion incertaine ne doit rien publier.
+    fn bout_sur(&mut self, l: &str, neg: bool) -> Result<Bout, Refus> {
+        match self.bout(l, neg)? {
+            b if b.doute => echec(Sorte::SansEffet, format!("{}, exclue dans une règle IPv4", b.sans.join(", "))),
+            b => Ok(b),
+        }
+    }
+    /// Remarque sur une exclusion dont une partie, ou le tout, ne retire personne. `None` : rien à dire.
+    fn exclusion(b: &Bout) -> Option<String> {
+        let suite = if b.neg || b.noms != ["any"] { "le reste de l'exclusion est gardé" } else { "personne n'est donc exclu" };
+        (!b.sans.is_empty()).then(|| format!("Exclusion sans effet : {} ; {suite}.", b.sans.join(", ")))
     }
     /// Champ d'adresse d'un élément `source` ou `destination`.
     fn champ(&self, n: Option<&Noeud>) -> (String, bool, String) {
@@ -866,9 +937,15 @@ impl<'a> Pf<'a> {
     fn regle(&mut self, n: &Noeud, id: String, mvc: bool) -> Option<Lue> {
         let com = clean(n.t(if mvc { "description" } else { "descr" }));
         let on = if mvc { !n.a("enabled") || self.vrai(n, "enabled") } else { !self.vrai(n, "disabled") };
-        let lieu = if com.is_empty() { id.clone() } else { format!("{id} « {} »", tronque(&com, 60)) };
-        if n.t("ipprotocol") == "inet6" {
-            self.v6.push(format!("règle {lieu}"));
+        let lieu = lieu(&id, &com);
+        let famille = self.famille(n);
+        self.sans_famille = self.opn && n.t("ipprotocol").is_empty();
+        if self.mode6 {
+            if famille == Famille::V4 {
+                return None;
+            }
+        } else if famille == Famille::V6 {
+            self.v6_lu(format!("règle {lieu}"));
             return None;
         }
         let mut r = Regle { id, name: tronque(&com, 60), comment: com, on, log: self.vrai(n, "log"), ..Default::default() };
@@ -948,6 +1025,7 @@ impl<'a> Pf<'a> {
             }
         }
         let bouts = self.bout(&s, sn).and_then(|a| Ok((a, self.bout(&d, dn)?)));
+        self.sans_famille = false;
         match bouts {
             // Un objet illisible posé plus haut reste : le blocage est déjà compté comme perdu.
             Ok((s, d)) if r.dst == ["any"] => self.poser(&mut r, s, d),
@@ -1002,6 +1080,7 @@ impl<'a> Pf<'a> {
                     }
                 }
             }
+            Ok(Some(ps)) if self.mode6 && (ps == [1] || ps == [58]) => self.icmp6(&mut r, n),
             Ok(Some(ps)) if ps == [1] => {
                 let mut a = vec![];
                 for t in n.t("icmptype").split(',').map(str::trim).filter(|t| !t.is_empty() && *t != "any") {
@@ -1018,8 +1097,11 @@ impl<'a> Pf<'a> {
             Ok(Some(ps)) => r.svc = ps.iter().map(|p| self.service("", vec![Atom::new(*p, 0, 65535)])).collect(),
         }
         self.conditions(&mut r, n);
-        if n.t("ipprotocol") == "inet46" {
-            r.flag("info", "Règle IPv4 et IPv6 : seule la partie IPv4 est reprise.");
+        if self.mode6 && r.pass && famille == Famille::Deux && n.t("ipprotocol").is_empty() {
+            r.flag("verify", "Règle sans famille d'adresses : elle est écrite pour IPv4 et pour IPv6, comme pf la comprend d'après sa documentation. La retirer en IPv6 si elle ne visait que l'IPv4.");
+        }
+        if n.t("ipprotocol") == "inet46" && !self.mode6 {
+            r.flag("info", DOUBLE);
         }
         // OPNsense lit sens et « quick » sur toute règle (FilterRule.php) ; pfSense, sur les flottantes seulement.
         let sens = if flottante || self.opn { n.t("direction") } else { "in" };
@@ -1027,7 +1109,10 @@ impl<'a> Pf<'a> {
         let (entre, sort) = match sens { "in" => (true, false), "out" => (false, true), "" if self.opn => (true, false), _ => (true, true) };
         let (ipsec, autres): (Vec<String>, Vec<String>) = vpn.into_iter().partition(|v| v == "enc0" || v == "ipsec");
         let mut perdus = autres;
-        if !ipsec.is_empty() {
+        // Aucun tunnel n'est repris en IPv6.
+        if self.mode6 {
+            perdus.extend(ipsec);
+        } else if !ipsec.is_empty() {
             let vises = self.tunnels_vises(&r, entre, sort);
             if vises.is_empty() && !self.ir.tunnels.is_empty() {
                 r.flag(if sif.is_empty() { "manual" } else { "verify" }, "Règle de l'interface IPsec : aucun tunnel lu ne porte ces adresses, elle n'est donc ouverte sur aucun.");
@@ -1065,7 +1150,11 @@ impl<'a> Pf<'a> {
         let quick = if self.opn && n.a("quick") { self.vrai(n, "quick") } else if mvc { true } else { !flottante || n.a("quick") && !self.opn };
         let ass = n.t("associated-rule-id");
         let liee = !mvc && !ass.is_empty() && self.x.chemin("nat/rule").iter().any(|f| f.t("associated-rule-id") == ass);
-        Some(Lue { r, prio, quick, entre, sort, liee })
+        if self.mode6 && liee {
+            self.sans_redirection6(&mut r, ass);
+        }
+        let six = famille == Famille::V6 || (self.mode6 && six::icmpv6(&texte));
+        Some(Lue { r, prio, quick, entre, sort, liee, six })
     }
     /// Interfaces vers lesquelles mène une passerelle ou un groupe de passerelles.
     fn sorties(&self, nom: &str) -> Option<Vec<String>> {
@@ -1092,8 +1181,20 @@ impl<'a> Pf<'a> {
     }
     /// Place source et destination, avec le cas des adresses du pare-feu qui ne sont pas fixes.
     fn poser(&mut self, r: &mut Regle, s: Bout, d: Bout) {
+        let f = if self.mode6 { "IPv6" } else { "IPv4" };
         for (b, dst) in [(s, false), (d, true)] {
-            let mut noms = b.noms;
+            let mut noms = b.noms.clone();
+            if b.doute && r.pass {
+                r.flag("manual", format!("« Tout sauf » un élément qui n'existe pas en {f} ({}) : effet incertain à l'origine, cette autorisation n'est pas ouverte en {f}.", b.sans.join(", ")));
+                r.vide = true;
+            } else if b.creuse && !r.pass && noms != ["any"] {
+                // Un blocage ne rétrécit pas : pour pf, il valait déjà pour tous.
+                r.flag("verify", format!("Exclusion sans effet : {}. Le blocage vise donc tout le monde, même les autres adresses exclues.", b.sans.join(", ")));
+                if dst { (r.dst, r.dst_neg) = (vec!["any".into()], false) } else { (r.src, r.src_neg) = (vec!["any".into()], false) }
+                continue;
+            } else if let Some(m) = Self::exclusion(&b) {
+                r.flag("verify", m);
+            }
             if !b.oublis.is_empty() {
                 r.flag("info", format!("Élément sans effet à l'origine, laissé de côté : {}.", b.oublis.join(", ")));
             }
@@ -1199,7 +1300,7 @@ impl<'a> Pf<'a> {
                 if !self.filtre_vti && !sif.is_empty() && sif.iter().all(|i| self.est_vti(i)) {
                     return Err("elle est posée sur un tunnel IPsec routé, où pf n'agit pas avec ce réglage".into());
                 }
-                Ok((sif, self.bout(if s.0.is_empty() { "any" } else { &s.0 }, s.1)?, self.bout(&d.0, d.1)?, Self::protocoles(n.t("protocol"))?, self.ports_de(&s.2)?, self.ports_de(&d.2)?))
+                Ok((sif, self.bout_sur(if s.0.is_empty() { "any" } else { &s.0 }, s.1)?, self.bout_sur(&d.0, d.1)?, Self::protocoles(n.t("protocol"))?, self.ports_de(&s.2)?, self.ports_de(&d.2)?))
             })();
             let (sif, src, dst, ps, sport, ports) = match lu {
                 Ok(x) => x,
@@ -1226,6 +1327,11 @@ impl<'a> Pf<'a> {
             for m in src.inconnus.iter().chain(&dst.inconnus) {
                 marque(&mut flags, "verify", format!("Élément non trouvé, laissé de côté : {m}."));
             }
+            for m in [&src, &dst].into_iter().filter_map(Self::exclusion) {
+                marque(&mut flags, "verify", m);
+            }
+            // Une exception ne rétrécit pas : elle écarte les redirections qu'elle recoupe.
+            let dst = if dst.creuse && self.vrai(n, "nordr") { Bout { noms: vec!["any".into()], ..Default::default() } } else { dst };
             let mobile = dst.noms.is_empty();
             let ext = if mobile { dst.mobiles.clone() } else { dst.noms.clone() };
             if self.vrai(n, "nordr") {
@@ -1259,7 +1365,7 @@ impl<'a> Pf<'a> {
                     self.ir.point(if on { "manual" } else { "info" }, lieu, format!("Non reprise : cible introuvable, {m}."));
                     continue;
                 }
-                Cible::V6 => {
+                Cible::Autre => {
                     self.v6.push(lieu.to_lowercase());
                     continue;
                 }
@@ -1308,7 +1414,7 @@ impl<'a> Pf<'a> {
                 // OPNsense place cette règle à la toute fin.
                 let svc = loc.as_ref().map_or(vec!["any".to_string()], |a| self.services(a, ""));
                 let r = Regle { id: format!("{id}R"), name: tronque(&com, 60), comment: com.clone(), on, src: src.noms.clone(), src_neg: src.neg, dst: vec![cible.clone()], svc, sif: sif.clone(), log, ..Default::default() };
-                regles.push(Lue { r, prio: 500_000, quick: true, entre: true, sort: false, liee: true });
+                regles.push(Lue { r, prio: 500_000, quick: true, entre: true, sort: false, liee: true, six: false });
             }
             // Plusieurs adresses publiques vers une même cible : une redirection chacune.
             let r = Resolveur::new(&self.ir);
@@ -1370,7 +1476,7 @@ impl<'a> Pf<'a> {
                 self.ir.point(if on { "manual" } else { "info" }, lieu, "Non repris : l'adresse interne n'est pas un réseau entier.");
                 continue;
             }
-            let vers = match self.bout(if d.0.is_empty() { "any" } else { &d.0 }, d.1) {
+            let vers = match self.bout_sur(if d.0.is_empty() { "any" } else { &d.0 }, d.1) {
                 Ok(b) if b.mobiles.is_empty() => b,
                 _ => {
                     self.ir.point(if on { "manual" } else { "info" }, lieu, "Non repris : destination illisible.");
@@ -1382,6 +1488,9 @@ impl<'a> Pf<'a> {
             let mut flags = vec![];
             if exemptes {
                 marque(&mut flags, "manual", "Une exception au NAT un pour un, placée avant, peut en retirer une partie.");
+            }
+            if let Some(m) = Self::exclusion(&vers) {
+                marque(&mut flags, "verify", m);
             }
             if large > 1 {
                 marque(&mut flags, "verify", "NAT un pour un d'un réseau entier : en sortie, vérifier que chaque machine garde bien son adresse.");
@@ -1719,7 +1828,7 @@ impl<'a> Pf<'a> {
             let (s, d) = (self.champ(n.enfant("source")), self.champ(n.enfant("destination")));
             ((ou_any(&s.0), s.1), (ou_any(&d.0), d.1), n.t("sourceport"), n.t("dstport"))
         };
-        let lu = (|| Ok::<_, String>((self.ifs(n.t("interface"))?, self.bout(&s.0, s.1)?, self.bout(&d.0, d.1)?, Self::protocoles(n.t("protocol"))?, self.ports_de(dp)?, self.ports_de(sp)?)))();
+        let lu = (|| Ok::<_, String>((self.ifs(n.t("interface"))?, self.bout_sur(&s.0, s.1)?, self.bout_sur(&d.0, d.1)?, Self::protocoles(n.t("protocol"))?, self.ports_de(dp)?, self.ports_de(sp)?)))();
         let ((dif, vpn, _), src, dst, ps, ports, sports) = match lu {
             Ok(x) => x,
             Err(m) => {
@@ -1750,6 +1859,9 @@ impl<'a> Pf<'a> {
         }
         for m in src.inconnus.iter().chain(&dst.inconnus) {
             r.flag("verify", format!("Élément non trouvé, laissé de côté : {m}."));
+        }
+        for m in [&src, &dst].into_iter().filter_map(Self::exclusion) {
+            r.flag("verify", m);
         }
         let any = |b: Bout| if b.noms.is_empty() { (vec!["any".to_string()], false) } else { (b.noms, b.neg) };
         (r.src, r.src_neg) = any(src);
@@ -1819,13 +1931,17 @@ impl<'a> Pf<'a> {
             n += 1;
             let (dest, g) = (r.t("network"), r.t("gateway"));
             if est_v6(dest) {
-                self.v6.push(format!("route {n}"));
+                self.v6_lu(format!("route {n}"));
                 continue;
             }
             let on = !self.vrai(r, "disabled") && (!r.a("enabled") || self.vrai(r, "enabled"));
             let nom = nom_objet(dest);
             let cotes = plage(dest).map(|v| vec![v]).unwrap_or_else(|| if self.ir.agrp.has(&nom) || self.ir.addr.has(&nom) { let c = Resolveur::new(&self.ir).un(&nom); if c.missing || !c.op.is_empty() { vec![] } else { c.iv } } else { vec![] });
             let lieu = format!("Route {}", if dest.is_empty() { n.to_string() } else { dit(dest) });
+            if cotes.is_empty() && self.vides.get(dest).is_some_and(|m| m.ends_with("n'a que des adresses IPv6")) {
+                self.v6_lu(format!("route {n}"));
+                continue;
+            }
             if cotes.is_empty() {
                 self.ir.point("manual", lieu, "Destination non résolue (alias absent, vide ou par nom DNS).");
                 continue;
@@ -1834,6 +1950,11 @@ impl<'a> Pf<'a> {
             let (gw, ifc, morte) = match trouve(self, g).or_else(|| recue(self, g).map(|i| (None, i, false))) {
                 Some(v) => v,
                 None if noir => (None, String::new(), false),
+                // La part IPv6 d'un alias mixte : lue à part.
+                None if plage(dest).is_none() && x.chemin("gateways/gateway_item").into_iter().chain(x.chemin("opnsense/gateways/gateway_item")).any(|i| i.t("name") == g && six::passerelle6(i)) => {
+                    self.v6_lu(format!("route {n}"));
+                    continue;
+                }
                 None => {
                     self.ir.point("manual", lieu, format!("Passerelle « {} » absente ou groupe de passerelles : route à refaire à la main.", dit(g)));
                     continue;

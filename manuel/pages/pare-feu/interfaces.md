@@ -57,7 +57,7 @@ Les listes viennent de la documentation des constructeurs et de confs d'usine Fo
 
 ## Ce qui est repris
 
-VLAN, agrégats (LACP, redondant), loopbacks, adresses fixes, secondaires ou DHCP, MTU, état, côté WAN, commentaire. Un port physique avec une adresse est réglé, pas créé.
+VLAN, agrégats (LACP, redondant), loopbacks, adresses fixes, secondaires ou DHCP, MTU, état, côté WAN, commentaire. Les adresses [IPv6](ipv6.md) fixes sont reprises. Un port physique avec une adresse est réglé, pas créé.
 
 | Cas | Remarque |
 |---|---|

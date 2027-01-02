@@ -1111,6 +1111,9 @@ fn une(a: &Vue, b: &Vue, o: &mut Comparaison) {
         let (vide, p) = (Arbre::lire(""), HashMap::new());
         risques.extend(criteres::sections(&criteres::Lecture::new(&vide, "", &p), y, false).iter().map(|s| section_changee(s)));
     }
+    if a.arbre.is_none() && b.arbre.is_none() {
+        risques.extend(crate::six::compare::comparer(a.lu.as_ref().unwrap_or(&a.ir), b.lu.as_ref().unwrap_or(&b.ir), &ports.de_a).into_iter().map(|p| PointLu { vdom: String::new(), sev: p.sev, risque: risque(&p.msg), lieu: p.lieu, msg: p.msg }));
+    }
     o.nouveaux.splice(0..0, risques);
     let parle = |f: fn(&Ir) -> bool| f(&a.ir) || f(&b.ir);
     if a.arbre.is_some() && parle(|i| i.rules.iter().any(|r| !r.admis.is_empty())) {

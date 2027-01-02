@@ -5,6 +5,11 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+/// La partie IPv6 du modèle, pour qui utilise la bibliothèque.
+pub mod six {
+    pub use crate::six::*;
+}
+
 pub const PLACE_A: &str = "A_COMPLETER";
 pub const PLACE_S: &str = "A_COMPLETER_SVC";
 /// Début d'un point du rapport qui annonce un accès ouvert, un blocage perdu ou du trafic en clair : la commande rend alors 2.
@@ -398,6 +403,8 @@ pub struct Ir {
     /// Empreinte de la définition des objets lus, pour voir changer ceux qui ne se convertissent pas.
     /// Sorte : `a` adresse, `s` service, `h` horaire, `p` liste de ports.
     pub definitions: std::collections::HashMap<(char, String), u64>,
+    /// Partie IPv6. `None` : rien à convertir en IPv6, et rien ne change en IPv4.
+    pub six: Option<Box<crate::six::Ir6>>,
 }
 impl Ir {
     /// Plusieurs lignes peuvent définir le même objet : toutes comptent.
@@ -680,7 +687,7 @@ impl Ir {
         self.rules = regles;
     }
     /// Les mêmes services sans leur port source, si c'est la seule chose qui manque : bien plus étroit que « any ».
-    fn sans_port_source(&mut self, noms: &[String]) -> Option<Vec<String>> {
+    pub(crate) fn sans_port_source(&mut self, noms: &[String]) -> Option<Vec<String>> {
         fn rec(ir: &Ir, n: &str, vus: &mut HashSet<String>, o: &mut Vec<Atom>) -> Option<()> {
             if let Some(g) = ir.sgrp.get(n) {
                 return if vus.insert(n.into()) { g.members.iter().try_for_each(|m| rec(ir, m, vus, o)) } else { Some(()) };
@@ -1035,6 +1042,11 @@ pub fn utilises(ir: &Ir, tout: bool) -> (Ens, Ens) {
     ir.sdwan.extras.iter().for_each(|n| {
         a.add(n);
     });
+    // Communs aux deux familles : les noms DNS, et les services autres qu'ICMPv6.
+    for r in ir.six.iter().flat_map(|x| &x.rules) {
+        r.src.iter().chain(&r.dst).filter(|n| ir.addr.get(n).is_some_and(|o| matches!(o.genre, Genre::Fqdn(_)))).for_each(|n| rec(&ir.agrp, &mut a, n));
+        r.base.svc.iter().filter(|n| ir.svc.has(n) || ir.sgrp.has(n)).for_each(|n| rec(&ir.sgrp, &mut s, n));
+    }
     if tout {
         ir.addr.keys().filter(|n| !implicite(n)).for_each(|n| {
             a.add(n);
@@ -1151,4 +1163,12 @@ pub struct Sortie {
     pub trace: Vec<Trace>,
     pub renommes: Vec<(String, String)>,
     pub points: Vec<Point>,
+    pub noms: Noms,
+}
+/// Noms déjà donnés sur la cible, pour écrire la suite sans conflit.
+pub struct Noms {
+    pub addr: Nommeur,
+    pub svc: Nommeur,
+    /// Politiques FortiGate. Sans usage vers Stormshield.
+    pub regles: Nommeur,
 }
