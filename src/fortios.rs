@@ -4,7 +4,7 @@
 use crate::modele::Point;
 
 const PAGE: &str = "https://community.fortinet.com/fortigate-3/recommended-release-for-fortios-116639";
-const LU_LE: &str = "01/01/2027";
+const LU_LE: &str = "02/01/2027";
 /// Branche des commandes écrites, et version conseillée pour la plupart des modèles.
 const COURANTE: &str = "7.6.8";
 /// Modèles qui ne peuvent pas aller jusque-là, et fin du support technique atteinte ou non.

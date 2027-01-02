@@ -61,8 +61,6 @@ Un nom de VDOM impossible comme dossier est adapté : `a_2` si `A` existe déjà
 
 ## Rapport PDF et comparaison
 
-Absents de la version 0.4.0, prévus dans la suivante.
-
 | Fichier | Contenu |
 |---|---|
 | `rapport-migration.pdf` | [Rapport PDF](../outils/rapport-pdf.md), avec `--pdf`, un par VDOM |

@@ -15,9 +15,9 @@ L'interface s'affiche dans le navigateur, mais elle ne parle qu'à sw1tch, sur l
 | [FortiGate vers FortiGate](../pare-feu/fortigate-fortigate.md) | Sauvegarde `.conf` | `fortigate.conf` |
 | [HAProxy](../load-balancers/haproxy.md), [nginx](../load-balancers/nginx.md), [Apache](../load-balancers/apache.md) | Fichiers de conf | Conf F5 LTM ou FortiADC |
 
-On peut aussi [masquer une conf](../partager/masquer.md) avant de la partager.
+On peut [masquer une conf](../partager/masquer.md) avant de la partager.
 
-Dans la version qui suivra la 0.4.0, on pourra aussi [retoucher la conf](../outils/retouches.md), [comparer deux conversions](../outils/comparaison.md) et produire un [rapport PDF](../outils/rapport-pdf.md).
+On peut aussi [retoucher la conf](../outils/retouches.md), [comparer deux conversions](../outils/comparaison.md) et produire un [rapport PDF](../outils/rapport-pdf.md).
 
 ## Trois principes
 

@@ -1,8 +1,6 @@
 # Nouveautés
 
-## À venir
-
-Absent de la version 0.4.0.
+## 0.5.0 (2 janvier 2027)
 
 **Retouches**
 
@@ -21,8 +19,9 @@ Absent de la version 0.4.0.
 
 - `--pdf` écrit `rapport-migration.pdf`, un par VDOM. Bouton « Rapport PDF » dans l'interface.
 
-**Correction**
+**Corrections**
 
+- De FortiGate vers FortiGate, le rapport ne demande plus de réactiver un compte qui était déjà désactivé dans la conf lue.
 - Un service de la conf qui porte le nom d'un service créé par sw1tch (`tcp_443`), avec un autre port, n'est plus utilisé à sa place.
 
 ## 0.4.0 (1er janvier 2027)

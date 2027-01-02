@@ -25,8 +25,6 @@ sw1tch traduit la configuration d'un pare-feu ou d'un load balancer vers un autr
 
 ## Outils
 
-Absents de la version 0.4.0, prévus dans la suivante.
-
 1. [Retoucher la conf](outils/retouches.md) : noms, doublons et règles.
 2. [Comparer deux conversions](outils/comparaison.md) : accès ouverts et fermés.
 3. [Rapport PDF](outils/rapport-pdf.md) à joindre au dossier.

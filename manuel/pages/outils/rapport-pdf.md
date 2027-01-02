@@ -1,9 +1,5 @@
 # Rapport PDF
 
-!!! note "Version suivante"
-
-    Cette fonction est absente de la version 0.4.0. Elle est prévue dans la suivante.
-
 Un document à joindre au dossier de migration.
 
 ## Dans l'interface

@@ -1,9 +1,5 @@
 # Retoucher la conf
 
-!!! note "Version suivante"
-
-    Cette fonction est absente de la version 0.4.0. Elle est prévue dans la suivante.
-
 Une retouche change la conf lue avant la conversion : un nom, des doublons ou une règle. Les contrôles habituels portent ensuite sur le résultat retouché.
 
 ## Ce qu'on peut faire

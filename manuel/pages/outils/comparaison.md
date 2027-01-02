@@ -1,9 +1,5 @@
 # Comparer deux conversions
 
-!!! note "Version suivante"
-
-    Cette fonction est absente de la version 0.4.0. Elle est prévue dans la suivante.
-
 La comparaison dit ce qui change entre une ancienne et une nouvelle conversion, avant de remplacer la conf importée.
 
 ## Dans l'interface

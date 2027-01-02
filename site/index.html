@@ -341,8 +341,8 @@ tbody td{border-left:4px solid var(--line)}
 
 <section id="outils">
 <div class="w">
-<h2>Dans la prochaine version</h2>
-<p class="lead">Ces fonctions sont absentes de la version 0.4.0. Elles ne concernent pas les load balancers ni F5 APM.</p>
+<h2>Retouches, comparaison et rapport PDF</h2>
+<p class="lead">Ces fonctions ne concernent pas les load balancers ni F5 APM.</p>
 <ul class="liste">
 <li><strong>Retouches.</strong> Renommer un objet ou une règle, renommer en lot, fusionner les doublons, modifier une règle, dans l'interface ou avec <code>--retouches</code>. Renommer ou fusionner ne change aucun flux, sinon c'est refusé. Une règle qui ouvre un accès de plus est signalée comme un risque. Si sw1tch ne peut pas démontrer qu'une modification n'ouvre rien, il le signale aussi comme un risque. Pas de retouche de FortiGate vers FortiGate.</li>
 <li><strong>Comparaison de deux conversions.</strong> Chaque accès ouvert ou fermé avec un exemple et la règle en cause, puis les changements de règles, objets, NAT, routes, interfaces et tunnels. Dans l'interface, ou avec <code>sw1tch comparer</code>. Chaque règle changée est croisée avec toutes celles qui décident l'inverse.</li>
@@ -411,7 +411,7 @@ tbody td{border-left:4px solid var(--line)}
 <section id="feuille-de-route">
 <div class="w">
 <h2>Feuille de route</h2>
-<p class="lead">Où en est chaque conversion. Mise à jour : 01/01/2027. L'ordre peut changer selon les fichiers reçus. Aucune date n'est promise.</p>
+<p class="lead">Où en est chaque conversion. Mise à jour : 02/01/2027. L'ordre peut changer selon les fichiers reçus. Aucune date n'est promise.</p>
 <p class="apres">Les étapes sont les mêmes pour tous les produits. Chaque case pleine est une étape terminée.</p>
 <ol class="pas">
 <li><b>Format étudié</b>On sait à quoi ressemble la conf et quels sont ses pièges.</li>
@@ -486,7 +486,7 @@ tbody td{border-left:4px solid var(--line)}
 <section id="demarrer">
 <div class="w">
 <h2>Démarrer</h2>
-<p class="lead">Un seul programme, pour Windows, Linux et macOS. Rien à installer : <a href="https://github.com/samhan-io/sw1tch/releases/tag/v0.4.0">télécharger la version 0.4.0</a>.</p>
+<p class="lead">Un seul programme, pour Windows, Linux et macOS. Rien à installer : <a href="https://github.com/samhan-io/sw1tch/releases/tag/v0.5.0">télécharger la version 0.5.0</a>.</p>
 <ol class="etapes">
 <li>Décompresser l'archive de son système. Les programmes ne sont pas signés : Windows et macOS affichent un avertissement. Le <a href="https://github.com/samhan-io/sw1tch/blob/main/docs/installer.md">guide d'installation</a> explique quoi faire, et comment vérifier la somme SHA-256.</li>
 <li>Lancer <code>sw1tch</code> : l'interface s'ouvre dans le navigateur.</li>
@@ -515,7 +515,7 @@ tbody td{border-left:4px solid var(--line)}
 <li>Le format CSV des règles Stormshield a été reconstitué. Les colonnes inconnues sont signalées.</li>
 <li>Une règle liée à un utilisateur garde sa condition, ou est signalée en accès élargi. L'authentification est à finir à la main : secrets, portail captif, agents SSO.</li>
 <li>Les noms d'algorithmes IPsec Stormshield sont à contrôler après l'import.</li>
-<li>Vers FortiGate, la version visée est la version recommandée par le constructeur, selon une liste datée du 01/01/2027. Une autre branche est signalée.</li>
+<li>Vers FortiGate, la version visée est la version recommandée par le constructeur, selon une liste datée du 02/01/2027. Une autre branche est signalée.</li>
 <li>FortiGate vers FortiGate : les secrets reconnus sont retirés, la liste à ressaisir est dans le rapport. Jamais importé sur un vrai FortiGate.</li>
 </ul>
 <p class="apres">La liste complète est dans le <a href="https://github.com/samhan-io/sw1tch">README</a>. Le plus utile pour aider : des confs de maquette, sans aucun secret.</p>

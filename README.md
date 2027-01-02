@@ -8,7 +8,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 - **FortiGate → FortiGate** : changement de modèle ou de version de FortiOS.
 - **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 - **Accès distant** : **VPN SSL FortiGate → F5 APM** (BIG-IP). Les objets sortent en texte ; la politique d'accès se construit à la main, avec les étapes fournies.
-- **Dans la prochaine version** : retouches, comparaison de deux conversions et rapport PDF. Absents de la 0.4.0, voir [plus bas](#retouches-comparaison-et-rapport-pdf).
+- **Outils** : retouches, comparaison de deux conversions et rapport PDF. Voir [plus bas](#retouches-comparaison-et-rapport-pdf).
 
 **[Essayer la démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo)** : la vraie interface, sur une conf d'exemple. **[Lire le manuel](https://samhan-io.github.io/sw1tch/manuel/)** : pas à pas et référence.
 
@@ -43,7 +43,7 @@ Cinq étapes : format étudié, lecture, conversion, tests automatiques, essai s
 
 ## Utilisation
 
-1. [Télécharger sw1tch](https://github.com/samhan-io/sw1tch/releases/tag/v0.4.0) pour Windows, Linux ou macOS ([guide d'installation](docs/installer.md)), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
+1. [Télécharger sw1tch](https://github.com/samhan-io/sw1tch/releases/tag/v0.5.0) pour Windows, Linux ou macOS ([guide d'installation](docs/installer.md)), puis lancer `sw1tch.exe` : l'interface s'ouvre dans le navigateur. Fermer la fenêtre noire pour quitter.
 2. Ouvrir ses fichiers, coller une conf, ou cliquer sur « Charger l'exemple ».
 3. Compléter le tableau des interfaces (nom cible des ports physiques, adresse et côté WAN), puis convertir à nouveau. Pour choisir les ports dans une liste, charger la conf de l'équipement cible, ou choisir son modèle.
 4. Relire les règles « À vérifier » et « À la main », puis télécharger le résultat.
@@ -235,7 +235,7 @@ BGP et OSPF en IPv4 passent dans un fichier à part, à importer en dernier : `s
 
 ## Retouches, comparaison et rapport PDF
 
-Ces trois fonctions sont absentes de la version 0.4.0. Elles sont prévues dans la suivante. Elles ne concernent pas les load balancers ni F5 APM.
+Ces trois fonctions ne concernent pas les load balancers ni F5 APM.
 
 ### Retoucher la conf
 
@@ -278,7 +278,7 @@ Ces règles sont réunies dans l'onglet « À régler avant la mise en productio
 
 ### Version du FortiGate
 
-La conversion vers FortiGate vise la version [recommandée par Fortinet](https://community.fortinet.com/fortigate-3/recommended-release-for-fortios-116639) : FortiOS 7.6 (7.6.8) pour la plupart des modèles, une branche plus ancienne pour quelques modèles. Indiquer la version et le modèle visés (`--fortios`, `--modele`) : une autre branche est signalée en rouge. L'outil ne se connecte à rien : la liste date du 01/01/2027.
+La conversion vers FortiGate vise la version [recommandée par Fortinet](https://community.fortinet.com/fortigate-3/recommended-release-for-fortios-116639) : FortiOS 7.6 (7.6.8) pour la plupart des modèles, une branche plus ancienne pour quelques modèles. Indiquer la version et le modèle visés (`--fortios`, `--modele`) : une autre branche est signalée en rouge. L'outil ne se connecte à rien : la liste date du 02/01/2027.
 
 Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : celui d'un Stormshield est converti en IPsec IKEv2 (voir « Accès distant »), jamais en VPN SSL.
 

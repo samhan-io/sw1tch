@@ -28,6 +28,6 @@
 - FortiGate vers FortiGate : jamais importé sur un vrai FortiGate. HA, commutateur matériel, FortiSwitch, points d'accès, FortiToken, Security Fabric et licences sont à refaire. Un retour à une version plus ancienne n'est pas adapté. Voir [la page](../pare-feu/fortigate-fortigate.md#signale-sans-etre-converti) pour ce qui est seulement signalé.
 - Palo Alto : applications (App-ID), utilisateurs, catégories d'URL, HIP et plannings ne se traduisent pas ; la règle reste active et c'est signalé. Un seul vsys et une seule table de routage à la fois. Panorama et les commandes `set` sont refusés.
 - SonicWall, Sophos : non pris en charge. Il manque un fichier de test ([feuille de route](https://github.com/samhan-io/sw1tch/blob/main/FEUILLE-DE-ROUTE.md)).
-- Retouches, comparaison et rapport PDF : absents de la version 0.4.0, prévus dans la suivante. Pas pour les load balancers ni F5 APM.
+- Retouches, comparaison et rapport PDF : pas pour les load balancers ni F5 APM.
 - [Retouches](../outils/retouches.md) : pas de FortiGate vers FortiGate. Une règle ne se supprime pas et ne se déplace pas.
 - [Comparaison](../outils/comparaison.md) : les flux d'essai sont des échantillons. Une partie de la conf n'est comparée que par le texte des fichiers.

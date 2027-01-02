@@ -4,7 +4,7 @@
 
     Tout relire, puis essayer sur un équipement de test avant la production.
 
-Vers FortiGate, la conversion vise la version [recommandée par Fortinet](https://community.fortinet.com/fortigate-3/recommended-release-for-fortios-116639). L'outil ne se connecte à rien : la liste intégrée date du 01/01/2027.
+Vers FortiGate, la conversion vise la version [recommandée par Fortinet](https://community.fortinet.com/fortigate-3/recommended-release-for-fortios-116639). L'outil ne se connecte à rien : la liste intégrée date du 02/01/2027.
 
 | Modèles | Version |
 |---|---|

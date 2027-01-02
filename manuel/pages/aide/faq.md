@@ -34,12 +34,12 @@ Oui, entre Stormshield et FortiGate. Vers FortiGate, il devient un IPsec IKEv2. 
 
 ## Puis-je corriger une règle ou renommer un objet ?
 
-Pas avec la version 0.4.0. La suivante aura les [retouches](../outils/retouches.md).
+Oui, avec les [retouches](../outils/retouches.md).
 
 ## Comment voir ce qui change entre deux versions d'une conf ?
 
-Avec la [comparaison](../outils/comparaison.md) : elle montre chaque accès ouvert ou fermé. Elle est absente de la version 0.4.0, prévue dans la suivante.
+Avec la [comparaison](../outils/comparaison.md) : elle montre chaque accès ouvert ou fermé.
 
 ## Y a-t-il un rapport PDF ?
 
-Pas dans la version 0.4.0. La suivante aura le [rapport PDF](../outils/rapport-pdf.md).
+Oui. Voir [Rapport PDF](../outils/rapport-pdf.md).
