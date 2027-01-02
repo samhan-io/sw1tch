@@ -280,6 +280,12 @@ pub struct Regle {
     /// Condition sur l'utilisateur ou le groupe.
     pub qui: Option<crate::utilisateurs::Qui>,
     pub lien: Lien,
+    /// FortiGate : groupes et comptes cités. Ce qu'ils contiennent est dans `criteres`.
+    pub admis: Vec<String>,
+    /// FortiGate : ce blocage vise-t-il aussi le trafic redirigé par une VIP (`match-vip`) ? `None` : la version ne le dit pas.
+    pub vise_vip: Option<bool>,
+    /// Conditions non converties, avec la définition de ce qu'elles citent. Pour la comparaison seulement.
+    pub criteres: Vec<Condition>,
 }
 impl Default for Regle {
     fn default() -> Self {
@@ -287,7 +293,7 @@ impl Default for Regle {
         Regle {
             id: String::new(), name: String::new(), on: true, pass: true, reset: false, src: any(), dst: any(), svc: any(),
             src_neg: false, dst_neg: false, sif: vec![], dif: vec![], log: false, comment: String::new(), flags: vec![], vide: false, effet: "", origine: String::new(),
-            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None, via_ipsec: false, avant_vpn: false, route: None, chemins: vec![], qui: None, lien: Lien::Libre,
+            keep: false, to_src: None, to_dst: None, to_dst_port: None, regle: None, via_ipsec: false, avant_vpn: false, route: None, chemins: vec![], qui: None, lien: Lien::Libre, admis: vec![], vise_vip: Some(false), criteres: vec![],
         }
     }
 }
@@ -295,6 +301,48 @@ impl Regle {
     pub fn flag(&mut self, sev: &'static str, msg: impl Into<String>) {
         marque(&mut self.flags, sev, msg);
     }
+    /// Garde une condition non convertie. `vals` : empreintes de ce qu'elle cite. `dit` : des noms, jamais une valeur sensible.
+    pub fn critere(&mut self, cle: &str, ou: bool, mut vals: Vec<u64>, dit: String) {
+        vals.sort_unstable();
+        vals.dedup();
+        self.criteres.push(Condition { cle: cle.into(), vals: vals.iter().map(|v| format!("{v:x}")).collect(), ou, dit, cote: None });
+    }
+}
+
+/// Condition d'une règle que les flux d'essai ne savent pas juger.
+#[derive(Clone, Debug, Default)]
+pub struct Condition {
+    pub cle: String,
+    /// Valeurs, sous une forme qui ne dépend pas des noms quand c'est possible.
+    pub vals: Vec<String>,
+    /// Une seule des valeurs suffit : en retirer resserre la règle.
+    pub ou: bool,
+    /// Ce que l'utilisateur en lit.
+    pub dit: String,
+    /// Objet illisible en source (0), en destination (1) ou en service (2).
+    pub cote: Option<usize>,
+}
+impl Condition {
+    pub fn egal(&self, x: &Condition) -> bool {
+        self.cle == x.cle && self.vals == x.vals
+    }
+    /// Qui remplit `x` remplit aussi cette condition.
+    pub fn vaut_pour(&self, x: &Condition) -> bool {
+        self.cle == x.cle && (self.vals == x.vals || (self.ou && x.ou && !x.vals.is_empty() && x.vals.iter().all(|v| self.vals.contains(v))))
+    }
+}
+/// Résumé d'une définition : il dit si elle a changé, pas ce qu'elle contient.
+pub fn empreinte(x: impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    x.hash(&mut h);
+    h.finish()
+}
+/// Empreinte d'un élément XML, sans son nom propre ni les champs de `sauf`. L'ordre des champs ne compte pas.
+pub(crate) fn empreinte_xml(n: &crate::xml::Noeud, sauf: &[&str]) -> u64 {
+    let mut l: Vec<(&str, &str, u64)> = n.enfants.iter().filter(|e| !sauf.contains(&e.nom.as_str())).map(|e| (e.nom.as_str(), e.cle.as_str(), empreinte_xml(e, sauf))).collect();
+    l.sort();
+    empreinte((n.texte.trim(), l))
 }
 
 #[derive(Clone, Debug)]
@@ -345,6 +393,24 @@ pub struct Ir {
     pub ident: crate::utilisateurs::Identites,
     /// Accès distant des postes nomades (VPN SSL).
     pub acces: crate::acces::Acces,
+    /// Règles modifiées par l'utilisateur, par identifiant.
+    pub touches: Carte<crate::retouche::Touche>,
+    /// Empreinte de la définition des objets lus, pour voir changer ceux qui ne se convertissent pas.
+    /// Sorte : `a` adresse, `s` service, `h` horaire, `p` liste de ports.
+    pub definitions: std::collections::HashMap<(char, String), u64>,
+}
+impl Ir {
+    /// Plusieurs lignes peuvent définir le même objet : toutes comptent.
+    pub fn definir(&mut self, sorte: char, nom: &str, valeur: u64) {
+        self.definitions.entry((sorte, nom.into())).and_modify(|v| *v = empreinte((*v, valeur))).or_insert(valeur);
+    }
+    /// Empreinte de la définition ; à défaut, du nom.
+    pub fn valeur(&self, sorte: char, nom: &str) -> u64 {
+        self.definition(sorte, nom).unwrap_or_else(|| empreinte(nom))
+    }
+    pub fn definition(&self, sorte: char, nom: &str) -> Option<u64> {
+        self.definitions.get(&(sorte, nom.to_string())).copied()
+    }
 }
 
 /// Ligne du tableau des interfaces saisi par l'utilisateur.
@@ -442,7 +508,8 @@ impl Ir {
         }
         o
     }
-    pub fn verifier_refs(&mut self) {
+    /// Ce qu'une règle cite et que la conf ne définit pas, ou que rien ne traduit.
+    pub(crate) fn refs(&self, r: &Regle) -> Vec<String> {
         fn feuilles_a(ir: &Ir, n: &str, vus: &mut HashSet<String>, o: &mut Vec<String>) {
             if n == "any" || n == "internet" {
                 return;
@@ -475,34 +542,35 @@ impl Ir {
                 _ => {}
             }
         }
-        let verdict = |ir: &Ir, r: &Regle| {
-            let mut f = vec![];
-            let mut bad = vec![];
-            for n in r.src.iter().chain(&r.dst) {
-                feuilles_a(ir, n, &mut HashSet::new(), &mut bad);
-            }
-            let bad = uniq(bad);
-            if !bad.is_empty() {
-                f.push(format!("Objet non résolu : {}.", premiers(&bad, 5)));
-            }
-            // Un Internet Service remplace l'adresse et le service : son absence est déjà dite, une fois suffit.
-            let dit = r.flags.iter().any(|x| x.msg.starts_with("Critère non repris : Internet Service"));
-            if (r.src.is_empty() || r.dst.is_empty()) && !dit {
-                f.push("Source ou destination vide.".into());
-            }
-            let mut bs = vec![];
-            for n in &r.svc {
-                feuilles_s(ir, n, &mut HashSet::new(), &mut bs);
-            }
-            let bs = uniq(bs);
-            if !bs.is_empty() || (r.svc.is_empty() && !dit) {
-                f.push(format!("Service non résolu : {}.", if bs.is_empty() { "vide".into() } else { premiers(&bs, 5) }));
-            }
-            f
-        };
-        let fr: Vec<_> = self.rules.iter().map(|r| verdict(self, r)).collect();
+        let ir = self;
+        let mut f = vec![];
+        let mut bad = vec![];
+        for n in r.src.iter().chain(&r.dst) {
+            feuilles_a(ir, n, &mut HashSet::new(), &mut bad);
+        }
+        let bad = uniq(bad);
+        if !bad.is_empty() {
+            f.push(format!("Objet non résolu : {}.", premiers(&bad, 5)));
+        }
+        // Un Internet Service remplace l'adresse et le service : son absence est déjà dite, une fois suffit.
+        let dit = r.flags.iter().any(|x| x.msg.starts_with("Critère non repris : Internet Service"));
+        if (r.src.is_empty() || r.dst.is_empty()) && !dit {
+            f.push("Source ou destination vide.".into());
+        }
+        let mut bs = vec![];
+        for n in &r.svc {
+            feuilles_s(ir, n, &mut HashSet::new(), &mut bs);
+        }
+        let bs = uniq(bs);
+        if !bs.is_empty() || (r.svc.is_empty() && !dit) {
+            f.push(format!("Service non résolu : {}.", if bs.is_empty() { "vide".into() } else { premiers(&bs, 5) }));
+        }
+        f
+    }
+    pub fn verifier_refs(&mut self) {
+        let fr: Vec<_> = self.rules.iter().map(|r| self.refs(r)).collect();
         // Le NAT d'une politique FortiGate suit le sort de sa politique.
-        let fnat: Vec<_> = self.nats.iter().map(|r| if r.regle.is_some() { vec![] } else { verdict(self, r) }).collect();
+        let fnat: Vec<_> = self.nats.iter().map(|r| if r.regle.is_some() { vec![] } else { self.refs(r) }).collect();
         for (r, f) in self.rules.iter_mut().zip(fr).chain(self.nats.iter_mut().zip(fnat)) {
             f.into_iter().for_each(|m| r.flag("manual", m));
         }
@@ -672,10 +740,16 @@ impl Ir {
         n
     }
     pub fn nouveau_svc(&mut self, nom: &str, atoms: Vec<Atom>) -> String {
-        if !self.svc.has(nom) {
-            self.svc.set(nom, Svc::new(nom, atoms, ""));
+        // Un service de l'utilisateur peut porter ce nom avec une autre valeur : il ne sert pas à sa place.
+        let (mut n, mut i) = (nom.to_string(), 2);
+        while self.sgrp.has(&n) || self.svc.get(&n).is_some_and(|s| s.why.is_some() || s.atoms.as_ref() != Some(&atoms)) {
+            n = format!("{nom}_{i}");
+            i += 1;
         }
-        nom.to_string()
+        if !self.svc.has(&n) {
+            self.svc.set(&n, Svc::new(&n, atoms, ""));
+        }
+        n
     }
 }
 

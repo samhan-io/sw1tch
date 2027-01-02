@@ -284,6 +284,7 @@ impl<'a> Pf<'a> {
         deja.unwrap_or_else(|| {
             let n = format!("Element_illisible_{}", self.ir.addr.keys().filter(|k| k.starts_with("Element_illisible_")).count() + 1);
             self.ir.addr.set(&n, Addr::new(&n, Genre::Bad(motif.into()), ""));
+            self.ir.definir('a', &n, empreinte(motif));
             n
         })
     }
@@ -469,6 +470,31 @@ impl<'a> Pf<'a> {
         let noms: HashSet<&str> = l.iter().map(|a| a.t("name")).collect();
         let genre: HashMap<&str, &str> = l.iter().map(|a| (a.t("name"), a.t("type"))).collect();
         let elements = |a: &Noeud| -> Vec<String> { a.t(if a.a("content") { "content" } else { "address" }).split(char::is_whitespace).filter(|e| !e.is_empty()).map(str::to_string).collect() };
+        // Définition de chaque alias, avec celle des alias qu'il cite. Ni compte, ni date, ni commentaire.
+        fn definition(l: &HashMap<&str, &Noeud>, el: &dyn Fn(&Noeud) -> Vec<String>, n: &str, faits: &mut HashMap<String, u64>) -> u64 {
+            let Some(a) = l.get(n) else { return empreinte(n) };
+            if let Some(v) = faits.get(n) {
+                return *v;
+            }
+            faits.insert(n.into(), 0);
+            let mut e: Vec<u64> = el(a).iter().map(|e| definition(l, el, e, faits)).collect();
+            e.sort_unstable();
+            let source: Vec<u64> = ["url", "aliasurl"].iter().flat_map(|k| a.enfants.iter().filter(move |e| e.nom == *k)).map(|e| empreinte(e.texte.trim())).collect();
+            let v = empreinte((["type", "proto", "interface", "path_expression", "expire"].map(|k| a.t(k)), e, source));
+            faits.insert(n.into(), v);
+            v
+        }
+        let (par_nom, mut faits): (HashMap<&str, &Noeud>, _) = (l.iter().map(|a| (a.t("name"), *a)).collect(), HashMap::new());
+        for n in noms.iter().filter(|n| !n.is_empty()) {
+            let v = definition(&par_nom, &elements, n, &mut faits);
+            self.ir.definir('a', &nom_objet(n), v);
+            self.ir.definir('p', n, v);
+            // Une liste de ports illisible devient un service de ce nom.
+            self.ir.definir('s', &format!("liste téléchargée « {n} »"), v);
+        }
+        for s in x.chemin("schedules/schedule") {
+            self.ir.definir('h', s.t("name"), empreinte_xml(s, &["name", "descr", "description", "rangedescr", "schedlabel"]));
+        }
         let actif = |a: &Noeud| !self.opn || !a.a("enabled") || self.vrai(a, "enabled");
         // Ports : pas de protocole ici, la règle le donne.
         fn ports(l: &[&Noeud], el: &dyn Fn(&Noeud) -> Vec<String>, n: &str, vus: &mut HashSet<String>) -> Result<Ports, String> {
@@ -555,7 +581,9 @@ impl<'a> Pf<'a> {
                     }
                     m.push(k);
                 } else {
-                    m.push(self.illisible(&format!("élément de l'alias « {n} » non compris")));
+                    let k = self.illisible(&format!("élément de l'alias « {n} » non compris"));
+                    self.ir.definitions.insert(('a', k.clone()), self.ir.valeur('p', n));
+                    m.push(k);
                 }
             }
             if autres > 0 {
@@ -912,6 +940,13 @@ impl<'a> Pf<'a> {
         } else {
             (self.champ(n.enfant("source")), self.champ(n.enfant("destination")))
         };
+        for (champ, sauf, quoi) in [(&s, sn, "source"), (&d, dn, "destination")] {
+            // Plusieurs exclusions : leur objet porte toujours le même nom.
+            let l: Vec<&str> = champ.split(',').map(str::trim).filter(|x| !x.is_empty()).collect();
+            if sauf && l.len() > 1 {
+                r.critere(&format!("exclusion {quoi}"), false, l.iter().map(|n| self.ir.valeur('p', n)).collect(), format!("{quoi} sauf {}", premiers(&l.iter().map(|x| dit(x)).collect::<Vec<_>>(), 4)));
+            }
+        }
         let bouts = self.bout(&s, sn).and_then(|a| Ok((a, self.bout(&d, dn)?)));
         match bouts {
             // Un objet illisible posé plus haut reste : le blocage est déjà compté comme perdu.
@@ -961,7 +996,10 @@ impl<'a> Pf<'a> {
                             return None;
                         }
                     }
-                    _ => r.flag("manual", format!("Critère non repris : port source ({}).", dit(&sp))),
+                    _ => {
+                        r.critere("port source", true, sp.split(',').map(|x| self.ir.valeur('p', x.trim())).collect(), format!("port source {}", dit(&sp)));
+                        r.flag("manual", format!("Critère non repris : port source ({}).", dit(&sp)));
+                    }
                 }
             }
             Ok(Some(ps)) if ps == [1] => {
@@ -1103,12 +1141,17 @@ impl<'a> Pf<'a> {
         if !s.is_empty() && s != "none" {
             if self.plannings.contains(n.t("sched")) || self.opn {
                 r.flag("manual", format!("Planning « {s} » à recréer."));
+                r.critere("schedule", true, vec![self.ir.valeur('h', n.t("sched"))], format!("horaire {s}"));
             } else {
                 r.flag("info", format!("Planning « {s} » absent de la sauvegarde : pfSense tenait la règle pour toujours active."));
             }
         }
         let limites: Vec<&str> = ["max", "max-src-nodes", "max-src-conn", "max-src-states", "max-src-conn-rate", "max-pkt-rate-number", "statetimeout", "overload"].into_iter().filter(|k| !v(k).is_empty()).collect();
+        let permet = r.pass;
         if !limites.is_empty() {
+            for k in limites.iter().filter(|_| permet) {
+                r.critere(k, false, vec![empreinte(v(k))], format!("limite {k} {}", v(k)));
+            }
             r.flag("verify", format!("Limites de connexions non reprises ({}) : à refaire avec une politique DoS ou un traffic shaper.", limites.join(", ")));
         }
         let etat = v("statetype");

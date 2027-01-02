@@ -122,11 +122,14 @@ fn regles_fgt(t: &Arbre, vdom: &str, ir: &Ir) -> Vec<Ecart> {
             if k == "dstintf" && ecrites.is_empty() && e.liste(k).iter().any(|n| n.starts_with("ssl.") || zones.get(n).is_some_and(|z| z.iter().any(|i| i.starts_with("ssl.")))) && crate::acces_cible::vers_les_postes(ir, r) {
                 continue;
             }
-            let noms = e.liste(k);
+            // Interfaces choisies par l'utilisateur : ce sont elles qui comptent, plus celles du texte.
+            let choisies = ir.touches.get(&r.id).and_then(|t| if k == "srcintf" { t.sif.clone() } else { t.dif.clone() });
+            let change = choisies.is_some();
+            let noms = choisies.unwrap_or_else(|| e.liste(k));
             if noms.is_empty() || noms.iter().any(|n| n == "any") {
                 continue;
             }
-            let l: Vec<String> = noms.iter().flat_map(|n| zones.get(n).cloned().unwrap_or_else(|| vec![n.clone()])).collect();
+            let l: Vec<String> = noms.iter().flat_map(|n| zones.get(n).filter(|_| !change).cloned().unwrap_or_else(|| vec![n.clone()])).collect();
             // Le PPPoE est porté par un modem à part, posé sur l'interface d'origine.
             let modem = |n: &str| ir.ifaces.get(n).is_some_and(|i| i.genre == TypeIf::Modem && l.contains(&i.parent));
             comparer(&mut o, r, k, ecrites, |n| l.iter().any(|x| x == n) || modem(n));
@@ -169,7 +172,8 @@ fn regles_sns(texte: &str, ir: &Ir) -> Vec<Ecart> {
     for (c, r) in ir.rules.iter().filter_map(|r| Some((filtres.get(rang(r)?)?, r))) {
         // « via » remplace l'interface d'entrée par les tunnels.
         for (k, ecrites) in [("srcif", &r.sif), ("dstif", &r.dif)].into_iter().filter(|x| x.0 == "dstif" || val(c, "via").is_empty()) {
-            let l: Vec<String> = val(c, k).split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+            let choisies = ir.touches.get(&r.id).and_then(|t| if k == "srcif" { t.sif.as_ref() } else { t.dif.as_ref() });
+            let l: Vec<String> = choisies.map_or_else(|| val(c, k), |l| l.join(",")).split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
             if l.is_empty() || l.iter().any(|x| x.eq_ignore_ascii_case("any")) {
                 continue;
             }

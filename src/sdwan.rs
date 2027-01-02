@@ -270,6 +270,10 @@ pub(crate) fn lire_fgt(ir: &mut Ir, t: &Arbre, n: &Noeud) {
 }
 
 impl Sdwan {
+    /// Listes de noms d'objets adresse.
+    pub(crate) fn objets(&mut self, f: impl FnMut(&mut Vec<String>)) {
+        self.choix.iter_mut().flat_map(|c| [&mut c.src, &mut c.dst]).chain([&mut self.extras]).for_each(f);
+    }
     pub(crate) fn renommer(&mut self, mut change: impl FnMut(&mut String)) {
         self.membres.iter_mut().map(|m| &mut m.ifc).chain(self.choix.iter_mut().flat_map(|c| &mut c.entrees)).for_each(&mut change);
     }

@@ -23,6 +23,14 @@ sw1tch traduit la configuration d'un pare-feu ou d'un load balancer vers un autr
 3. [Première conversion](commencer/premiere-conversion.md) sur l'exemple fourni.
 4. [Lire le résultat](commencer/resultat.md) avant tout import.
 
+## Outils
+
+Absents de la version 0.4.0, prévus dans la suivante.
+
+1. [Retoucher la conf](outils/retouches.md) : noms, doublons et règles.
+2. [Comparer deux conversions](outils/comparaison.md) : accès ouverts et fermés.
+3. [Rapport PDF](outils/rapport-pdf.md) à joindre au dossier.
+
 ## Référence
 
 1. [Ligne de commande](reference/ligne-de-commande.md) : toutes les commandes et options.

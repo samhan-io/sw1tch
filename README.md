@@ -8,6 +8,7 @@ Traduire la conf d'un équipement réseau vers un autre, sur son propre PC. Un s
 - **FortiGate → FortiGate** : changement de modèle ou de version de FortiOS.
 - **Load balancers** : **HAProxy, nginx et Apache → F5 LTM et FortiADC**, dans l'interface et en ligne de commande.
 - **Accès distant** : **VPN SSL FortiGate → F5 APM** (BIG-IP). Les objets sortent en texte ; la politique d'accès se construit à la main, avec les étapes fournies.
+- **Dans la prochaine version** : retouches, comparaison de deux conversions et rapport PDF. Absents de la 0.4.0, voir [plus bas](#retouches-comparaison-et-rapport-pdf).
 
 **[Essayer la démo dans le navigateur](https://samhan-io.github.io/sw1tch/#demo)** : la vraie interface, sur une conf d'exemple. **[Lire le manuel](https://samhan-io.github.io/sw1tch/manuel/)** : pas à pas et référence.
 
@@ -232,6 +233,37 @@ BGP et OSPF en IPv4 passent dans un fichier à part, à importer en dernier : `s
 - Non repris : agrégats, liens virtuels, groupes de voisins, chemins multiples, confédérations, BGP ou OSPF dans un tunnel vers Stormshield.
 - Rien de tout cela n'a été essayé sur un équipement ni relu par BIRD : utiliser « Vérifier la configuration » avant d'appliquer.
 
+## Retouches, comparaison et rapport PDF
+
+Ces trois fonctions sont absentes de la version 0.4.0. Elles sont prévues dans la suivante. Elles ne concernent pas les load balancers ni F5 APM.
+
+### Retoucher la conf
+
+Renommer un objet ou une règle, renommer en lot, fusionner les doublons, modifier une règle : menu « Retouche » de l'interface, ou `--retouches FICHIER` avec la liste exportée en JSON.
+
+```
+sw1tch convertir exemples/fortigate.txt --retouches retouches.json --sortie resultat
+```
+
+- La liste est rejouée dans l'ordre à chaque conversion. L'interface la garde tant que la page est ouverte, et chaque retouche vaut pour le VDOM affiché.
+- Renommer ou fusionner ne doit changer aucun flux, sinon c'est refusé.
+- Une règle qui ouvre un accès de plus est un risque, avec le code 2. Si sw1tch ne peut pas démontrer qu'une modification n'ouvre rien, il le signale aussi comme un risque.
+- Une retouche impossible est ignorée, citée dans le rapport, avec le code 2.
+- Une règle avec NAT, redirection, utilisateurs, passerelle imposée ou VPN SSL ne se modifie qu'en partie. L'outil dit pourquoi et quels champs restent libres.
+- Pas de retouche de FortiGate vers FortiGate.
+
+### Comparer deux conversions
+
+```
+sw1tch comparer ancienne.conf nouvelle.conf --sortie resultat
+```
+
+La comparaison donne chaque accès ouvert ou fermé, avec un exemple et la règle en cause, puis les changements de règles, objets, NAT, routes, interfaces et tunnels. Elle écrit `comparaison.csv`, et `comparaison.pdf` avec `--pdf`. Le code de retour est 2 si un accès s'ouvre ou si un risque apparaît. Chaque règle changée est croisée avec toutes celles qui décident l'inverse. DHCP, routage dynamique, annuaires, VPN SSL, SD-WAN et multicast sont comparés par le texte des fichiers. Depuis un FortiGate, les comptes et groupes cités par une règle sont comparés. Les options sont celles de `convertir`, et l'interface a un écran « Comparer ».
+
+### Rapport PDF
+
+`--pdf` écrit `rapport-migration.pdf` à côté du CSV, un par VDOM. L'interface a un bouton « Rapport PDF ». Le fichier ne contient ni le texte des confs ni aucun secret, mais il contient des noms et des adresses. Les dates sont en UTC. Un PDF existant n'est remplacé qu'avec `--ecraser`.
+
 ## Avant la mise en production
 
 Aucune règle n'est désactivée par la conversion. Une règle qui autorise un flux, mais dont l'adresse, le service ou une condition ne se traduit pas, reste active avec `any` à la place : le flux passe, **mais l'accès est plus large que l'original**.
@@ -246,7 +278,7 @@ Ces règles sont réunies dans l'onglet « À régler avant la mise en productio
 
 ### Version du FortiGate
 
-La conversion vers FortiGate vise la version [recommandée par Fortinet](https://community.fortinet.com/fortigate-3/recommended-release-for-fortios-116639) : FortiOS 7.6 (7.6.8) pour la plupart des modèles, une branche plus ancienne pour quelques modèles. Indiquer la version et le modèle visés (`--fortios`, `--modele`) : une autre branche est signalée en rouge. L'outil ne se connecte à rien : la liste date du 26/12/2026.
+La conversion vers FortiGate vise la version [recommandée par Fortinet](https://community.fortinet.com/fortigate-3/recommended-release-for-fortios-116639) : FortiOS 7.6 (7.6.8) pour la plupart des modèles, une branche plus ancienne pour quelques modèles. Indiquer la version et le modèle visés (`--fortios`, `--modele`) : une autre branche est signalée en rouge. L'outil ne se connecte à rien : la liste date du 01/01/2027.
 
 Le mode tunnel du VPN SSL n'existe plus à partir de FortiOS 7.6.3 : celui d'un Stormshield est converti en IPsec IKEv2 (voir « Accès distant »), jamais en VPN SSL.
 

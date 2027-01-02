@@ -50,7 +50,7 @@ En ligne de commande :
 | 1 | Erreur : rien n'est produit ou le travail est incomplet |
 | 2 | Terminé, mais à lire avant tout import |
 
-Pour un pare-feu, le code est 2 si un accès est élargi, un blocage perdu, un port cible absent ou donné deux fois, la version de FortiOS non recommandée, ou un « RISQUE » signalé au rapport.
+Pour un pare-feu, le code est 2 si un accès est élargi, un blocage perdu, un port cible absent ou donné deux fois, la version de FortiOS non recommandée, ou un « RISQUE » signalé au rapport. Dans la version qui suivra la 0.4.0, une [retouche](../outils/retouches.md) refusée ou faite en partie donne aussi le code 2.
 
 !!! warning "Le code 0 ne veut pas dire « rien à faire »"
 

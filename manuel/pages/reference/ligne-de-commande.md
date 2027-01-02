@@ -113,6 +113,22 @@ Garde les objets inutilisés.
 sw1tch convertir exemples/stormshield.txt --garder --sortie ref-garder
 ```
 
+### `--pdf`
+
+Écrit aussi le [rapport PDF](../outils/rapport-pdf.md), un par VDOM. Absent de la version 0.4.0, prévu dans la suivante.
+
+```
+sw1tch convertir exemples/stormshield.txt --pdf --sortie ref-pdf
+```
+
+### `--retouches FICHIER`
+
+Rejoue les [retouches](../outils/retouches.md) exportées par l'interface. Pas avec `--vers fortigate` sur une conf FortiGate. Absent de la version 0.4.0, prévu dans la suivante.
+
+```
+sw1tch convertir exemples/fortigate.txt --retouches retouches.json --sortie ref-retouches
+```
+
 ### `--ecraser`
 
 Remplace les fichiers déjà présents.
@@ -120,6 +136,16 @@ Remplace les fichiers déjà présents.
 ```
 sw1tch convertir exemples/stormshield.txt --sortie ref-conv --ecraser
 ```
+
+## sw1tch comparer
+
+Convertit deux confs et dit ce qui change. Voir [Comparer deux conversions](../outils/comparaison.md). Absent de la version 0.4.0, prévu dans la suivante.
+
+```
+sw1tch comparer ancienne.conf nouvelle.conf --sortie ref-comparaison
+```
+
+Les options de `convertir` valent pour les deux confs. `--sortie DOSSIER` dit où écrire `comparaison.csv` (dossier courant par défaut). Le code de retour est 2 si un accès s'ouvre ou si un risque apparaît.
 
 ## sw1tch masquer
 

@@ -244,6 +244,8 @@ struct Pan<'a> {
     port_source: HashSet<String>,
     applis: HashMap<String, Vec<String>>,
     listes: HashSet<String>,
+    /// Ce que les règles citent sans que le modèle le garde : par famille et par nom, le vsys avant `shared`.
+    cites: HashMap<(&'static str, String), &'a Noeud>,
     /// Adresses des interfaces `tunnel.N`.
     ips_tunnel: HashMap<String, (i64, i64)>,
     /// Redirections sans VIP possible : l'écriture marque les règles qui les visaient.
@@ -256,6 +258,13 @@ fn oui(n: &Noeud, c: &str) -> bool {
 /// Textes des `member` d'un champ.
 fn membres(n: &Noeud, c: &str) -> Vec<String> {
     n.enfant(c).map_or(vec![], |e| e.enfants.iter().filter(|m| m.nom == "member").map(|m| m.texte.trim().to_string()).filter(|m| !m.is_empty()).collect())
+}
+/// Tous les textes d'un élément.
+fn feuilles<'n>(n: &'n Noeud, o: &mut Vec<&'n str>) {
+    if !n.texte.trim().is_empty() {
+        o.push(n.texte.trim());
+    }
+    n.enfants.iter().for_each(|e| feuilles(e, o));
 }
 fn libre(l: &[String]) -> bool {
     l.is_empty() || l.iter().any(|m| m == "any")
@@ -274,7 +283,7 @@ pub fn lire(texte: &str, choix: &str, ifaces: &[LigneIface]) -> Ir {
     let ir = Ir { source: NOM, ..Default::default() };
     let mut p = Pan {
         x: &x, dev, v, ir, zones: vec![], hors_zone: false, locaux: HashSet::new(), communs: HashSet::new(), v6: HashSet::new(), vues_v6: vec![],
-        port_source: HashSet::new(), applis: HashMap::new(), listes: HashSet::new(), ips_tunnel: HashMap::new(), perdues: vec![],
+        port_source: HashSet::new(), applis: HashMap::new(), listes: HashSet::new(), cites: HashMap::new(), ips_tunnel: HashMap::new(), perdues: vec![],
     };
     if couples.len() > 1 {
         let autres: Vec<String> = couples.iter().filter(|c| !std::ptr::eq(c.1, v)).map(|c| dit(&c.1.cle)).collect();
@@ -296,7 +305,46 @@ pub fn lire(texte: &str, choix: &str, ifaces: &[LigneIface]) -> Ir {
     p.ir
 }
 
-impl Pan<'_> {
+/// Familles d'objets sans équivalent, et leur place dans la conf.
+const FAMILLES: [(&str, &[&str]); 7] = [
+    ("horaire", &["schedule"]), ("liste", &["external-list"]), ("catégorie", &["profiles/custom-url-category"]), ("région", &["region"]), ("application", &["application", "application-filter"]),
+    ("poste", &["profiles/hip-profiles", "profiles/hip-objects"]),
+    ("profil", &["profile-group", "profiles/virus", "profiles/spyware", "profiles/vulnerability", "profiles/url-filtering", "profiles/file-blocking", "profiles/wildfire-analysis", "profiles/data-filtering", "profiles/gtp", "profiles/sctp"]),
+];
+/// Champs sans effet sur le trafic, ou secrets.
+const TUS: [&str; 7] = ["description", "disable-override", "auth", "certificate-profile", "color", "tag", "comments"];
+
+impl<'a> Pan<'a> {
+    fn lire_cites(&mut self) {
+        let (v, x) = (self.v, self.x);
+        for p in [Some(v), x.enfant("shared")].into_iter().flatten() {
+            for (f, l) in FAMILLES {
+                for e in l.iter().flat_map(|c| p.chemin(&format!("{c}/entry"))) {
+                    self.cites.entry((f, e.cle.clone())).or_insert(e);
+                }
+            }
+        }
+    }
+    /// Empreinte de ce que `n` désigne dans ces familles ; à défaut, de son nom.
+    fn valeur(&self, familles: &[&'static str], n: &str) -> u64 {
+        self.cite(familles, n, 0).unwrap_or_else(|| empreinte(n))
+    }
+    fn cite(&self, familles: &[&'static str], n: &str, prof: usize) -> Option<u64> {
+        let l: Vec<u64> = familles.iter().filter_map(|f| self.cites.get(&(*f, n.to_string())).map(|e| (*f, e))).map(|(f, e)| {
+            // Un profil ou un groupe en cite d'autres, parfois au milieu d'une expression.
+            let liees: &[&str] = match f { "poste" => &["poste"], "profil" => &["profil", "catégorie", "liste"], "catégorie" => &["catégorie", "liste"], _ => &[] };
+            let (mut textes, mut suite) = (vec![], vec![]);
+            if prof < 8 && !liees.is_empty() {
+                feuilles(e, &mut textes);
+                let mots = textes.iter().flat_map(|t| std::iter::once(*t).chain(t.split(['"', '\'']).map(str::trim)).chain(t.split_whitespace()));
+                suite = uniq(mots.filter(|t| !t.is_empty() && *t != n).map(str::to_string)).iter().filter_map(|t| self.cite(liees, t, prof + 1)).collect();
+            }
+            // La fréquence de mise à jour d'une liste ne compte pas ; celle d'un horaire, si.
+            let sauf: Vec<&str> = TUS.into_iter().chain((f == "liste").then_some("recurring")).collect();
+            empreinte((empreinte_xml(e, &sauf), suite))
+        }).collect();
+        (!l.is_empty()).then(|| empreinte(l))
+    }
     /* ---------- interfaces et zones ---------- */
 
     fn interfaces(&mut self, plusieurs: bool) {
@@ -469,6 +517,7 @@ impl Pan<'_> {
         }
     }
     fn objets(&mut self) {
+        self.lire_cites();
         let vide = Noeud::default();
         let partage = self.x.enfant("shared").unwrap_or(&vide);
         let portees = [(self.v, false), (partage, true)];
@@ -484,6 +533,7 @@ impl Pan<'_> {
         for (n, commun) in portees {
             for e in n.chemin("address/entry") {
                 let nom = self.nom('a', &e.cle, commun);
+                self.ir.definir('a', &nom, empreinte_xml(e, &TUS));
                 let genre = if let Some(v) = e.enfant("ip-netmask").or(e.enfant("ip-range")) {
                     let v = v.texte.trim();
                     if v.split('-').next().is_some_and(est_v6) {
@@ -511,6 +561,13 @@ impl Pan<'_> {
                     continue;
                 }
                 let l = membres(e, "static");
+                // Un groupe dynamique dépend aussi des étiquettes posées sur les adresses du fichier.
+                let filtre = e.enfant("dynamic").map_or("", |d| d.t("filter"));
+                let mut tenues: Vec<(u64, Vec<String>)> = if filtre.is_empty() { vec![] } else {
+                    portees.iter().flat_map(|p| p.0.chemin("address/entry")).map(|a| (empreinte_xml(a, &TUS), membres(a, "tag").into_iter().filter(|t| filtre.contains(t.as_str())).collect::<Vec<_>>())).filter(|x| !x.1.is_empty()).collect()
+                };
+                tenues.sort();
+                self.ir.definir('a', &nom, empreinte((filtre, &l, tenues)));
                 if e.a("dynamic") || l.is_empty() {
                     let m = if e.a("dynamic") { "groupe dynamique par étiquettes, contenu connu du seul équipement" } else { "groupe vide" };
                     self.ir.addr.set(&nom, Addr::new(&nom, Genre::Bad(m.into()), ""));
@@ -548,6 +605,7 @@ impl Pan<'_> {
         for (n, commun) in portees {
             for e in n.chemin("service/entry") {
                 let nom = self.nom('s', &e.cle, commun);
+                self.ir.definir('s', &nom, empreinte_xml(e, &TUS));
                 let mut s = Svc::new(&nom, vec![], &clean(e.t("description")));
                 for p in e.enfant("protocol").map_or(&[][..], |p| &p.enfants) {
                     if !p.t("source-port").is_empty() {
@@ -607,6 +665,8 @@ impl Pan<'_> {
             return o; // signalé comme absent par `verifier_refs`
         };
         self.ir.addr.set(&o, Addr::new(&o, Genre::Bad(motif.into()), ""));
+        let v = self.valeur(&["liste", "région"], n);
+        self.ir.definitions.insert(('a', o.clone()), v);
         o
     }
     fn region(&self, n: &str) -> bool {
@@ -715,10 +775,27 @@ impl Pan<'_> {
                 "target" => "équipements visés par Panorama".into(),
                 c => format!("critère « {} »", dit(c)),
             };
+            let familles: &[&'static str] = match c.as_str() {
+                "schedule" => &["horaire"],
+                "category" => &["catégorie", "liste"],
+                c if c.contains("hip") => &["poste"],
+                _ => &[],
+            };
+            // « Tous sauf » : en retirer un n'est pas plus strict.
+            let sauf = c == "target" && e.enfant("target").is_some_and(|t| oui(t, "negate"));
+            r.critere(&format!("{c}{}", if sauf { "!" } else { "" }), !familles.is_empty() || ["source-user", "saas-user-list", "saas-tenant-list"].contains(&c.as_str()) || (c == "target" && !sauf), l.iter().map(|n| self.valeur(familles, n)).collect(), format!("{quoi} {}", premiers(&l.iter().map(|m| dit(m)).collect::<Vec<_>>(), 4)));
             perdus.push(format!("{quoi} : {}", premiers(&l.iter().map(|m| dit(m)).collect::<Vec<_>>(), 4)));
         }
         if !perdus.is_empty() {
             r.flag("manual", format!("Condition non reprise, {}.", perdus.join(" ; ")));
+        }
+        if r.pass {
+            for p in e.chemin("profile-setting/group").into_iter().chain(e.chemin("profile-setting/profiles").into_iter().flat_map(|p| &p.enfants)) {
+                let l: Vec<String> = p.enfants.iter().map(|m| m.texte.trim().to_string()).filter(|m| !m.is_empty()).collect();
+                if !l.is_empty() {
+                    r.critere(&format!("profil {}", p.nom), false, l.iter().map(|n| self.valeur(&["profil"], n)).collect(), format!("profil de sécurité {}", premiers(&l.iter().map(|m| dit(m)).collect::<Vec<_>>(), 4)));
+                }
+            }
         }
         let svc = membres(e, "service");
         let defaut = svc.iter().any(|s| s == "application-default");
@@ -735,6 +812,7 @@ impl Pan<'_> {
         }
         let applis = self.applications(&citees);
         let noms = premiers(&applis.iter().map(|a| dit(a)).collect::<Vec<_>>(), 6);
+        r.critere("application", true, applis.iter().map(|a| self.valeur(&["application"], a)).collect(), format!("application {noms}"));
         let connues: Option<Vec<Atom>> = if applis.is_empty() { None } else { applis.iter().map(|a| APPLIS.iter().find(|x| x.0 == a)).collect::<Option<Vec<_>>>().map(|l| l.iter().flat_map(|x| x.1).map(|&(p, n)| Atom::new(p, n, n)).collect()) };
         // PAN-OS ne refusait que l'application ; ici, c'est le port qui est refusé.
         let large = if r.pass { "" } else { " BLOCAGE ÉLARGI : le port est refusé en entier, même pour une autre application." };

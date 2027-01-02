@@ -53,7 +53,7 @@ pub fn convertir_avec(texte: &str, opt: &Options, mut propres: Vec<Propre>) -> L
     if opt.cible.is_some() {
         constats.push((vec![], point("verify", "Équipement cible", "Une seule conf cible pour plusieurs VDOM, donc plusieurs équipements : les ports proposés supposent des équipements identiques.")));
     }
-    let vdoms = noms.iter().zip(dossiers(&noms)).zip(tables).map(|((nom, dossier), ifaces)| {
+    let mut vdoms: Vec<Un> = noms.iter().zip(dossiers(&noms)).zip(tables).map(|((nom, dossier), ifaces)| {
         let mut o = Options { vdom: nom.clone(), ifaces, ..opt.clone() };
         if let Some(p) = propres.iter_mut().find(|p| p.nom == *nom) {
             if !p.ifaces.is_empty() {
@@ -69,6 +69,7 @@ pub fn convertir_avec(texte: &str, opt: &Options, mut propres: Vec<Propre>) -> L
         r.ir.issues.splice(0..0, constats.iter().filter(|c| c.0.contains(nom)).map(|c| c.1.clone()));
         Un { nom: nom.clone(), dossier, r }
     }).collect();
+    crate::retouche::accorder(&mut vdoms.iter_mut().map(|u| &mut u.r).collect::<Vec<_>>());
     Lot { vdoms, points: constats.into_iter().map(|c| c.1).collect() }
 }
 

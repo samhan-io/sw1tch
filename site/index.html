@@ -339,6 +339,18 @@ tbody td{border-left:4px solid var(--line)}
 </div>
 </section>
 
+<section id="outils">
+<div class="w">
+<h2>Dans la prochaine version</h2>
+<p class="lead">Ces fonctions sont absentes de la version 0.4.0. Elles ne concernent pas les load balancers ni F5 APM.</p>
+<ul class="liste">
+<li><strong>Retouches.</strong> Renommer un objet ou une règle, renommer en lot, fusionner les doublons, modifier une règle, dans l'interface ou avec <code>--retouches</code>. Renommer ou fusionner ne change aucun flux, sinon c'est refusé. Une règle qui ouvre un accès de plus est signalée comme un risque. Si sw1tch ne peut pas démontrer qu'une modification n'ouvre rien, il le signale aussi comme un risque. Pas de retouche de FortiGate vers FortiGate.</li>
+<li><strong>Comparaison de deux conversions.</strong> Chaque accès ouvert ou fermé avec un exemple et la règle en cause, puis les changements de règles, objets, NAT, routes, interfaces et tunnels. Dans l'interface, ou avec <code>sw1tch comparer</code>. Chaque règle changée est croisée avec toutes celles qui décident l'inverse.</li>
+<li><strong>Rapport PDF.</strong> À joindre au dossier de migration, depuis l'interface ou avec <code>--pdf</code>. Il ne contient ni le texte des confs ni aucun secret.</li>
+</ul>
+</div>
+</section>
+
 <section id="local">
 <div class="w">
 <h2>Votre conf reste sur votre PC</h2>
@@ -450,8 +462,9 @@ tbody td{border-left:4px solid var(--line)}
 <div class="groupe">
 <h3>Prévu ensuite</h3>
 <ul class="rm">
-<li><strong>Modifier dans l'outil</strong><span class="av mute">sans jauge</span><span class="quoi">Renommer en lot, fusionner les doublons, corriger une règle.</span></li>
-<li><strong>Rapport PDF et comparaison</strong><span class="av mute">sans jauge</span><span class="quoi">Un rapport à joindre au dossier, et l'écart entre deux conversions.</span></li>
+<li><strong>Cisco ASA</strong><span class="av mute">sans jauge</span><span class="quoi">Dès qu'un export de maquette est fourni.</span></li>
+<li><strong>Check Point</strong><span class="av mute">sans jauge</span><span class="quoi">Dès qu'un export de maquette est fourni.</span></li>
+<li><strong>IPv6</strong><span class="av mute">sans jauge</span><span class="quoi">Ensuite.</span></li>
 </ul>
 </div>
 <div class="fournir" id="fournir">
@@ -502,7 +515,7 @@ tbody td{border-left:4px solid var(--line)}
 <li>Le format CSV des règles Stormshield a été reconstitué. Les colonnes inconnues sont signalées.</li>
 <li>Une règle liée à un utilisateur garde sa condition, ou est signalée en accès élargi. L'authentification est à finir à la main : secrets, portail captif, agents SSO.</li>
 <li>Les noms d'algorithmes IPsec Stormshield sont à contrôler après l'import.</li>
-<li>Vers FortiGate, la version visée est la version recommandée par le constructeur, selon une liste datée du 26/12/2026. Une autre branche est signalée.</li>
+<li>Vers FortiGate, la version visée est la version recommandée par le constructeur, selon une liste datée du 01/01/2027. Une autre branche est signalée.</li>
 <li>FortiGate vers FortiGate : les secrets reconnus sont retirés, la liste à ressaisir est dans le rapport. Jamais importé sur un vrai FortiGate.</li>
 </ul>
 <p class="apres">La liste complète est dans le <a href="https://github.com/samhan-io/sw1tch">README</a>. Le plus utile pour aider : des confs de maquette, sans aucun secret.</p>

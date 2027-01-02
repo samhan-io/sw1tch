@@ -42,7 +42,12 @@ struct R {
     dst: Adr,
     svc: Ports,
     flou: bool,
+    /// Seul le service est illisible.
+    flou_svc: bool,
     pass: bool,
+    /// Interfaces choisies par une retouche, à la place des zones.
+    sif: Option<Vec<String>>,
+    dif: Option<Vec<String>>,
 }
 struct N {
     de: Option<Vec<String>>,
@@ -152,13 +157,13 @@ impl Conf<'_> {
     fn regle(&self, k: usize, e: &Noeud) -> R {
         let l = textes(e, "service");
         let defaut = l.iter().any(|s| s == "application-default");
-        let (svc, mut flou) = if defaut { (None, true) } else { self.services(&l, &mut HashSet::new()) };
+        let (svc, flou_svc) = if defaut { (None, true) } else { self.services(&l, &mut HashSet::new()) };
         let applis = textes(e, "application");
-        flou |= !applis.is_empty() && !applis.iter().any(|x| x == "any");
+        let mut flou = !applis.is_empty() && !applis.iter().any(|x| x == "any");
         flou |= !crate::lit_panos::criteres_perdus(e).is_empty();
         R {
             id: (k + 1).to_string(), de: zones(e, "from"), vers: zones(e, "to"), sorte: e.t("rule-type").into(), src: self.adresses(&textes(e, "source"), e.t("negate-source") == "yes"),
-            dst: self.adresses(&textes(e, "destination"), e.t("negate-destination") == "yes"), svc, flou, pass: e.t("action") == "allow",
+            dst: self.adresses(&textes(e, "destination"), e.t("negate-destination") == "yes"), svc, flou: flou || flou_svc, flou_svc: flou_svc && !flou, pass: e.t("action") == "allow", sif: None, dif: None,
         }
     }
     fn nat(&self, e: &Noeud) -> Vec<N> {
@@ -217,7 +222,23 @@ pub(crate) fn controler(texte: &str, choix: &str, ir: &Ir, ecrit: &str, tbl: &[L
         });
     }
     let actives = |e: &&Noeud| e.t("disabled") != "yes";
-    let regles: Vec<R> = v.chemin("rulebase/security/rules/entry").into_iter().enumerate().filter(|x| actives(&x.1)).map(|(k, e)| c.regle(k, e)).collect();
+    // Une règle modifiée par l'utilisateur est jugée sur ce qu'il a demandé. Le reste vient toujours du texte.
+    let allumee = |k: usize, e: &&Noeud| ir.touches.get(&(k + 1).to_string()).and_then(|t| t.on).unwrap_or_else(|| actives(e));
+    let regles: Vec<R> = v.chemin("rulebase/security/rules/entry").into_iter().enumerate().filter(|x| allumee(x.0, &x.1)).map(|(k, e)| {
+        let mut r = c.regle(k, e);
+        if let Some(t) = ir.touches.get(&r.id) {
+            let adr = |c: &Cote| Adr { iv: c.iv.clone(), flou: c.missing || !c.op.is_empty(), neg: false };
+            r.pass = t.pass.unwrap_or(r.pass);
+            r.src = t.src.as_ref().map_or(r.src, adr);
+            r.dst = t.dst.as_ref().map_or(r.dst, adr);
+            if let Some(s) = &t.svc {
+                r.svc = s.as_ref().map(|l| l.iter().map(|a| (a.p, a.a, a.b)).collect());
+                r.flou &= !r.flou_svc;
+            }
+            (r.sif, r.dif) = (t.sif.clone(), t.dif.clone());
+        }
+        r
+    }).collect();
     let nats: Vec<N> = v.chemin("rulebase/nat/rules/entry").into_iter().filter(actives).filter(|e| matches!(e.t("nat-type"), "" | "ipv4")).flat_map(|e| c.nat(e)).collect();
     let defaut = |n: &str, usine: bool| v.chemin("rulebase/default-security-rules/rules/entry").into_iter().find(|e| e.cle == n).map(|e| e.t("action")).filter(|a| !a.is_empty()).map_or(usine, |a| a == "allow");
     let (intra, inter) = (defaut("intrazone-default", true), defaut("interzone-default", false));
@@ -261,11 +282,13 @@ pub(crate) fn controler(texte: &str, choix: &str, ir: &Ir, ecrit: &str, tbl: &[L
             let zf = match cible { Cible::Vers(t, _) => ou(t).and_then(|i| zone.get(&i).cloned()), Cible::Aucune => zd.clone(), Cible::Illisible => None };
             let meme = zf.as_ref().map_or(Peut, |z| Sur::si(z == zs));
             let autre = match meme { Oui => Non, Non => Oui, Peut => Peut };
-            let vers = |r: &R| zf.as_ref().map_or(if r.vers.is_none() { Oui } else { Peut }, |z| dans(&r.vers, z));
+            let sortie = match cible { Cible::Vers(t, _) => ou(t), Cible::Aucune => di.map(str::to_string), Cible::Illisible => None };
+            let choisie = |l: &[String], i: Option<&str>| if l.is_empty() { Oui } else { i.map_or(Peut, |i| Sur::si(l.iter().any(|x| x == i))) };
+            let vers = |r: &R| if let Some(l) = &r.dif { choisie(l, sortie.as_deref()) } else { zf.as_ref().map_or(if r.vers.is_none() { Oui } else { Peut }, |z| dans(&r.vers, z)) };
             let (mut oui, mut non) = (false, false);
             for r in regles {
-                let sorte = match r.sorte.as_str() { "intrazone" => meme, "interzone" => vers(r).et(autre), _ => vers(r) };
-                let m = dans(&r.de, zs).et(sorte).et(r.src.a(k.s)).et(r.dst.a(k.d)).et(vise(&r.svc, k)).et(if r.flou { Peut } else { Oui });
+                let sorte = match if r.dif.is_some() { "" } else { r.sorte.as_str() } { "intrazone" => meme, "interzone" => vers(r).et(autre), _ => vers(r) };
+                let m = r.sif.as_ref().map_or_else(|| dans(&r.de, zs), |l| choisie(l, Some(si))).et(sorte).et(r.src.a(k.s)).et(r.dst.a(k.d)).et(vise(&r.svc, k)).et(if r.flou { Peut } else { Oui });
                 if m != Non {
                     oui |= r.pass;
                     non |= !r.pass;

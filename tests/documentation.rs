@@ -11,11 +11,13 @@ const VISIBLES: &[(&str, &[&str])] = &[
     ("acces", &["VPN SSL", "Accès distant"]),
     ("adc", &["HAProxy", "nginx", "Apache", "F5 LTM", "FortiADC", "load balancer"]),
     ("apm", &["VPN SSL", "F5 APM", "accès distant", "BIG-IP", "à la main"]),
+    ("compare", &["comparaison", "accès ouvert"]),
     ("lit_fgt", &["FortiGate"]),
     ("lit_panos", &["Palo Alto"]),
     ("lit_pf", &["pfSense", "OPNsense"]),
     ("lit_sns", &["Stormshield"]),
     ("masque", &["masqu"]),
+    ("rapport_pdf", &["PDF"]),
     ("routage", &["BGP", "OSPF"]),
     ("sdwan", &["SD-WAN"]),
     ("utilisateurs", &["LDAP", "RADIUS", "utilisateurs", "groupes"]),
@@ -24,8 +26,8 @@ const VISIBLES: &[(&str, &[&str])] = &[
 ];
 /// Rouages : rien à annoncer.
 const INTERNES: &[&str] = &[
-    "audit", "cible", "controle", "convertir", "ecrit_fgt", "ecrit_ifs", "ecrit_sns", "exemples", "fgt_fgt", "fortios", "json", "modele", "modeles", "outils",
-    "reseau", "routage_bird", "routage_fgt", "serveur", "verif",
+    "audit", "cible", "controle", "convertir", "ecrit_fgt", "ecrit_ifs", "ecrit_sns", "exemples", "fgt_fgt", "fortios", "json", "modele", "modeles", "outils", "pdf",
+    "reseau", "retouche", "routage_bird", "routage_fgt", "serveur", "verif",
 ];
 
 /// Toutes les pages du manuel, bout à bout.

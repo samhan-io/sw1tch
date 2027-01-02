@@ -4,7 +4,7 @@
 
 use crate::json::J;
 use crate::modele::LigneIface;
-use crate::{adc, apm, cible, convertir, detecter, exemples, fgt_fgt, lit_fgt, masque, modeles, vdom, Options, Resultat};
+use crate::{adc, apm, cible, compare, convertir, detecter, exemples, fgt_fgt, lit_fgt, masque, modeles, rapport_pdf, vdom, Options, Resultat};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -116,7 +116,7 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
         ("GET", "/api/exemple/adc-apache") => Ok(texte_seul(adc::EXEMPLE_APACHE)),
         ("GET", "/api/exemple/apm") => Ok(texte_seul(apm::EXEMPLE)),
         ("GET", "/api/modeles") => Ok(json(J::O(vec![("fgt", liste_modeles(true)), ("sns", liste_modeles(false))]))),
-        ("POST", "/api/convertir" | "/api/fgt-fgt" | "/api/vdoms" | "/api/cible" | "/api/masquer" | "/api/adc" | "/api/apm") => {
+        ("POST", "/api/convertir" | "/api/comparer" | "/api/fgt-fgt" | "/api/vdoms" | "/api/cible" | "/api/masquer" | "/api/adc" | "/api/apm" | "/api/pdf") => {
             if !genre.starts_with("application/json") {
                 return Ok(erreur(400, "Format inattendu."));
             }
@@ -129,11 +129,13 @@ fn repondre(c: &mut TcpStream, port: u16) -> io::Result<Reponse> {
             let faire = || {
                 let r = match chemin.as_str() {
                     "/api/cible" => lire_cible(&q),
-                    "/api/fgt-fgt" => meme_marque(&q),
+                    "/api/comparer" => comparees(&q).map(|c| c.json()),
+                    "/api/fgt-fgt" => meme_marque(&q).map(|r| r.json()),
                     "/api/vdoms" => tous_les_vdom(&q),
                     "/api/masquer" => masquage(&q),
                     "/api/adc" => load_balancer(&q),
                     "/api/apm" => acces_distant(&q),
+                    "/api/pdf" => rapport(&q),
                     _ => conversion(&q),
                 };
                 r.map_or_else(|m| erreur(400, &m), json)
@@ -159,10 +161,19 @@ fn liste_modeles(fgt: bool) -> J {
 fn lire_cible(q: &J) -> Result<J, String> {
     cible::lire(q.get("text").texte(), q.get("dir").texte() == "fgt" && q.get("to").texte() != "fgt").map(|c| c.json())
 }
+/// Là où les retouches n'existent pas, une liste envoyée quand même est refusée, jamais oubliée.
+fn sans_retouche(q: &J, ou: &str) -> Result<(), String> {
+    match q.get("edits_ops") {
+        J::Nul => Ok(()),
+        J::L(l) if l.is_empty() => Ok(()),
+        _ => Err(format!("Les retouches ne sont pas encore possibles {ou}.")),
+    }
+}
 /// FortiGate vers FortiGate : tous les VDOM restent dans une seule conf.
-fn meme_marque(q: &J) -> Result<J, String> {
+fn meme_marque(q: &J) -> Result<fgt_fgt::Resultat, String> {
+    sans_retouche(q, "de FortiGate vers FortiGate")?;
     let opt = Options { ifaces: lignes(q.get("ifaces")), cible: conf_cible(q, false)?, fortios: q.get("fortios").texte().into(), modele: q.get("model").texte().into(), ..Options::default() };
-    fgt_fgt::convertir(q.get("text").texte(), &opt).map(|r| r.json())
+    fgt_fgt::convertir(q.get("text").texte(), &opt)
 }
 fn lignes(l: &J) -> Vec<LigneIface> {
     l.liste().iter().map(|i| LigneIface {
@@ -189,20 +200,79 @@ fn reglages(q: &J) -> Result<(bool, Options), String> {
         fortios: q.get("fortios").texte().into(),
         modele: q.get("model").texte().into(),
         sns: q.get("sns").texte().into(),
+        retouches: crate::retouche::lire_ops(q.get("edits_ops"))?,
         ..Options::default()
     }))
 }
+fn convertie(q: &J) -> Result<(bool, Resultat), String> {
+    let (fgt, opt) = demande(q)?;
+    Ok((fgt, convertir(q.get("text").texte(), fgt, &opt)))
+}
+/// Une des deux conversions d'une comparaison. `edits`, ou plusieurs VDOM sans `vdom` : tous les VDOM, comme /api/vdoms.
+fn a_comparer(q: &J, meme: bool, laquelle: &str) -> Result<compare::Conversion, String> {
+    let texte = q.get("text").texte();
+    let ici = |m: String| format!("{laquelle} conf : {m}");
+    if meme {
+        return meme_marque(q).map(compare::Conversion::Meme).map_err(ici);
+    }
+    let fgt = compare::reconnue(texte, laquelle)?;
+    if fgt && (matches!(q.get("edits"), J::L(_)) || q.get("vdom").texte().is_empty()) && lit_fgt::vdoms(texte).len() > 1 {
+        return lot_vdom(q).map(|l| compare::Conversion::Lot(l.0)).map_err(ici);
+    }
+    convertie(q).map(|r| compare::Conversion::Seule(r.1)).map_err(ici)
+}
+fn comparees(q: &J) -> Result<compare::Comparaison, String> {
+    let (meme, a, b) = (q.get("meme").vrai(), q.get("a"), q.get("b"));
+    compare::comparer(&a_comparer(a, meme, "Ancienne")?, &a_comparer(b, meme, "Nouvelle")?, [a.get("label").texte(), b.get("label").texte()])
+}
 fn conversion(q: &J) -> Result<J, String> {
     let texte = q.get("text").texte();
-    let (fgt, opt) = reglages(q)?;
-    let opt = Options { ifaces: lignes(q.get("ifaces")), cible: conf_cible(q, fgt)?, ..opt };
+    let (fgt, r) = convertie(q)?;
     let vdoms = if fgt { lit_fgt::vdoms(texte) } else { vec![] };
-    Ok(J::O(vec![("dir", nom(fgt)), ("source", J::T(crate::lit_pf::produit(texte).or_else(|| crate::lit_panos::produit(texte).filter(|_| !fgt)).unwrap_or("").into())), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", convertir(texte, fgt, &opt).json())]))
+    Ok(J::O(vec![("dir", nom(fgt)), ("source", J::T(crate::lit_pf::produit(texte).or_else(|| crate::lit_panos::produit(texte).filter(|_| !fgt)).unwrap_or("").into())), ("vdoms", J::L(vdoms.into_iter().map(J::T).collect())), ("res", r.json())]))
+}
+/// Sens et réglages complets d'une demande de conversion.
+fn demande(q: &J) -> Result<(bool, Options), String> {
+    let (fgt, opt) = reglages(q)?;
+    Ok((fgt, Options { ifaces: lignes(q.get("ifaces")), cible: conf_cible(q, fgt)?, ..opt }))
+}
+/// Rapport PDF : la demande de /api/convertir, /api/vdoms ou /api/fgt-fgt, et `kind` qui dit laquelle.
+fn rapport(q: &J) -> Result<J, String> {
+    let date = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let pdf = match q.get("kind").texte() {
+        "" | "convertir" => {
+            let (fgt, opt) = demande(q)?;
+            rapport_pdf::conversion(&convertir(q.get("text").texte(), fgt, &opt), &opt, &[], date)
+        }
+        "vdoms" => {
+            let (lot, opt) = lot_vdom(q)?;
+            if lot.vdoms.is_empty() {
+                return Err("Cette conf n'a pas plusieurs VDOM.".into());
+            }
+            rapport_pdf::vdoms(&lot, &opt, &[], date)
+        }
+        "fgt-fgt" => rapport_pdf::meme_marque(&meme_marque(q)?, &[], date),
+        "comparer" => rapport_pdf::comparaison(&comparees(q)?, date),
+        _ => return Err("Pas de rapport PDF pour cette demande.".into()),
+    };
+    let nom = if q.get("kind").texte() == "comparer" { rapport_pdf::NOM_COMPARAISON } else { rapport_pdf::NOM };
+    Ok(J::O(vec![("name", J::T(nom.into())), ("b64", J::T(base64(&pdf)))]))
+}
+fn base64(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut o = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = c.iter().enumerate().fold(0u32, |n, (i, &x)| n | u32::from(x) << (16 - 8 * i));
+        for i in 0..4 {
+            o.push(if i <= c.len() { char::from(A[(n >> (18 - 6 * i)) as usize & 63]) } else { '=' });
+        }
+    }
+    o
 }
 /// Tous les VDOM d'une conf FortiGate, chacun vers son Stormshield : bilan, fichiers et rapport, sans le détail par règle.
 /// `edits` : interfaces et conf cible propres à un VDOM. Celles de la demande vont au VDOM nommé par `vdom`,
 /// s'il n'a pas d'entrée dans `edits` : elles ne valent jamais pour les autres. Liste vide à moins de deux VDOM.
-fn tous_les_vdom(q: &J) -> Result<J, String> {
+fn lot_vdom(q: &J) -> Result<(vdom::Lot, Options), String> {
     let texte = q.get("text").texte();
     let (fgt, opt) = reglages(q)?;
     let texte = if fgt { texte } else { "" };
@@ -214,12 +284,17 @@ fn tous_les_vdom(q: &J) -> Result<J, String> {
             propres.push(vdom::Propre { nom, ifaces: lignes(e.get("ifaces")), cible });
         }
     }
-    let lot = vdom::convertir_avec(texte, &opt, propres);
+    Ok((vdom::convertir_avec(texte, &opt, propres), opt))
+}
+fn tous_les_vdom(q: &J) -> Result<J, String> {
+    let (lot, _) = lot_vdom(q)?;
     let t = |s: &str| J::T(s.into());
     let vdoms = lot.vdoms.iter().map(|u| {
         let fichiers = u.r.fichiers.iter().map(|f| J::O(vec![("id", t(f.id)), ("name", t(f.nom)), ("label", t(f.label)), ("text", t(&f.texte))]));
         let (etat, chiffres) = bilan_vdom(&u.r);
+        let [objets, regles, doubles] = crate::retouche::inventaire(&u.r.lu, false);
         J::O(vec![
+            objets, regles, doubles, ("edits", u.r.retouche.json()),
             ("name", t(&u.nom)), ("folder", t(&u.dossier)), ("state", t(etat)),
             ("stats", J::O(chiffres.into_iter().map(|(k, n)| (k, J::N(n as f64))).collect())),
             ("files", J::L(fichiers.collect())),
@@ -246,6 +321,7 @@ fn bilan_vdom(r: &Resultat) -> (&'static str, Vec<(&'static str, usize)>) {
 /// Conversion d'un load balancer : un texte collé (`text`), ou des fichiers nommés (`files`).
 /// La source est reconnue par la bibliothèque.
 fn load_balancer(q: &J) -> Result<J, String> {
+    sans_retouche(q, "pour un load balancer")?;
     let mut fichiers: Vec<(String, String)> = q.get("files").liste().iter().map(|f| (f.get("name").texte().into(), f.get("text").texte().into())).collect();
     if fichiers.is_empty() {
         fichiers.push((String::new(), q.get("text").texte().into()));
@@ -280,6 +356,7 @@ fn load_balancer(q: &J) -> Result<J, String> {
 }
 /// VPN SSL FortiGate vers F5 APM. Plusieurs fichiers sont les morceaux d'une même conf.
 fn acces_distant(q: &J) -> Result<J, String> {
+    sans_retouche(q, "vers F5 APM")?;
     let texte = q.get("text").texte();
     let r = apm::convertir(texte, q.get("vdom").texte())?;
     let t = |s: &str| J::T(s.into());

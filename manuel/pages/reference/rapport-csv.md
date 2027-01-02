@@ -24,6 +24,7 @@
 | `Attention` | Oui | Oui |
 | `Non repris` | Oui (`Détail` = nombre) | |
 | `Audit` | Oui | |
+| `Retouche` | Oui (absent de la 0.4.0) | |
 
 ## États
 

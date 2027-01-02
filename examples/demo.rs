@@ -16,6 +16,32 @@ fn demande(port: u16, methode: &str, chemin: &str, corps: &str) -> String {
     corps.into()
 }
 
+/// Retouches d'exemple, tirées de la conversion : tous les doublons, et une règle dont la source devient « any ».
+/// Chacune seule, puis les deux : la dernière liste est celle que la page charge.
+fn retouches(conv: &J) -> Vec<String> {
+    let t = |s: &str| J::T(s.into());
+    let res = conv.get("res");
+    let mut kinds: Vec<&str> = vec![];
+    for d in res.get("duplicates").liste() {
+        if !kinds.contains(&d.get("kind").texte()) {
+            kinds.push(d.get("kind").texte());
+        }
+    }
+    let mut ops = vec![];
+    if !kinds.is_empty() {
+        ops.push(J::O(vec![("op", t("fusionner-tout")), ("kinds", J::L(kinds.into_iter().map(t).collect()))]).ecrire());
+    }
+    let ouverte = |l: &J| l.liste().is_empty() || l.liste().iter().any(|x| x.texte() == "any");
+    if let Some(r) = res.get("rules").liste().iter().find(|r| r.get("on").vrai() && r.get("pass").vrai() && r.get("locked").texte().is_empty() && !ouverte(r.get("src"))) {
+        ops.push(J::O(vec![("op", t("regle")), ("id", t(r.get("id").texte())), ("set", J::O(vec![("src", J::L(vec![t("any")]))]))]).ecrire());
+    }
+    let mut listes: Vec<String> = ops.iter().map(|o| format!("[{o}]")).collect();
+    if ops.len() > 1 {
+        listes.push(format!("[{}]", ops.join(",")));
+    }
+    listes
+}
+
 fn main() {
     let sortie = std::env::args().nth(1).expect("chemin du fichier à écrire");
     let l = serveur::ecouter(0).unwrap();
@@ -32,11 +58,24 @@ fn main() {
         let ifaces = J::L(ex.get("ifaces").liste().iter().map(|i| {
             J::O(vec![("src", J::T(i.get("src").texte().into())), ("dst", J::T(i.get("dst").texte().into())), ("ip", J::T(i.get("ip").texte().into())), ("wan", J::B(i.get("wan").vrai()))])
         }).collect()).ecrire();
-        let conv = demande(p, "POST", "/api/convertir", &format!("{{\"text\":{texte},\"dir\":\"{dir}\",\"ifaces\":{ifaces},\"slot\":9}}"));
+        let q = format!("\"text\":{texte},\"dir\":\"{dir}\",\"ifaces\":{ifaces},\"slot\":9");
+        let conv = demande(p, "POST", "/api/convertir", &format!("{{{q}}}"));
+        d.push(format!("\"/api/pdf/convertir/{origine}\":{}", demande(p, "POST", "/api/pdf", &format!("{{{q},\"kind\":\"convertir\"}}"))));
+        // Les retouches et leur comparaison avec la conversion de départ, pour les deux sources principales.
+        if origine == dir {
+            let l = retouches(&J::lire(&conv).unwrap()).into_iter().map(|ops| {
+                let b = format!("{{{q},\"edits_ops\":{ops}}}");
+                let res = demande(p, "POST", "/api/convertir", &b);
+                let diff = demande(p, "POST", "/api/comparer", &format!("{{\"a\":{{{q}}},\"b\":{b},\"meme\":false}}"));
+                format!("{{\"ops\":{ops},\"res\":{res},\"diff\":{diff}}}")
+            });
+            d.push(format!("\"/retouches/{origine}\":[{}]", l.collect::<Vec<_>>().join(",")));
+        }
         d.push(format!("\"/api/exemple/{origine}\":{brut},\"/api/convertir/{origine}\":{conv}"));
         // FortiGate vers un autre FortiGate, sans modèle ni conf cible.
         if origine == "fgt" {
             d.push(format!("\"/api/fgt-fgt\":{}", demande(p, "POST", "/api/fgt-fgt", &format!("{{\"text\":{texte}}}"))));
+            d.push(format!("\"/api/pdf/fgt-fgt/fgt\":{}", demande(p, "POST", "/api/pdf", &format!("{{\"text\":{texte},\"kind\":\"fgt-fgt\"}}"))));
         }
         // Le masquage ne lit pas les fichiers XML.
         if origine != dir {

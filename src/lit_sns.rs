@@ -391,6 +391,11 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
             }
         }
         if !l.starts_with('#') {
+            // Un objet d'un type inconnu, cité par une règle : au moins, on verra s'il change.
+            let f = csv_ligne(l, separateur(l));
+            if f.len() > 2 && f[0].chars().all(est_mot) {
+                ir.definir('a', &f[1], empreinte(&f[2..f.len().max(4) - 1]));
+            }
             ignorees += 1;
         }
     }
@@ -413,6 +418,13 @@ pub fn lire(texte: &str, ifaces: &[LigneIface]) -> Ir {
         let (n, com) = (v("name"), v("comment"));
         if !v("mac").is_empty() {
             ir.macs.set(n, v("mac").into());
+        }
+        if let Some(quoi) = commande(c).strip_prefix("OBJECT ") {
+            // Un horaire ou un groupe de pays s'écrit en plusieurs commandes, qui le citent par un de ces champs.
+            let nom = ["group", "name", "time", "object"].into_iter().map(v).find(|n| !n.is_empty()).unwrap_or("");
+            let mut l: Vec<(&String, &String)> = o.iter().filter(|(k, _)| !["comment", "update"].contains(&k.as_str())).collect();
+            l.sort();
+            ir.definir(if quoi.starts_with("SERVICE ") || quoi.starts_with("PROTOCOL ") { 's' } else { 'a' }, nom, empreinte((quoi, l)));
         }
         match commande(c).as_str() {
             h if h.starts_with("IPSEC ") => ipsec.commande(&h[6..], &o),
@@ -606,6 +618,9 @@ fn objet_csv(ir: &mut Ir, l: &str) {
     let f = csv_ligne(l, separateur(l));
     let c = |i: usize| f.get(i).map_or("", String::as_str);
     let (n, dernier) = (c(1), f.last().map_or("", String::as_str));
+    // Sans le nom ni le commentaire.
+    let valeur = empreinte(f.get(2..f.len().max(3) - 1).unwrap_or_default());
+    ir.definir(if ["service", "protocol"].contains(&c(0).to_lowercase().as_str()) { 's' } else { 'a' }, n, valeur);
     let membres = || c(2).split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>();
     match c(0).to_lowercase().as_str() {
         "host" => {
@@ -1093,6 +1108,19 @@ fn regle(ir: &mut Ir, o: &Champs) {
     }
     if !["", "anytime", "any"].contains(&v("schedule").to_lowercase().as_str()) {
         r.flag("manual", format!("Planning « {} » à recréer.", v("schedule")));
+    }
+    for (k, dit) in [("schedule", "horaire"), ("srcgeo", "géolocalisation source"), ("dstgeo", "géolocalisation destination"), ("srciprep", "réputation source"), ("dstiprep", "réputation destination"), ("srchostrep", "score de la machine source"), ("dsthostrep", "score de la machine destination"), ("fwservice", "service du pare-feu")] {
+        let l = liste(o.get(k));
+        // Sans définition dans le fichier, la remarque posée plus haut suffit.
+        if pose(k) && !v(k).eq_ignore_ascii_case("anytime") && l.iter().any(|n| ir.definition('a', n.trim_start_matches('!')).is_some()) {
+            let vals = l.iter().map(|n| n.strip_prefix('!').map_or_else(|| ir.valeur('a', n), |n| empreinte(("sauf", ir.valeur('a', n))))).collect();
+            r.critere(k, !l.iter().any(|n| n.starts_with('!')), vals, format!("{dit} {}", clean(&premiers(&l, 4))));
+        }
+    }
+    for k in ["urlfiltering", "mailfiltering", "sslfiltering", "securityinspection"] {
+        if r.pass && pose(k) {
+            r.critere(k, false, vec![empreinte(v(k))], format!("profil {k} {}", clean(v(k))));
+        }
     }
     if pose("proto") {
         // Sans port précis, ou pour un blocage, oublier le protocole étendrait la règle à d'autres flux.

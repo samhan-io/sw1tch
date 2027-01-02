@@ -146,6 +146,17 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
 .chiffres>div.alarme{background:var(--bad);color:var(--bg);font-weight:600}
 #masque .fich{flex:none;min-height:0}#masque pre{flex:none;min-height:0;max-height:360px}#masque textarea{flex:none;height:220px}
 #masque .liste li>span{min-width:0;overflow-wrap:anywhere}#masque .bar h2,#masque .bar>span{min-width:0;overflow-wrap:anywhere}
+button.pri:disabled{background:var(--alt);border-color:var(--line);color:var(--mute)}thead th>span{line-height:33px}
+#quest{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px 16px;border-bottom:1px solid var(--line);border-left:4px solid var(--warn);background:var(--alt)}#quest p{min-width:0;flex:0 1 auto;font-weight:600}#quest>svg{color:var(--warn)}
+#msg span{min-width:0;overflow-wrap:anywhere}#dyn.long{flex:none}#dyn.long .grille{flex:none;max-height:65vh;min-height:0}#dyn.long .tab{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.modif{display:inline-block;margin-top:3px;padding:0 5px;border:1px solid var(--acc);color:var(--acc);font-size:12px;font-weight:600;overflow-wrap:normal}
+.coche{cursor:default}.coche input{margin:2px auto 0;display:block}select.plein{width:100%}td button:not(.lien){height:28px}td select{height:28px}
+.form{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}.form .ch{display:grid;gap:4px;grid-template-columns:minmax(0,1fr)}.form .ch>label{display:block}.form input[type=text]{width:100%;height:32px;padding:0 8px;border:1px solid var(--ctl);background:var(--bg)}.form input[aria-invalid]{border-color:var(--bad)}.form p{overflow-wrap:anywhere}.form .ch>p{font-size:12.5px}
+#detail .jetons{display:flex;flex-wrap:wrap;gap:4px}#detail .jetons li{margin:0;gap:4px;align-items:center;max-width:100%;padding-left:8px;border:1px solid var(--line);background:var(--alt)}.jetons span{min-width:0}.jetons button{flex:none;width:26px;height:26px;padding:0;border:0;background:none}.jetons svg.i{width:10px;height:10px;margin:0!important}
+.pose{position:relative}#detail .props{position:absolute;z-index:3;left:0;right:0;max-height:230px;overflow:auto;border:1px solid var(--ctl);background:var(--bg);box-shadow:0 6px 14px #0003}#detail .props li{margin:0;padding:5px 8px;justify-content:space-between;cursor:pointer}.props span{min-width:0}#detail .props li:hover,#detail .props [aria-selected=true]{background:var(--hover);box-shadow:inset 3px 0 var(--acc)}
+#detail .apercu{max-height:40vh;overflow:auto;border:1px solid var(--line)}#detail .apercu li{display:block;margin:0;padding:5px 8px}.apercu li+li{border-top:1px solid var(--line)}.apercu span{display:block}
+h2.sous{padding:8px 12px;border-top:1px solid var(--line)}.points li>div{flex:1;min-width:0;overflow-wrap:anywhere}.bar h2{min-width:0;overflow-wrap:anywhere}
+.liste li.dif{display:block}.dif .outils>span{flex:none;max-width:100%;overflow-wrap:anywhere}.dif .outils>.sp{flex:1}pre.diff{min-height:0;max-height:60vh;margin-top:8px;padding:8px 0;border:1px solid var(--line)}pre.diff span{display:block;padding:0 12px;width:max-content;min-width:100%}.diff .plus{color:var(--ok);background:color-mix(in srgb,var(--ok) 10%,var(--bg))}.diff .moins{color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,var(--bg))}.diff .ou{color:var(--mute);background:var(--alt)}
 @media(max-width:1500px){#detail{position:absolute;right:0;top:0;bottom:0;width:min(400px,90%);z-index:4;box-shadow:-6px 0 14px #0003}}
 @media(max-width:1000px){#nav{position:fixed;inset:0 auto 0 0;width:250px;z-index:8;box-shadow:4px 0 14px #0006}#source{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(320px,1fr) auto}.opts>div{grid-auto-flow:row}}
 @media(max-width:640px){.sens .seg{flex-wrap:wrap}.sens .seg button{margin:0 0 -1px -1px;border-left:1px solid var(--ctl)}#sens{display:none}#vdom{width:112px}.haut{gap:8px;padding-right:8px}
@@ -160,6 +171,7 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
   <symbol id="i-entree" viewBox="0 0 16 16"><path d="M8 1.5v8M5 6.5l3 3 3-3M2 10v4h12v-4"/></symbol>
   <symbol id="i-bilan" viewBox="0 0 16 16"><path d="M2 2h12v12H2zM5 11V8M8 11V5M11 11V7"/></symbol>
   <symbol id="i-controle" viewBox="0 0 16 16"><path d="M2 3h7M2 7h5M2 11h4M8 11l2.5 2.5L15 8"/></symbol>
+  <symbol id="i-crayon" viewBox="0 0 16 16"><path d="M2 14l1-4 8-8 3 3-8 8zM9.5 3.5l3 3"/></symbol>
   <symbol id="i-fichier" viewBox="0 0 16 16"><path d="M3 1.5h6l4 4v9H3zM9 1.5v4h4"/></symbol>
   <symbol id="i-loupe" viewBox="0 0 16 16"><path d="M2 2h8v8H2zM10 10l4 4"/></symbol>
   <symbol id="i-croix" viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13"/></symbol>
@@ -183,6 +195,7 @@ dl{display:grid;grid-template-columns:118px minmax(0,1fr);gap:6px 10px}dt{color:
     <button class="pri" id="go">Convertir</button>
   </header>
   <div id="msg" role="status"></div>
+  <div id="quest" role="group" aria-labelledby="q-texte" hidden></div>
   <div id="vue">
     <main id="main" tabindex="-1">
       <div><h1 id="titre" tabindex="-1"></h1><p id="desc" class="mute"></p></div>
@@ -292,7 +305,7 @@ let vds = [], vactif = '', lot = null, edite = false, encours = 0; const parV = 
 // ---- Messages et navigation
 function msg(t, c, lien) {
   $('msg').className = c || 'mute';
-  $('msg').replaceChildren(...(t ? [icone(c || 'mute'), el('span', '', t)] : []), ...(lien ? [bouton(lien[0], () => aller(lien[1]))] : []));
+  $('msg').replaceChildren(...(t ? [icone(c || 'mute'), el('span', '', t)] : []), ...(lien ? [bouton(lien[0], typeof lien[1] === 'function' ? lien[1] : () => aller(lien[1]))] : []));
 }
 const estVpn = t => t.from.startsWith('VPN ');
 const attenteVerif = () => { const v = res.verify; return v ? { w: v.diffs.filter(d => d.wider && !d.expected).length, o: v.diffs.filter(d => !d.wider && !d.expected).length + v.nat.diffs.filter(d => !d.known).length } : { w: 0, o: 0 }; };
@@ -310,7 +323,8 @@ function sections() {
     const r = res, k = r && aRegler().length;
     return [...debut(),
       ['Résultat', 'bilan', [['synthese', 'Synthèse'], ['secrets', 'Secrets à ressaisir', r && r.secrets.length], ['a-regler', 'À régler', r && k, k], ['regles', 'Règles', r && r.rules.length]]],
-      ['Contrôle', 'controle', [['points', 'Points d\'attention', r && remarques().length]]],
+      ['Retouche', 'crayon', [['retouches', 'Liste des retouches']]],
+      ['Contrôle', 'controle', [['points', 'Points d\'attention', r && remarques().length], ['comparer', 'Comparer']]],
       ...produits(r),
     ];
   }
@@ -318,7 +332,8 @@ function sections() {
   return [
     ...debut(),
     ['Résultat', 'bilan', [...(r && vds.length > 1 ? [['vdom', 'VDOM', vds.length]] : []), ['synthese', 'Synthèse'], ['a-regler', 'À régler', r && todo, todo], ['regles', 'Règles', r && r.trace.length - vpn], ...(vpn ? [['tunnels', 'Tunnels VPN', vpn]] : [])]],
-    ['Contrôle', 'controle', [['verification', 'Contre-vérification', r && r.verify && a.w + a.o, r && a.w + a.o], ['points', 'Points d\'attention', r && r.issues.length + r.skipped.length], ['audit', 'Audit de la source', r && r.audit.length], ['renommages', 'Renommages', r && r.renamed.length]]],
+    ['Retouche', 'crayon', [['objets', 'Objets', r && (r.objects || []).length], ['doublons', 'Doublons', r && (r.duplicates || []).length], ['retouches', 'Liste des retouches', ops.length || undefined, r && refusees()]]],
+    ['Contrôle', 'controle', [['verification', 'Contre-vérification', r && r.verify && a.w + a.o, r && a.w + a.o], ['points', 'Points d\'attention', r && r.issues.length + r.skipped.length], ['audit', 'Audit de la source', r && r.audit.length], ['renommages', 'Renommages', r && r.renamed.length], ['comparer', 'Comparer']]],
     ...produits(r),
   ];
 }
@@ -344,22 +359,24 @@ function ouvrir(focus) {
 }
 function dessiner() {
   menu(); fermer(); grille = null; $('cib').replaceChildren();
-  const src = vue === 'source', m = vue === 'masquer', b = vue === 'lb', ad = vue === 'ad', D = $('dyn'); $('source').hidden = !src; D.hidden = src || m || b || ad; D.replaceChildren();
+  const src = vue === 'source', m = vue === 'masquer', b = vue === 'lb', ad = vue === 'ad', D = $('dyn'); $('source').hidden = !src; D.hidden = src || m || b || ad; D.replaceChildren(); D.className = '';
   // Les écrans de masquage, de load balancer et d'accès distant ont leurs propres boutons et messages : ceux de la conversion attendent son retour.
-  $('masque').hidden = !m; $('lb').hidden = !b; $('ad').hidden = !ad; $('go').hidden = $('sens').hidden = $('msg').hidden = m || b || ad; $('vwrap').hidden = m || b || ad || vds.length < 2;
+  $('masque').hidden = !m; $('lb').hidden = !b; $('ad').hidden = !ad; $('go').hidden = $('sens').hidden = $('msg').hidden = m || b || ad; $('vwrap').hidden = m || b || ad || vds.length < 2; $('quest').hidden = !question || m || b || ad;
   const s = sections().find(x => x[2].some(y => y[0] === vue)) || ['Résultat'], id = vue.startsWith('fichier-') ? 'fichier' : vue;
-  const [titre, desc] = meme && TM[id] || TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || m || b || ad || vue === 'interfaces' || res ? desc : '';
+  const [titre, desc] = meme && TM[id] || TITRES[id]; $('titre').textContent = id === 'fichier' && res ? cur().label : titre; $('desc').textContent = src || m || b || ad || vue === 'interfaces' || vue === 'retouches' || res ? desc : '';
   $('fil').textContent = `${s[0]} / ${$('titre').textContent}`; $('main').scrollTop = 0;
   if (src && meme) barreCible($('cib'));
   if (src || m || b || ad) return;
-  if (!res && vue !== 'interfaces') { D.append(el('div', 'box vide', el('p', '', 'Aucune conversion pour l\'instant.')), el('div', '', bouton('Aller à la conf source', () => aller('source')))); return; }
+  if (!res && vue !== 'interfaces' && vue !== 'retouches') { D.append(el('div', 'box vide', el('p', '', 'Aucune conversion pour l\'instant.')), el('div', '', bouton('Aller à la conf source', () => aller('source')))); return; }
   (meme && VM[id] || VUES[id])(D);
+  if (viser !== null) { const c = viser; viser = null; if (grille) { grille.ouvrir(c, true); const f = $('detail').querySelector('button'); if (f && !$('detail').hidden) setTimeout(() => f.focus()); } }
 }
 
 // ---- Tableau : recherche, filtres, groupes, tri. Les lignes sont créées au fil du défilement.
 const plat = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const LOT = 100;
-/* o : id, cols [{t, w, v(r) texte, c(r) contenu}], rows, groupe(r), ordre [noms], filtres [[nom, test]], off(r), detail(r), outils [nœuds], vide, classe, large */
+/* o : id, cols [{t, w, v(r) texte, c(r) contenu}], rows, groupe(r), ordre [noms], filtres [[nom, test]], off(r), detail(r), outils [nœuds], vide, classe, large,
+   cle(r) repère d'une ligne d'un dessin à l'autre, lien rang de la colonne qui ouvre le détail, marque(r) à côté du lien, surListe(lignes filtrées) */
 function tableau(D, o) {
   const s = G[o.id] ||= { q: '', f: 0, tri: -1, desc: false, clos: new Set() };
   const foin = new Map(), dans = r => { let x = foin.get(r); if (x === undefined) foin.set(r, x = plat(o.cols.map(c => c.v(r)).concat(o.plus ? o.plus(r) : []).join('\n'))); return x; };
@@ -389,7 +406,7 @@ function tableau(D, o) {
     } else plan = l.map(r => ({ r }));
     fait = 0; trs.clear(); corps.replaceChildren(); boite.scrollTop = 0;
     if (!plan.length) { const td = el('td', 'vide', o.rows.length ? 'Aucune ligne ne correspond à la recherche.' : o.vide); td.colSpan = o.cols.length; corps.append(el('tr', '', td)); }
-    lot();
+    lot(); if (o.surListe) o.surListe(l);
   }
   function lot() {
     const f = document.createDocumentFragment(), fin = Math.min(plan.length, fait + LOT);
@@ -403,8 +420,9 @@ function tableau(D, o) {
   }
   function ligne(r) {
     const tr = el('tr', o.off && o.off(r) ? 'off' : ''); trs.set(r, tr);
-    o.cols.forEach((c, i) => { let x = c.c ? c.c(r) : c.v(r); if (o.detail && !i) { x = bouton(x, null, 'lien'); x.setAttribute('aria-label', 'Détail : ' + o.cols.slice(0, 2).map(c => c.v(r)).join(', ')); } const td = el('td', c.k); Array.isArray(x) ? td.append(...x) : td.append(x); tr.append(td); });
-    if (o.detail) { tr.classList.add('clic'); tr.onclick = () => { if (getSelection().toString() && getSelection().containsNode(tr, true)) return; corps.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); montrer(o.detail(r), tr.querySelector('button')); }; }
+    o.cols.forEach((c, i) => { let x = c.c ? c.c(r) : c.v(r); const lien = o.detail && i === (o.lien || 0); if (lien) { x = bouton(x, null, 'lien'); x.setAttribute('aria-label', 'Détail : ' + o.cols.slice(0, 2).map(c => c.v(r)).filter(Boolean).join(', ')); if (o.cle) x.dataset.cle = 'ligne/' + o.cle(r); const m = o.marque && o.marque(r); if (m) x = [x, el('div', '', m)]; } const td = el('td', c.k); Array.isArray(x) ? td.append(...x) : td.append(x); tr.append(td); });
+    if (o.detail) { tr.classList.add('clic'); tr.ouvrir = () => { corps.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); montrer(o.detail(r), tr.querySelector('button'), o.cle && o.cle(r)); };
+      tr.onclick = e => { const k = e.target.closest('.coche'); if (k) { if (e.target === k) k.firstChild.click(); return; } if (getSelection().toString() && getSelection().containsNode(tr, true)) return; tr.ouvrir(); }; }
     return tr;
   }
   boite.onscroll = () => { if (fait < plan.length && boite.scrollTop + boite.clientHeight > boite.scrollHeight - 600) lot(); };
@@ -414,11 +432,16 @@ function tableau(D, o) {
     if (t) { t.querySelector('button').focus({ preventScroll: true }); t.scrollIntoView({ block: 'center' }); if (!$('detail').hidden) t.click(); } };
   let att; q.oninput = () => { clearTimeout(att); att = setTimeout(calc, 120); };
   D.append(outils, boite); calc();
-  return { voir(r) { q.value = ''; s.f = 0; s.clos.clear(); calc(); while (!trs.has(r) && fait < plan.length) lot(); const tr = trs.get(r); if (tr) tr.scrollIntoView({ block: 'center' }); return tr; } };
+  const voir = r => { q.value = ''; s.f = 0; s.clos.clear(); calc(); while (!trs.has(r) && fait < plan.length) lot(); const tr = trs.get(r); if (tr) tr.scrollIntoView({ block: 'center' }); return tr; };
+  return grille = {
+    voir, haut: () => boite.scrollTop, defiler(h) { while (fait < plan.length && boite.scrollHeight < h + boite.clientHeight) lot(); boite.scrollTop = h; },
+    // Détail d'une ligne, d'après son repère. Sans `partout`, seulement si les filtres en cours la montrent.
+    ouvrir(c, partout) { const r = o.cle && o.rows.find(r => o.cle(r) === c); if (!r) return false; if (!partout && !plan.some(p => p.r === r)) return false; if (partout) voir(r); while (!trs.has(r) && fait < plan.length) lot(); const tr = trs.get(r); if (tr) tr.ouvrir(); return !!tr; },
+  };
 }
 
 // ---- Panneau de détail
-function montrer(noeuds, d) { retour = d; const [titre, ...x] = noeuds, f = bouton(icone('croix'), () => fermer(true)); f.setAttribute('aria-label', 'Fermer le détail'); $('detail').replaceChildren(el('div', 'bar', el('h2', '', titre), el('span', 'sp'), f), ...x); $('detail').hidden = false; $('detail').scrollTop = 0; }
+function montrer(noeuds, d, cle) { retour = d; $('detail').dataset.cle = cle || ''; const [titre, ...x] = noeuds, f = bouton(icone('croix'), () => fermer(true)); f.setAttribute('aria-label', 'Fermer le détail'); $('detail').replaceChildren(el('div', 'bar', el('h2', '', titre), el('span', 'sp'), f), ...x); $('detail').hidden = false; $('detail').scrollTop = 0; }
 function fermer(focus) { if ($('detail').hidden) return; $('detail').hidden = true; $('detail').replaceChildren(); document.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); if (focus && retour && retour.isConnected) retour.focus({ preventScroll: true }); }
 const fiche = l => { const d = el('dl'); l.forEach(([k, v]) => d.append(el('dt', '', k), el('dd', '', v === '' ? '–' : v))); return el('section', '', d); };
 const liste = (t, l) => { const u = el('ul'); l.forEach(([c, x]) => { const i = icone(c); i.classList.add(c); u.append(el('li', '', i, el('span', '', x))); }); return el('section', '', el('h2', '', t), u); };
@@ -435,12 +458,13 @@ const DEC = d => ({ pass: 'Autorisé', block: 'Bloqué' })[d] || d;
 const ouvre = t => t.effect === 'Accès élargi' || t.effect.startsWith('Blocage');
 const lecture = (d, nat) => nat ? d.known ? ['Déjà signalé sur la règle', 'mute'] : res.verify.blind ? ['Incertain : compléter les interfaces', 'warn'] : ['À vérifier', 'warn'] : d.expected ? ['Déjà signalé sur la règle', 'mute'] : d.wider ? ['Accès élargi : à corriger', 'bad'] : ['Plus strict : à vérifier', 'warn'];
 const ORIG = 'Déjà désactivé à l\'origine.';
-const notes = t => [...(t.on ? [] : [ORIG]), ...t.flags.map(f => f.msg)];
+const notes = t => [...(t.on ? [] : [eteinte(t) ? 'Désactivée par une retouche.' : ORIG]), ...t.flags.map(f => f.msg)];
 function detailTrace(t) {
   const v = res.verify, m = v ? [...v.diffs.filter(d => d.id === t.from).map(d => [lecture(d)[1], `${DEC(d.from)} → ${DEC(d.to)}, ${d.count} flux d'essai. ${lecture(d)[0]}. Exemple : ${d.ex}`]), ...v.nat.diffs.filter(d => d.id === t.from).map(d => [lecture(d, true)[1], `NAT : ${d.from} → ${d.to}, ${d.count} flux d'essai. ${lecture(d, true)[0]}. Exemple : ${d.ex}`])] : [];
   const a = res.audit.filter(x => x.id === t.from);
   return [`${estVpn(t) ? t.from : 'Règle ' + t.from}${t.name ? ' : ' + t.name : ''}`,
-    fiche([[estVpn(t) ? 'Passerelle' : 'Nom', t.name], ['Résultat', t.to], ['État', etat(...ST(t))], ['À l\'origine', t.on ? 'Active' : 'Désactivée'], ['Flux', t.flow], ...(t.todo ? [['Effet', el('span', 'bad', t.effect)]] : [])]),
+    fiche([[estVpn(t) ? 'Passerelle' : 'Nom', t.name], ['Résultat', t.to], ['État', etat(...ST(t))], [modifiee(t) ? 'Après retouche' : 'À l\'origine', t.on ? 'Active' : 'Désactivée'], ['Flux', t.flow], ...(t.todo ? [['Effet', el('span', 'bad', t.effect)]] : [])]),
+    ...blocRetouche(t),
     ...(t.flags.length ? [liste('Remarques', t.flags.map(f => [niv(NIV, f.sev)[1], `${niv(NIV, f.sev)[0]} : ${f.msg}`]))] : []),
     ...(m.length ? [liste('Contre-vérification', m)] : []), ...(a.length ? [liste('Audit de la source', a.map(x => [niv(GRAV, x.sev)[1], `${x.type} : ${x.msg}`]))] : [])];
 }
@@ -457,17 +481,22 @@ const TITRES = {
   points: ['Points d\'attention', 'Remarques en dehors des règles, et contenu de la source non repris.'],
   audit: ['Audit de la source', 'Analyse de la conf d\'origine. Rien n\'est supprimé automatiquement.'],
   renommages: ['Renommages', 'Objets dont le nom a dû changer.'],
+  objets: ['Objets', 'Objets de la conf lue, avec leur valeur et le nombre de fois où ils sont cités. Renommer ne change rien au trafic.'],
+  doublons: ['Doublons', 'Objets strictement identiques, sous plusieurs noms. Les fusionner remplace les autres noms par le nom gardé, sans rien changer au trafic.'],
+  retouches: ['Liste des retouches', 'Retouches rejouées dans cet ordre à chaque conversion. Elles sont gardées tant que cette page est ouverte : exporter la liste pour la reprendre plus tard.'],
+  comparer: ['Comparer', 'Deux conversions côte à côte : accès ouverts et fermés, changements, points et fichiers.'],
   fichier: ['Fichier', ''],
   lb: ['Conversion d\'un load balancer', 'Convertir une conf HAProxy, nginx ou Apache vers F5 LTM ou FortiADC. Cette conversion est à part : celle du pare-feu n\'est pas touchée.'],
   ad: ['Conversion d\'un accès distant', 'Convertir le VPN SSL d\'un FortiGate vers F5 BIG-IP APM. La politique d\'accès se construit à la main, avec les étapes fournies : l\'accès reste fermé en attendant.'],
   masquer: ['Masquer une conf', 'Obtenir une copie sans secrets, noms ni adresses publiques, pour la partager. Donner ensemble les fichiers d\'une même conf, une marque à la fois. sw1tch n\'écrit rien sur le disque.'],
 };
-const rapport = () => bouton('Exporter le rapport (CSV)', report);
+const rapport = () => el('span', 'outils', bouton('Exporter le rapport (CSV)', report), boutonPdf('Rapport PDF', meme ? 'fgt-fgt' : 'convertir', () => res.demande));
 
 // ---- FortiGate vers FortiGate : un seul fichier, la conf gardée bloc par bloc.
 const TM = {
   interfaces: ['Interfaces', 'Choisir le port du nouvel équipement pour chaque interface. Nom cible vide ou identique : le nom est gardé. Les adresses ne sont pas modifiées. Après une modification, cliquer sur Convertir.'],
   synthese: TITRES.synthese,
+  retouches: ['Liste des retouches', ''],
   secrets: ['Secrets à ressaisir', 'Les secrets reconnus sont retirés du fichier. Relire les noms et les commentaires avant de le partager. La conf ne fonctionne pas complètement tant que ces secrets ne sont pas saisis sur le nouvel équipement.'],
   'a-regler': ['À régler avant la mise en production', 'Risques, ports à corriger, et éléments à traiter à la main.'],
   regles: ['Règles', 'Devenir de chaque règle de la conf lue.'],
@@ -495,6 +524,8 @@ const produitsListe = () => {
   return boite('Fichiers produits', f);
 };
 const VM = {
+  comparer: D => vueComparer(D),
+  retouches(D) { D.append(el('p', 'box vide', 'Pas de retouche de FortiGate vers FortiGate dans cette version.')); },
   synthese(D) {
     const s = res.stats, v = res.verify, S = (n, t, c) => el('div', '', el('b', n ? c : 'mute', icone(n ? c : 'ok'), nb(n)), t);
     const risques = res.issues.filter(i => i.risk);
@@ -541,10 +572,10 @@ const VM = {
   },
 };
 function vueTrace(D, id, rows, vide) {
-  tableau(D, { id, titre: TITRES[id][0], rows, vide, large: 980, detail: detailTrace, off: t => !t.on, outils: [rapport()],
-    groupe: t => t.on ? ST(t)[0] : 'Désactivées à l\'origine', ordre: ['À la main', 'À vérifier', 'Reprise'].concat('Désactivées à l\'origine'),
-    filtres: [['Tout'], ['À la main', t => t.off], ['À vérifier', t => ST(t)[1] === 'warn'], ['Reprise', t => ST(t)[1] === 'ok']],
-    cols: [{ t: 'Source', w: id === 'tunnels' ? 150 : 84, v: t => t.from }, { t: id === 'tunnels' ? 'Passerelle' : 'Nom', w: 160, v: t => t.name }, { t: 'Flux', v: t => t.flow }, { t: 'Résultat', w: 116, v: t => t.to }, { t: 'État', w: 112, v: t => ST(t)[0], c: t => etat(...ST(t)) }, { t: 'Détail', w: 330, v: t => notes(t).join(' '), c: t => lines(notes(t)) }] });
+  tableau(D, { id, titre: TITRES[id][0], rows, vide, large: 980, detail: detailTrace, cle: t => t.from, marque, off: t => !t.on, outils: [rapport()],
+    groupe: t => t.on ? ST(t)[0] : eteinte(t) ? 'Désactivées par une retouche' : 'Désactivées à l\'origine', ordre: ['À la main', 'À vérifier', 'Reprise', 'Désactivées par une retouche', 'Désactivées à l\'origine'],
+    filtres: [['Tout'], ...(rows.some(modifiee) ? [['Modifiées', modifiee]] : []), ['À la main', t => t.off], ['À vérifier', t => ST(t)[1] === 'warn'], ['Reprise', t => ST(t)[1] === 'ok']],
+    cols: [{ t: 'Source', w: id === 'tunnels' ? 150 : 92, v: t => t.from }, { t: id === 'tunnels' ? 'Passerelle' : 'Nom', w: 160, v: t => t.name }, { t: 'Flux', v: t => t.flow }, { t: 'Résultat', w: 116, v: t => t.to }, { t: 'État', w: 112, v: t => ST(t)[0], c: t => etat(...ST(t)) }, { t: 'Détail', w: 330, v: t => notes(t).join(' '), c: t => lines(notes(t)) }] });
 }
 // ---- VDOM : une ligne par VDOM, et de quoi passer de l'un à l'autre.
 const VETAT = { todo: ['À régler', 'bad'], check: ['À vérifier', 'warn'], ok: ['Rien de signalé', 'ok'], empty: ['Vide', 'mute'] };
@@ -552,6 +583,7 @@ const court = n => { const c = [...n]; return c.length > 30 ? c.slice(0, 29).joi
 const vnoms = l => l.slice(0, 3).map(x => court(x.name)).join(', ') + (l.length > 3 ? ` et ${pl(l.length - 3, 'autre')}` : '');
 const vreste = s => [[s.unexplained, 'accès élargi que rien n\'explique', 'accès élargis que rien n\'explique'], [s.widened, 'règle avec accès élargi', 'règles avec accès élargi'], [s.lost, 'blocage perdu ou incomplet', 'blocages perdus ou incomplets'], [s.risks, 'risque de trafic en clair ou sans contrôle', 'risques de trafic en clair ou sans contrôle'], [s.ports, 'port cible à corriger', 'ports cibles à corriger'], [s.points, 'point d\'attention à traiter à la main', 'points d\'attention à traiter à la main'], [s.gaps, 'écart à vérifier', 'écarts à vérifier'], [s.verify, 'point d\'attention à vérifier', 'points d\'attention à vérifier']].filter(x => x[0]).map(([n, un, des]) => pl(n, un, des));
 const VUES = {
+  objets: D => VR.objets(D), doublons: D => VR.doublons(D), retouches: D => VR.retouches(D), comparer: D => vueComparer(D),
   vdom(D) {
     if (lot.erreur) return D.append(el('div', 'box vide', etat('Les autres VDOM n\'ont pas pu être convertis : ' + lot.erreur, 'bad')));
     if (stale) D.append(el('div', 'outils', etat('Bilan et fichiers d\'avant les dernières modifications.', 'warn'), bouton('Convertir', convertir)));
@@ -569,8 +601,8 @@ const VUES = {
     const table = el('table', '', cg, el('thead', '', tete), corps); table.setAttribute('role', 'table'); table.setAttribute('aria-label', 'VDOM de la conf'); corps.setAttribute('role', 'rowgroup');
     D.append(el('div', 'box vd', table));
     if (lot.points.length) D.append(boite('Points sur tout l\'équipement', points(lot.points.map(p => [niv(NIV, p.sev)[1], `${niv(NIV, p.sev)[0]} : ${p.where ? p.where + ' : ' : ''}${p.msg}`]))));
-    const z = bouton('Télécharger tous les VDOM', toutTelecharger, 'pri'); z.disabled = stale;
-    D.append(boite('Tous les fichiers', el('div', 'appl outils', el('span', '', stale ? 'Cliquer d\'abord sur Convertir : ces fichiers ne sont plus à jour.' : `Un fichier .zip : un dossier par VDOM, avec son rapport, et la synthèse ${lot.summary.name}.`), el('span', 'sp'), z)));
+    const z = bouton('Télécharger tous les VDOM', toutTelecharger, 'pri'), zp = boutonPdf('Rapport PDF', 'vdoms', () => lot.demande); z.disabled = zp.disabled = stale;
+    D.append(boite('Tous les fichiers', el('div', 'appl outils', el('span', '', stale ? 'Cliquer d\'abord sur Convertir : ces fichiers ne sont plus à jour.' : `Un fichier .zip : un dossier par VDOM, avec son rapport, et la synthèse ${lot.summary.name}.`), el('span', 'sp'), zp, z)));
   },
   interfaces(D) {
     barreCible(D);
@@ -619,6 +651,10 @@ const VUES = {
     if (res.skipped.length) L.push(['mute', `${pl(res.skipped.length, 'type')} de contenu présent${res.skipped.length > 1 ? 's' : ''} dans la source et non repris.`, 'Points d\'attention', 'points']);
     if (cles) L.push(['warn', 'Clés prépartagées à saisir dans le fichier VPN avant l\'import.', cles.label, 'fichier-vpn']);
     if (!L.length) L.push(['ok', 'Rien de signalé. Relire les fichiers avant de les importer.', 'Règles', 'regles']);
+    const rt = res.envoi ? res.envoi.length : 0, F = edits().flows, non = refusees();
+    if (F.opened.length) L.unshift(['bad', `Accès ouverts par les retouches : ${pl(F.opened.reduce((a, x) => a + x.count, 0), 'flux', 'flux')} d'essai autorisés en plus.`, 'Retouches', 'retouches']);
+    if (non) L.push(['bad', `${pl(non, 'retouche')} refusée${non > 1 ? 's' : ''} ou faite${non > 1 ? 's' : ''} en partie.`, 'Retouches', 'retouches']);
+    else if (rt && !F.opened.length) L.push([F.closed.length ? 'warn' : 'mute', `${pl(rt, 'retouche')} appliquée${rt > 1 ? 's' : ''}${F.closed.length ? ', avec des accès fermés' : ''}.`, 'Retouches', 'retouches']);
     const av = lot && !lot.erreur ? lot.vdoms.filter(x => x.state === 'todo' && x.name !== vactif) : []; if (av.length) L.push(['warn', `${pl(av.length, 'autre')} VDOM à régler : ${vnoms(av)}.`, 'Voir les VDOM', 'vdom']);
     const u = el('ul', 'liste'); L.forEach(([c, t, l, id]) => { const i = icone(c); i.classList.add(c); u.append(el('li', '', i, el('span', '', t), bouton(l, () => aller(id)))); });
     D.append(el('section', 'box', el('div', 'bar', el('h2', '', 'À faire avant d\'importer'), el('span', 'sp'), rapport()), u));
@@ -628,7 +664,7 @@ const VUES = {
   },
   'a-regler'(D) {
     const man = t => t.flags.filter(f => f.sev === 'manual').map(f => f.msg);
-    tableau(D, { id: 'a-regler', titre: TITRES['a-regler'][0], rows: res.trace.filter(t => t.todo), vide: 'Rien à régler : toutes les règles actives sont traduites.', detail: detailTrace, large: 860, groupe: t => estVpn(t) ? 'Tunnels VPN' : 'Règles', ordre: ['Règles', 'Tunnels VPN'], outils: [rapport()],
+    tableau(D, { id: 'a-regler', titre: TITRES['a-regler'][0], rows: res.trace.filter(t => t.todo), vide: 'Rien à régler : toutes les règles actives sont traduites.', detail: detailTrace, cle: t => t.from, marque, large: 860, groupe: t => estVpn(t) ? 'Tunnels VPN' : 'Règles', ordre: ['Règles', 'Tunnels VPN'], outils: [rapport()],
       filtres: [['Tout'], ...[...new Set(res.trace.filter(t => t.todo).map(t => t.effect))].map(e => [e, t => t.effect === e])],
       cols: [{ t: 'Source', w: 110, v: t => t.from }, { t: 'Nom ou passerelle', w: 170, v: t => t.name }, { t: 'Effet', w: 140, v: t => t.effect, c: t => etat(t.effect, 'bad') }, { t: 'Flux', v: t => t.flow }, { t: 'À faire', w: 360, v: t => man(t).join(' '), c: t => lines(man(t)) }] });
   },
@@ -695,6 +731,317 @@ async function chargerCible(files) {
 async function apresCible() { if ($('in').value.trim() && (res || vue !== 'source')) { if (await run() !== true) return; } dessiner(); }
 const cur = () => res.files.find(f => 'fichier-' + f.id === vue);
 
+// ---- Retouche : des opérations gardées dans une liste, rejouées par sw1tch à chaque conversion.
+// `ops` : [{ o: opération envoyée, g: numéro du geste }]. Un même geste peut en créer plusieurs : elles s'annulent ensemble.
+let ops = [], rangOp = 0, occupe = false, appliquees = false, question = false, viser = null, serie = 0;
+const choisis = new Set(), gardes = new Map();
+const KIND = { addr: 'Adresse', agrp: 'Groupe d\'adresses', svc: 'Service', sgrp: 'Groupe de services', rule: 'Règle' }, kind = k => Object.hasOwn(KIND, k) ? KIND[k] : String(k);
+const FAM = { addr: 'a', agrp: 'a', svc: 's', sgrp: 's' }, cleO = o => `${o.kind}/${o.name}`;
+const bref = (l, n = 5) => { const x = [].concat(l ?? []).map(String); return x.slice(0, n).join(', ') + (x.length > n ? ` et ${pl(x.length - n, 'autre')}` : ''); };
+const ici = o => vds.length < 2 || !o.vdom || o.vdom === vactif;
+const edits = () => res && res.edits || { ops: [], renamed: [], merged: [], flows: { n: 0, same: 0, opened: [], closed: [] } };
+const etatOp = x => { const e = edits().ops.find(e => res.envoi && res.envoi[e.i] === x); return e && ici(x.o) ? e : null; };
+const OPE = { ok: ['Faite', 'ok'], partial: ['En partie', 'warn'], refused: ['Refusée', 'bad'] };
+const raison = e => e.msg.replace(/^Refusée : /, '');
+const refusees = () => ops.filter(x => { const e = etatOp(x); return e && e.state !== 'ok'; }).length;
+const REFUS = () => { const n = refusees(); return `Conversion terminée. ${pl(n, 'retouche')} ${n > 1 ? 'refusées ou faites' : 'refusée ou faite'} en partie : voir la raison dans la liste.`; };
+const regleDe = t => { if (estVpn(t) || !res.rules) return undefined; res.carte ||= new Map(res.rules.map(r => [r.id, r]).reverse()); return res.carte.get(t.from); };
+const modifiee = t => { const r = regleDe(t); return !!r && r.edited; };
+const opsDe = id => ops.filter(x => x.o.op === 'regle' && x.o.id === id && ici(x.o));
+const eteinte = t => modifiee(t) && opsDe(t.from).some(x => x.o.set && x.o.set.on === false);
+const marque = t => modifiee(t) ? el('span', 'modif', 'Modifiée') : null;
+const REGLE = { src: 'source', dst: 'destination', svc: 'service', sif: 'interface d\'entrée', dif: 'interface de sortie' };
+function decrire(o) {
+  if (o.op === 'regle') {
+    const s = o.set || {}, l = [];
+    if (s.on !== undefined) l.push(s.on ? 'activée' : 'désactivée'); if (s.pass !== undefined) l.push(s.pass ? 'autorise' : 'bloque'); if (s.log !== undefined) l.push(s.log ? 'journal activé' : 'journal coupé');
+    if (s.name !== undefined) l.push(`nom « ${s.name} »`); if (s.comment !== undefined) l.push(`commentaire « ${s.comment} »`);
+    for (const k in REGLE) if (s[k] !== undefined) l.push(`${REGLE[k]} : ${bref(s[k])}`);
+    return `Règle ${o.id} : ${l.join(' ; ')}`;
+  }
+  if (o.op === 'renommer') return `Renommer « ${o.from} » en « ${o.to} » (${kind(o.kind).toLowerCase()})`;
+  if (o.op === 'renommer-lot') {
+    const l = []; if (o.find) l.push(`« ${o.find} » remplacé par « ${o.replace || ''} »`); if (o.prefix) l.push(`préfixe « ${o.prefix} »`); if (o.suffix) l.push(`suffixe « ${o.suffix} »`); if (o.case) l.push(o.case === 'upper' ? 'en majuscules' : 'en minuscules');
+    return `Renommer un lot (${[].concat(o.kinds ?? []).map(k => kind(k).toLowerCase()).join(', ')}) : ${l.join(', ')}. ${o.only ? `${pl([].concat(o.only).length, 'objet')} : ${bref(o.only)}` : 'Tous les objets'}`;
+  }
+  if (o.op === 'fusionner') return `Fusionner dans « ${o.keep} » (${kind(o.kind).toLowerCase()}) : ${bref(o.drop)}`;
+  return `Fusionner tous les doublons (${[].concat(o.kinds ?? []).map(k => kind(k).toLowerCase()).join(', ')})`;
+}
+// Question posée dans la page, sans fenêtre : la conversion attend la réponse.
+function demander(texte, choix, focus) {
+  question = true; const p = el('p', '', texte); p.id = 'q-texte'; p.setAttribute('role', 'status');
+  $('quest').replaceChildren(icone('warn'), p, ...choix.map(([t, f]) => bouton(t, () => { question = false; $('quest').hidden = true; $('quest').replaceChildren(); f(); })));
+  $('quest').hidden = false; if (focus) $('quest').querySelector('button').focus();
+}
+// Une autre conf arrive : les retouches déjà appliquées à la précédente peuvent ne plus avoir de sens.
+function autreConf() {
+  choisis.clear(); gardes.clear(); if (!ops.length || !appliquees) return;
+  const suite = () => { appliquees = false; if ($('in').value.trim()) convertir(); else { dessiner(); $('titre').focus(); } };
+  demander(`Nouvelle conf. Que faire ${ops.length > 1 ? `des ${nb(ops.length)} retouches faites` : 'de la retouche faite'} sur la précédente ?`, [['Garder et appliquer', suite], ['Retirer', () => { ops = []; suite(); }]]);
+}
+const geler = l => { const g = ++rangOp; return l.map(o => ({ o: vds.length > 1 ? { ...o, vdom: vactif } : o, g })); };
+const ajouterOps = (l, dit) => retoucher([...ops, ...geler(l)], dit);
+async function retoucher(nouv, dit, lien) {
+  if (question) { $('quest').querySelector('button').focus(); return false; }
+  if (occupe) { msg('Une retouche est en cours : attendre la fin de la conversion.', 'warn'); return false; }
+  const avant = ops, neuves = nouv.filter(x => !avant.includes(x)); ops = nouv;
+  if (!res) { dessiner(); msg(dit + (ops.length ? ' La liste sera appliquée à la prochaine conversion.' : ''), 'mute', lien); return true; }
+  let r; occupe = true; $('main').setAttribute('aria-busy', 'true'); try { r = await run(); } finally { occupe = false; $('main').removeAttribute('aria-busy'); }
+  if (r === 'refus') { ops = avant; return false; }
+  if (r !== true) return false;
+  redessiner();
+  const l = neuves.map(x => [x, etatOp(x)]), non = l.filter(([, e]) => e && e.state === 'refused'), part = l.find(([, e]) => e && e.state === 'partial'), F = edits().flows, w = attenteVerif().w, L = ['Liste des retouches', 'retouches'];
+  if (non.length) msg(`Retouche refusée : ${raison(non[0][1])}`, 'bad', [non.length > 1 ? 'Retirer les retouches refusées' : 'Retirer cette retouche', () => retoucher(ops.filter(x => !non.some(n => n[0] === x)), 'Retouche refusée retirée de la liste.')]);
+  else if (part) msg(`Retouche faite en partie : ${part[1].msg}`, 'warn', L);
+  else if (F.opened.length) msg(`${dit} Les retouches ouvrent un accès par rapport à la conf lue.`, 'bad', lien || L);
+  else if (w) msg(`${dit} Accès élargi possible sur ${pl(w, 'règle')}.`, 'bad', lien || ['Contre-vérification', 'verification']);
+  else if (F.closed.length) msg(`${dit} Les retouches ferment un accès par rapport à la conf lue.`, 'warn', lien || L);
+  else msg(dit, 'ok', lien);
+  return true;
+}
+const annuler = () => { const g = ops[ops.length - 1].g; return retoucher(ops.filter(x => x.g !== g), 'Dernière retouche annulée.'); };
+// Même écran après une retouche : défilement, focus et panneau de détail retrouvés.
+function redessiner() {
+  const M = $('main').scrollTop, h = grille ? grille.haut() : 0, a = document.activeElement, L = () => [...document.querySelectorAll('[data-cle]')], cle = a && a.dataset.cle, rang = cle ? L().indexOf(a) : -1, dans = $('detail').contains(a), d = $('detail').hidden ? '' : $('detail').dataset.cle;
+  dessiner(); if (grille) grille.defiler(h); $('main').scrollTop = M;
+  if (d && grille && grille.ouvrir(d)) { if (dans) ($('detail').querySelector('[data-cle]') || $('detail').querySelector('button')).focus({ preventScroll: true }); return; }
+  if (cle || dans) { const l = L(); (l.find(x => x.dataset.cle === cle) || l[Math.min(Math.max(rang, 0), l.length - 1)] || $('titre')).focus({ preventScroll: true }); }
+}
+const marquer = (b, cle) => { b.dataset.cle = cle; return b; };
+const champT = (t, v, ph) => { const i = el('input'); i.type = 'text'; i.value = v || ''; i.placeholder = ph || ''; i.spellcheck = false; i.autocomplete = 'off'; return [el('label', 'ch', t, i), i]; };
+const porteeV = D => { if (vds.length > 1) D.append(el('p', 'mute', `Une retouche faite ici vaut pour le VDOM « ${court(vactif)} » seulement.`)); };
+
+// ---- Modifier une règle
+const IP = x => /^(\d{1,3}\.){3}\d{1,3}$/.test(x) && x.split('.').every(n => +n < 256 && String(+n) === n), ENT = x => x.split('.').reduce((a, n) => a * 256 + +n, 0);
+const reseau = (a, l) => { const t = 2 ** (32 - l), n = Math.floor(ENT(a) / t) * t; return [24, 16, 8, 0].map(k => Math.floor(n / 2 ** k) % 256).join('.'); };
+// `{ non }` : la valeur se lit, mais ne convient pas.
+const adresse = x => { const m = x.split('/'); if (m.length === 2 && IP(m[0]) && /^([1-9]|[12]\d|3[0-2])$/.test(m[1]) && reseau(m[0], +m[1]) !== m[0]) return { non: `« ${x} » n'est pas une adresse de réseau. Peut-être ${reseau(m[0], +m[1])}/${m[1]} ?` }; const [a, b] = x.split('/'), [c, d] = x.split('-'); return IP(x) || IP(a) && /^([1-9]|[12]\d|3[0-2])$/.test(b || '') && x === `${a}/${b}` || x === `${c}-${d}` && IP(c) && IP(d) && ENT(c) <= ENT(d) ? x : ''; };
+const port = x => { const m = x.toLowerCase().match(/^(tcp|udp)\/(\d{1,5})(?:-(\d{1,5}))?$/); return m && +m[2] > 0 && +(m[3] || m[2]) < 65536 && +(m[3] || m[2]) >= +m[2] ? m[0] : ''; };
+const ou_any = l => l && l.length ? l : ['any'];
+// Liste de noms avec saisie assistée. `connus` : [[nom, précision]] ; `ecrit` : valeur écrite à la main, ou ''.
+function jetons(titre, vals, connus, ecrit, aide) {
+  const id = 'j' + ++serie, l = [...vals], ul = el('ul', 'jetons'), i = el('input'), P = el('ul', 'props'), dit = el('p', 'mute'), lab = el('label', '', titre); let vu = [], act = -1;
+  const foin = connus.map(([n, v]) => [n, v, plat(n + '\n' + v)]), exact = new Map(connus.map(([n]) => [n, n]));
+  i.type = 'text'; i.id = id; lab.htmlFor = id; i.autocomplete = 'off'; i.spellcheck = false; i.placeholder = 'Ajouter'; P.id = id + 'p'; dit.id = id + 'd'; P.hidden = true; P.setAttribute('role', 'listbox'); P.setAttribute('aria-label', titre); dit.setAttribute('role', 'status');
+  for (const [k, v] of [['role', 'combobox'], ['aria-autocomplete', 'list'], ['aria-expanded', 'false'], ['aria-controls', P.id], ['aria-describedby', dit.id]]) i.setAttribute(k, v);
+  const dire = (t, c) => { dit.className = c || 'mute'; dit.textContent = t || aide; c ? i.setAttribute('aria-invalid', 'true') : i.removeAttribute('aria-invalid'); };
+  const cacher = () => { P.hidden = true; act = -1; i.setAttribute('aria-expanded', 'false'); i.removeAttribute('aria-activedescendant'); };
+  const voir = () => ul.replaceChildren(...l.map((x, k) => { const b = bouton(icone('croix'), () => { l.splice(k, 1); voir(); dire(l.length ? `${x} retiré.` : ''); if (!l.length) dire('Liste vide : ajouter une valeur, ou « any ».', 'bad'); (ul.querySelectorAll('button')[Math.min(k, l.length - 1)] || i).focus(); }); b.setAttribute('aria-label', `Retirer ${x}`); return el('li', '', el('span', '', x), b); }));
+  const mettre = x => { if (x === 'any') l.splice(0, l.length, x); else { const k = l.indexOf('any'); if (k >= 0) l.splice(k, 1); if (!l.includes(x)) l.push(x); } i.value = ''; cacher(); voir(); dire(`${x} ajouté, ${pl(l.length, 'valeur')}.`); };
+  const prendre = () => { const t = i.value.trim(); if (!t) return true; const x = exact.get(t) || ecrit(t) || (vu.length === 1 && plat(vu[0][0]) === plat(t) ? vu[0][0] : ''); if (x && !x.non) { mettre(x); return true; } cacher(); dire(x ? x.non : `« ${t} » n'est ni un nom connu, ni une valeur valable.`, 'bad'); return false; };
+  const viserP = k => { act = k; [...P.children].forEach((x, n) => x.setAttribute('aria-selected', n === k)); if (k >= 0) { i.setAttribute('aria-activedescendant', P.children[k].id); P.children[k].scrollIntoView({ block: 'nearest' }); } else i.removeAttribute('aria-activedescendant'); };
+  const proposer = () => {
+    const m = plat(i.value.trim()).split(/\s+/).filter(Boolean); vu = []; for (const x of foin) { if (m.every(y => x[2].includes(y)) && !l.includes(x[0])) vu.push(x); if (vu.length >= 30) break; }
+    P.replaceChildren(...vu.map(([n, v], k) => { const o = el('li', '', el('span', '', n), v ? el('span', 'mute', v) : null); o.id = `${id}o${k}`; o.setAttribute('role', 'option'); o.setAttribute('aria-selected', 'false'); o.onmousedown = e => { e.preventDefault(); mettre(n); }; return o; }));
+    act = -1; i.removeAttribute('aria-activedescendant'); P.hidden = !vu.length; i.setAttribute('aria-expanded', !P.hidden);
+  };
+  i.oninput = () => { dire(''); proposer(); }; i.onblur = () => { cacher(); prendre(); };
+  i.onkeydown = e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (P.hidden) proposer(); if (vu.length) viserP((act + (e.key === 'ArrowDown' ? 1 : act < 0 ? 0 : -1) + vu.length) % vu.length); }
+    else if (e.key === 'Enter') { if (act >= 0) { e.preventDefault(); mettre(vu[act][0]); } else if (i.value.trim()) { e.preventDefault(); prendre(); } }
+    else if (e.key === 'Escape' && !P.hidden) { e.stopPropagation(); cacher(); }
+  };
+  voir(); dire('');
+  return { n: el('div', 'ch', lab, ul, el('div', 'pose', i, P), dit), lire() { if (!prendre()) { i.focus(); return null; } if (!l.length) { dire('Liste vide : ajouter une valeur, ou « any ».', 'bad'); i.focus(); return null; } return [...l]; } };
+}
+function blocRetouche(t) {
+  const r = regleDe(t); if (!r) return [];
+  const mes = opsDe(r.id), S = el('section', '', el('h2', '', 'Retouche'));
+  if (r.locked) S.append(etat(`Modifiable en partie. ${r.locked}`, 'mute'));
+  S.append(el('div', 'outils', marquer(bouton('Modifier', () => editer(t, r)), 'modifier'), mes.length ? bouton('Revenir à l\'original', () => retoucher(ops.filter(x => !mes.includes(x)), `Règle ${r.id} revenue à l'original.`)) : null));
+  if (mes.length) S.append(el('ul', '', ...mes.map(x => { const e = etatOp(x), i = icone(e ? niv(OPE, e.state)[1] : 'mute'); i.classList.add(e ? niv(OPE, e.state)[1] : 'mute'); return el('li', '', i, el('span', '', decrire(x.o) + (e && e.state !== 'ok' ? `. ${raison(e)}` : ''))); })));
+  return [S];
+}
+function editer(t, r) {
+  const libre = k => !r.locked || (r.free || ['name', 'comment', 'log']).includes(k);
+  const objets = k => (res.objects || []).filter(o => FAM[o.kind] === k).map(o => [o.name, valeur(o)]), cites = (...k) => { const s = new Set(); for (const x of res.rules) for (const c of k) for (const n of x[c] || []) s.add(n); return s; };
+  const union = (l, s) => { const d = new Set(l.map(x => x[0])); return [['any', 'tout'], ...l.filter(x => x[0] !== 'any'), ...[...s].filter(n => n !== 'any' && !d.has(n)).map(n => [n, ''])]; };
+  const A = union(objets('a'), cites('src', 'dst')), B = union(objets('s'), cites('svc')), I = union(ifs.filter(i => i.src).map(i => [i.src, i.ip]), cites('sif', 'dif'));
+  const coche = (l, v) => { const c = el('input'); c.type = 'checkbox'; c.checked = v; return [el('label', '', c, l), c]; };
+  const [on, iOn] = coche('Règle active', r.on), [log, iLog] = coche('Journal', r.log), [nom, iNom] = champT('Nom', r.name), [com, iCom] = champT('Commentaire', r.comment);
+  const pass = el('select'); pass.append(new Option('Autoriser', '1'), new Option('Bloquer', '')); pass.value = r.pass ? '1' : '';
+  const aA = 'Objet connu, ou adresse : 192.0.2.1, 192.0.2.0/24, 192.0.2.1-192.0.2.9.', sauf = x => x ? ' : tout sauf' : '';
+  const J = { src: jetons('Source' + sauf(r.srcNeg), ou_any(r.src), A, adresse, aA), dst: jetons('Destination' + sauf(r.dstNeg), ou_any(r.dst), A, adresse, aA), svc: jetons('Service', ou_any(r.svc), B, port, 'Service connu, ou port : tcp/443, udp/1000-2000.'), sif: jetons('Interface d\'entrée', ou_any(r.sif), I, () => '', 'Interface de la conf lue.'), dif: jetons('Interface de sortie', ou_any(r.dif), I, () => '', 'Interface de la conf lue.') };
+  iOn.disabled = !libre('on'); pass.disabled = !libre('pass'); iLog.disabled = !libre('log'); iNom.disabled = !libre('name'); iCom.disabled = !libre('comment');
+  const fixe = k => el('div', 'ch', el('span', '', REGLE[k][0].toUpperCase() + REGLE[k].slice(1)), el('div', 'mute', `${bref(ou_any(r[k]), 20)} (non modifiable ici)`));
+  const go = el('button', 'pri', 'Appliquer'), err = el('p', 'warn'), cle = $('detail').dataset.cle; go.type = 'submit'; err.setAttribute('role', 'status');
+  const retourD = () => { if (!grille || !grille.ouvrir(cle)) return fermer(true); const b = $('detail').querySelector('[data-cle]'); if (b) b.focus(); };
+  const f = el('form', 'form', r.locked ? etat(`Certains champs sont verrouillés. ${r.locked}`, 'warn') : null, on, el('label', 'ch', 'Action', pass), log, nom, com, ...Object.keys(J).map(k => libre(k) ? J[k].n : fixe(k)), err, el('div', 'outils', go, bouton('Annuler', retourD)));
+  f.noValidate = true; f.onsubmit = async e => {
+    e.preventDefault(); const s = {}, pareil = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+    if (iOn.checked !== r.on) s.on = iOn.checked; if (!!pass.value !== r.pass) s.pass = !!pass.value; if (iLog.checked !== r.log) s.log = iLog.checked;
+    if (iNom.value.trim() !== (r.name || '')) s.name = iNom.value.trim(); if (iCom.value.trim() !== (r.comment || '')) s.comment = iCom.value.trim();
+    for (const k in J) if (libre(k)) { const l = J[k].lire(); if (!l) return; if (!pareil(l, ou_any(r[k]))) s[k] = l; }
+    if (!Object.keys(s).length) { err.textContent = 'Rien n\'a changé.'; return; }
+    if (await ajouterOps([{ op: 'regle', id: r.id, set: s }], `Règle ${r.id} modifiée.`) === false) err.textContent = 'Retouche non faite : voir le message en haut de la page.';
+  };
+  const d = retour; montrer([`Modifier la règle ${r.id}`, el('section', '', f)], d, cle); (iOn.disabled ? iNom : iOn).focus();
+}
+
+// ---- Objets : renommer, seul ou par lot
+const place = (k, n) => `${FAM[k]}/${n.toLowerCase()}`, valeur = o => o.members && o.members.length ? bref(o.members, 6) : o.value || '';
+const pris = (k, n) => { res.noms ||= new Set(res.objects.map(o => place(o.kind, o.name))); return res.noms.has(place(k, n)); };
+function detailObjet(o) {
+  const C = FAM[o.kind] === 'a' ? ['src', 'dst'] : ['svc'], R = (res.rules || []).filter(r => C.some(c => (r[c] || []).includes(o.name)));
+  const S = el('section', '', el('h2', '', 'Utilisé par les règles')); S.append(R.length ? el('p', '', R.slice(0, 60).map(r => r.id).join(', ') + (R.length > 60 ? ` et ${pl(R.length - 60, 'autre')}` : '')) : el('p', 'mute', 'Aucune règle ne le cite directement.'));
+  return [o.name, fiche([['Type', kind(o.kind)], ['Valeur', o.value || ''], ...(o.auto ? [['Origine', 'Fourni par l\'équipement']] : []), ...(o.members && o.members.length ? [['Membres', bref(o.members, 40)]] : []), ['Usages', nb(o.uses)]]), el('section', '', o.auto ? el('p', 'mute', 'Ne se renomme pas : cet objet n\'appartient pas à la conf lue.') : marquer(bouton('Renommer', () => renommerUn(o)), 'renommer')), S];
+}
+function renommerUn(o) {
+  const [n, i] = champT('Nouveau nom', o.name), go = el('button', 'pri', 'Renommer'), dit = el('p', 'warn'); go.type = 'submit'; dit.setAttribute('role', 'status');
+  const juge = () => { const x = i.value.trim(), m = !x ? 'Donner un nom.' : x === o.name ? '' : x.toLowerCase() !== o.name.toLowerCase() && pris(o.kind, x) ? 'Ce nom est déjà pris.' : ''; dit.textContent = m; go.disabled = !!m || x === o.name; }; i.oninput = juge;
+  const f = el('form', 'form', el('p', 'mute', `${kind(o.kind)} « ${o.name} »`), n, dit, el('div', 'outils', go, bouton('Annuler', () => fermer(true)))); f.onsubmit = e => { e.preventDefault(); juge(); if (!go.disabled) ajouterOps([{ op: 'renommer', kind: o.kind, from: o.name, to: i.value.trim() }], `« ${court(o.name)} » renommé.`).then(ok => { if (ok && etatOp(ops[ops.length - 1])?.state === 'ok') choisis.delete(cleO(o)); }); };
+  montrer(['Renommer un objet', el('section', '', f)], retour); juge(); i.focus(); i.select();
+}
+function renommerLot(d) {
+  const L = res.objects.filter(o => choisis.has(cleO(o))); if (!L.length) return;
+  const [a, xa] = champT('Chercher', ''), [b, xb] = champT('Remplacer par', ''), [p, xp] = champT('Préfixe à ajouter', ''), [s, xs] = champT('Suffixe à ajouter', ''), c = el('select'), go = el('button', 'pri', 'Renommer'), dit = el('p'), vu = el('ul', 'apercu'); go.type = 'submit'; dit.setAttribute('role', 'status');
+  c.append(new Option('Casse inchangée', ''), new Option('MAJUSCULES', 'upper'), new Option('minuscules', 'lower')); let plan = [];
+  const neuf = n => { let x = xa.value ? n.replaceAll(xa.value, () => xb.value) : n; x = xp.value + x + xs.value; return c.value === 'upper' ? x.toUpperCase() : c.value === 'lower' ? x.toLowerCase() : x; };
+  const calc = () => {
+    plan = L.map(o => [o, neuf(o.name), '']).filter(([o, n]) => n !== o.name);
+    // Un nom libéré par le lot peut resservir dans le lot. Un nom écarté reprend sa place, et peut en gêner un autre.
+    for (let encore = true; encore;) {
+      encore = false; const bons = plan.filter(x => !x[2]), libres = new Set(bons.map(([o]) => place(o.kind, o.name))), n = new Map();
+      for (const [o, x] of bons) { const k = place(o.kind, x); n.set(k, (n.get(k) || 0) + 1); }
+      for (const x of bons) { const k = place(x[0].kind, x[1]), m = !x[1].trim() ? 'nom vide' : n.get(k) > 1 || pris(x[0].kind, x[1]) && !libres.has(k) ? 'nom déjà pris' : ''; if (m) { x[2] = m; encore = true; } }
+    }
+    const non = plan.filter(x => x[2]).length;
+    const k = plan.length - non; go.disabled = !k; go.textContent = k ? `Renommer ${pl(k, 'objet')}` : 'Renommer'; dit.className = non ? 'warn' : 'mute';
+    dit.textContent = !plan.length ? 'Aucun nom ne change.' : `${pl(k, 'nom')} à changer.${non ? ` ${pl(non, 'nom')} laissé${non > 1 ? 's' : ''} tel${non > 1 ? 's' : ''} quel${non > 1 ? 's' : ''} : déjà pris ou vide.` : ''}`;
+    const tri = [...plan].sort((x, y) => !!y[2] - !!x[2]); vu.replaceChildren(...tri.slice(0, 100).map(([o, n, x]) => el('li', x ? 'bad' : '', el('span', 'mute', o.name), el('span', '', '→ ' + n + (x ? ` (${x})` : ''))))); if (plan.length > 100) vu.append(el('li', 'mute', `et ${pl(plan.length - 100, 'autre')}`));
+  };
+  let att; for (const x of [xa, xb, xp, xs]) x.oninput = () => { clearTimeout(att); att = setTimeout(calc, 120); }; c.onchange = calc;
+  const f = el('form', 'form', a, b, p, s, el('label', 'ch', 'Casse', c), el('h2', '', 'Aperçu'), dit, vu, el('div', 'outils pied-f', go, bouton('Annuler', () => fermer(true))));
+  f.onsubmit = e => {
+    e.preventDefault(); clearTimeout(att); calc(); if (go.disabled) return; const bons = plan.filter(x => !x[2]).map(x => x[0]);
+    ajouterOps(['a', 's'].map(f => bons.filter(o => FAM[o.kind] === f)).filter(l => l.length).map(l => ({ op: 'renommer-lot', kinds: [...new Set(l.map(o => o.kind))], find: xa.value, replace: xb.value, prefix: xp.value, suffix: xs.value, case: c.value, only: l.map(o => o.name) })), `${pl(bons.length, 'objet')} renommé${bons.length > 1 ? 's' : ''}.`);
+  };
+  montrer([`Renommer ${pl(L.length, 'objet')}`, el('section', '', f)], d); calc(); xa.focus();
+}
+// La démo, sans fichiers, remplace cette fonction.
+function choisirFichier(f) { f.click(); }
+function exporterOps() { save('retouches.json', JSON.stringify({ sw1tch: 'retouches', version: 1, ops: ops.map(x => x.o) }, null, 1), 'application/json'); }
+async function chargerOps(f) {
+  try {
+    if (f.size > 20e6) throw Error('fichier trop gros.');
+    let j; try { j = JSON.parse((await texteDe(f)).replace(/^\uFEFF/, '')); } catch { throw Error('ce n\'est pas un fichier JSON.'); }
+    if (!j || j.sw1tch !== 'retouches' || !Array.isArray(j.ops)) throw Error('ce n\'est pas une liste de retouches sw1tch.');
+    if (j.version !== 1) throw Error(`version ${j.version} inconnue de ce sw1tch.`);
+    const faux = Object.keys(j).find(k => !['sw1tch', 'version', 'ops'].includes(k)); if (faux) throw Error(`champ « ${faux} » inconnu.`);
+    const pb = j.ops.findIndex(o => !o || typeof o !== 'object' || !['fusionner', 'fusionner-tout', 'renommer', 'renommer-lot', 'regle'].includes(o.op)); if (pb >= 0) throw Error(`retouche n° ${pb + 1} inconnue.`);
+    if (!j.ops.length) return msg('Cette liste de retouches est vide.', 'warn');
+    const g = ++rangOp, l = j.ops.map(o => ({ o, g })), dit = `${pl(l.length, 'retouche')} chargée${l.length > 1 ? 's' : ''}.`;
+    if (!ops.length) return await retoucher(l, dit);
+    demander(`La liste contient déjà ${pl(ops.length, 'retouche')}. Que faire de ${l.length > 1 ? `celles du fichier (${nb(l.length)})` : 'celle du fichier'} ?`, [['Ajouter à la suite', () => retoucher([...ops, ...l], dit)], ['Remplacer', () => retoucher(l, dit)], ['Ne rien faire', () => $('titre').focus()]], true);
+  } catch (e) { msg('Retouches non chargées : ' + e.message, 'bad'); }
+}
+const regleLien = id => { const b = bouton(`Règle ${id}`, () => { viser = id; aller('regles'); }, 'lien'); return b; };
+// Accès ouverts et fermés : toujours les ouverts d'abord, en rouge.
+function acces(F, titre, phrase, source, lien) {
+  const B = (t, c, l, rien) => { const u = el('ul', 'liste points'); l.slice(0, 50).forEach(x => { const i = icone(c); i.classList.add(c); u.append(el('li', '', i, el('div', '', x.rule ? lien ? regleLien(x.rule) : el('b', '', `Règle ${x.rule}`) : null, el('div', c === 'bad' ? 'bad' : '', `${x.vdom ? `VDOM ${x.vdom}, ` : ''}${x.ex} (${pl(x.count, 'flux', 'flux')} d'essai)`), x.before || x.after ? el('div', 'mute', `Avant : ${x.before || '–'}. Après : ${x.after || '–'}.`) : null))); }); if (l.length > 50) u.append(el('li', 'mute', `et ${pl(l.length - 50, 'autre')}, dans le rapport.`)); return el('div', '', el('h2', 'sous ' + (l.length ? c : 'mute'), `${t} : ${nb(l.length)}`), l.length ? u : el('p', 'lus mute', rien)); };
+  return boite(titre, el('p', 'lus', phrase), F.blind ? el('p', 'lus warn', 'Adresses d\'interface inconnues : le chemin des flux est tiré au hasard, résultat moins sûr.') : null, F.n ? B('Accès ouverts', 'bad', F.opened, `Aucun accès de plus que dans ${source}.`) : null, F.n ? B('Accès fermés', 'warn', F.closed, `Aucun accès de moins que dans ${source}.`) : null);
+}
+const VR = {
+  objets(D) {
+    const rows = res.objects || []; porteeV(D); let filtrees = rows; const reste = new Set(rows.map(cleO)); for (const k of choisis) if (!reste.has(k)) choisis.delete(k);
+    const go = bouton('', () => renommerLot(go), 'pri'), tout = bouton('', () => { for (const o of filtrees) choisis.add(cleO(o)); maj(); }), rien = bouton('Tout décocher', () => { choisis.clear(); maj(); tout.focus(); });
+    marquer(go, 'lot'); marquer(tout, 'tout'); marquer(rien, 'rien');
+    const maj = () => { const n = choisis.size; go.disabled = !n; go.textContent = `Renommer la sélection (${nb(n)})`; rien.disabled = !n; tout.textContent = `Cocher ${filtrees.length > 1 ? `les ${nb(filtrees.length)} lignes` : 'la ligne'}`; tout.disabled = !filtrees.length; D.querySelectorAll('.coche input').forEach(c => { c.checked = choisis.has(c.dataset.o); }); };
+    tableau(D, { id: 'objets', titre: 'Objets', rows, vide: 'Aucun objet dans la conf lue.', large: 760, lien: 1, cle: cleO, detail: detailObjet, outils: [tout, rien, go], surListe: l => { filtrees = l.filter(o => !o.auto); maj(); }, plus: o => o.members || [],
+      filtres: [['Tout'], ...Object.keys(FAM).filter(k => rows.some(o => o.kind === k)).map(k => [KIND[k], o => o.kind === k]), ['Inutilisés', o => !o.uses]],
+      cols: [{ t: 'Choix', w: 58, k: 'coche', fixe: true, v: () => '', c: o => { const c = el('input'); c.type = 'checkbox'; c.dataset.o = cleO(o); c.disabled = !!o.auto; c.checked = choisis.has(cleO(o)); c.setAttribute('aria-label', `Choisir ${o.name}`); c.onchange = () => { c.checked ? choisis.add(cleO(o)) : choisis.delete(cleO(o)); maj(); }; return c; } },
+        { t: 'Nom', v: o => o.name }, { t: 'Type', w: 170, v: o => kind(o.kind) }, { t: 'Valeur', v: valeur }, { t: 'Usages', w: 90, v: o => String(o.uses) }] });
+  },
+  doublons(D) {
+    const rows = res.duplicates || [], cle = d => `${d.kind}/${d.value}`, garde = d => d.names.includes(gardes.get(cle(d))) ? gardes.get(cle(d)) : d.keep, uses = new Map((res.objects || []).map(o => [cleO(o), o.uses])); porteeV(D);
+    const un = d => ({ op: 'fusionner', kind: d.kind, keep: garde(d), drop: d.names.filter(n => n !== garde(d)) });
+    const tout = marquer(bouton(rows.length > 1 ? `Fusionner les ${nb(rows.length)} groupes` : 'Fusionner tout', () => ajouterOps([...rows.filter(d => garde(d) !== d.keep).map(un), { op: 'fusionner-tout', kinds: [...new Set(rows.map(d => d.kind))] }], `${pl(rows.length, 'groupe')} de doublons fusionné${rows.length > 1 ? 's' : ''}.`), 'pri'), 'tout'); tout.disabled = !rows.length;
+    tableau(D, { id: 'doublons', titre: 'Doublons', rows, vide: 'Aucun doublon.', large: 800, outils: [tout], plus: d => d.names, cle,
+      filtres: [['Tout'], ...Object.keys(FAM).filter(k => rows.some(o => o.kind === k)).map(k => [KIND[k], o => o.kind === k])],
+      cols: [{ t: 'Type', w: 150, v: d => kind(d.kind) }, { t: 'Valeur', w: 190, v: d => d.value }, { t: 'Objets identiques', v: d => d.names.length + ' ' + d.names[0], c: d => lines(d.names.slice(0, 12).map(n => `${n} (${pl(uses.get(`${d.kind}/${n}`) || 0, 'usage')})`).concat(d.names.length > 12 ? [`et ${pl(d.names.length - 12, 'autre')}`] : [])) },
+        { t: 'Nom gardé', w: 220, v: garde, c: d => { const s = el('select', 'plein'); d.names.forEach(n => s.append(new Option(n, n))); s.value = garde(d); s.setAttribute('aria-label', `Nom gardé pour ${d.value}`); marquer(s, 'garde/' + cle(d)); s.onchange = () => gardes.set(cle(d), s.value); return s; } },
+        { t: 'Action', w: 124, fixe: true, v: () => '', c: d => { const b = marquer(bouton('Fusionner', () => ajouterOps([un(d)], `${pl(d.names.length, 'objet')} fusionnés dans « ${court(garde(d))} ».`)), 'fus/' + cle(d)); b.setAttribute('aria-label', `Fusionner ${bref(d.names, 3)}`); return b; } }] });
+  },
+  retouches(D) {
+    D.classList.add('long'); porteeV(D); const E = edits(), F = E.flows, f = el('input'); f.type = 'file'; f.accept = '.json,application/json'; f.hidden = true; f.onchange = () => { if (f.files.length) chargerOps(f.files[0]); f.value = ''; };
+    if (res && stale) D.append(el('div', 'outils', etat('Résultat d\'avant les dernières modifications.', 'warn'), bouton('Convertir', convertir)));
+    if (res && res.envoi && res.envoi.length) D.append(acces(F, 'Effet sur les flux', F.n ? `${pl(F.n, 'flux', 'flux')} d'essai rejoués sur la conf lue et sur la conf retouchée : ${nb(F.same)} de même issue.` : 'Aucun flux d\'essai à rejouer.', 'la conf lue', true),
+      el('p', 'mute', `${pl(E.renamed.length, 'objet')} renommé${E.renamed.length > 1 ? 's' : ''}, ${pl(E.merged.reduce((a, m) => a + m.drop.length, 0), 'doublon')} fusionné${E.merged.reduce((a, m) => a + m.drop.length, 0) > 1 ? 's' : ''}.`));
+    const ann = bouton('Annuler la dernière', annuler), vide = bouton('Tout retirer', () => { const avant = ops; retoucher([], 'Toutes les retouches sont retirées.', ['Les remettre', () => retoucher(avant, 'Retouches remises.')]); }), exp = bouton('Exporter (JSON)', exporterOps); ann.disabled = vide.disabled = exp.disabled = !ops.length;
+    marquer(ann, 'annuler'); marquer(vide, 'vider');
+    const S = x => { if (!ici(x.o)) return [`Autre VDOM : ${x.o.vdom}`, 'mute']; const e = etatOp(x); return e ? niv(OPE, e.state) : ['Pas encore appliquée', 'mute']; };
+    tableau(D, { id: 'retouches', titre: 'Liste des retouches', rows: ops, vide: 'Aucune retouche. Modifier une règle depuis « Règles », ou un objet depuis « Objets ».', large: 720, outils: [ann, vide, exp, bouton('Charger (JSON)', () => choisirFichier(f, 'retouches')), f],
+      cols: [{ t: 'N°', w: 60, v: x => String(ops.indexOf(x) + 1) }, ...(ops.some(x => x.o.vdom) ? [{ t: 'VDOM', w: 110, v: x => String(x.o.vdom || 'Tous') }] : []), { t: 'Retouche', v: x => decrire(x.o) }, { t: 'État', w: 130, v: x => S(x)[0], c: x => etat(...S(x)) }, { t: 'Détail', w: 260, v: x => { const e = etatOp(x); return e ? raison(e) || pl(e.changed, 'élément') + ` changé${e.changed > 1 ? 's' : ''}` : ''; } },
+        { t: 'Action', w: 100, fixe: true, v: () => '', c: x => { const n = ops.indexOf(x) + 1, b = marquer(bouton('Retirer', () => retoucher(ops.filter(y => y !== x), `Retouche n° ${n} retirée.`)), 'op/' + n); b.setAttribute('aria-label', `Retirer la retouche n° ${n}`); return b; } }] });
+  },
+};
+
+// ---- Comparaison de deux conversions. `refc` : la référence ; `cres` : le dernier résultat.
+let refc = null, cres = null, cinv = false, cops = true, cturn = 0;
+const CAT = { rules: 'Règles', addr: 'Adresses et groupes', svc: 'Services', nats: 'NAT', routes: 'Routes', ifaces: 'Interfaces', tunnels: 'Tunnels VPN' }, CHG = { added: ['Ajouté', 'ok'], removed: ['Retiré', 'bad'], changed: ['Modifié', 'warn'], moved: ['Déplacé', 'mute'] };
+const nomConv = () => [$('noms').textContent || 'texte collé', ...(vds.length > 1 ? [`VDOM ${vactif}`] : []), ...(!meme && res.envoi && res.envoi.length ? [pl(res.envoi.length, 'retouche')] : [])].join(', ');
+function garderRef() { refc = { q: res.demande, meme, nom: res.nom }; cres = null; cinv = false; msg('Conversion gardée comme référence.', 'ok'); redessiner(); }
+// Deuxième conf : mêmes options, et les noms cibles déjà choisis. Ses adresses d'interface restent les siennes.
+async function chargerRef(files) {
+  const me = ++cturn, d = res.demande;
+  try {
+    const text = await textes(files); if (text === undefined) return; msg('Lecture de la deuxième conf…');
+    const q = { ...d, text, ifaces: [], edits_ops: undefined }, j = await api(meme ? '/api/fgt-fgt' : '/api/convertir', q); if (me !== cturn || res.demande !== d) return msg('');
+    if (!meme && j.dir !== d.dir) throw Error('elle ne vient pas du même produit que la conf en cours.');
+    if (!meme && j.vdoms.length > 1 && !j.vdoms.includes(d.vdom)) throw Error(d.vdom ? `le VDOM « ${d.vdom} » n'y est pas.` : 'elle contient plusieurs VDOM, pas la conf en cours.');
+    if (d.ifaces.length) q.ifaces = (meme ? j : j.res).ifaces.map(r => { const x = d.ifaces.find(i => i.src === r.src); return { src: r.src, dst: x ? x.dst : r.dst || '', ip: r.ip || x && x.ip || '', wan: x ? x.wan : !!r.wan }; });
+    refc = { q, meme, nom: files.map(f => f.name).join(', '), charge: true }; cres = null; cinv = false; msg(''); redessiner(); await comparer();
+  } catch (e) { if (me === cturn) msg('Deuxième conf refusée : ' + e.message, 'bad'); }
+}
+async function comparer() {
+  const me = ++cturn, d = res.demande, r = refc.charge && !meme ? { ...refc.q, edits_ops: cops ? d.edits_ops : undefined } : refc.q, N = { ...d, label: res.nom }, A = { ...r, label: refc.nom }, q = { a: cinv ? N : A, b: cinv ? A : N, meme }; msg('Comparaison en cours…');
+  try {
+    const j = await api('/api/comparer', q); if (me !== cturn) return; cres = { j, q, d }; delete G.compare;
+    const n = j.flows.opened.length, k = j.points.new.filter(p => p.risk || p.sev === 'manual').length;
+    if (n) msg(`Comparaison terminée : ${pl(n, 'accès ouvert', 'accès ouverts')} dans la nouvelle conversion.`, 'bad'); else msg(j.same ? 'Les deux conversions sont identiques.' : `Comparaison terminée, aucun accès ouvert en plus.${k ? ` ${pl(k, 'nouveau point')} à traiter à la main.` : ''}`, k ? 'warn' : 'ok');
+    if (vue === 'comparer') { dessiner(); const h = $('dyn').querySelector('.resultat h2'); if (h) h.focus(); }
+  } catch (e) { if (me === cturn) msg('La comparaison a échoué : ' + e.message, 'bad'); }
+}
+function differences(f) {
+  const L = f.diff ? f.diff.replace(/\n$/, '').split('\n') : [], pre = el('pre', 'diff'), b = bouton('Voir les différences', () => { const o = pre.hidden; if (o && !pre.childNodes.length) suite(); pre.hidden = !o; plus.hidden = !o || n >= L.length; b.textContent = o ? 'Masquer' : 'Voir les différences'; b.setAttribute('aria-expanded', o); }), plus = bouton('Afficher la suite', () => suite()); let n = 0;
+  const suite = () => { const d = document.createDocumentFragment(); for (const fin = Math.min(L.length, n + 1000); n < fin; n++) d.append(el('span', L[n].startsWith('@@') ? 'ou' : L[n][0] === '+' ? 'plus' : L[n][0] === '-' ? 'moins' : '', L[n] + '\n')); pre.append(d); plus.hidden = n >= L.length; };
+  pre.hidden = plus.hidden = true; pre.tabIndex = 0; pre.setAttribute('aria-label', 'Différences de ' + f.name); b.disabled = !L.length; b.setAttribute('aria-expanded', 'false'); if (L.length) b.setAttribute('aria-label', 'Différences de ' + f.name);
+  return el('li', 'dif', el('div', 'outils', icone('fichier'), el('span', '', f.vdom ? `${f.vdom}, ${f.name}` : f.name), el('span', 'mute', f.added || f.removed ? `+${nb(f.added)} −${nb(f.removed)}` : 'Identique'), el('span', 'sp'), L.length ? b : null), pre, plus, f.more ? el('p', 'mute', `${pl(f.more, 'ligne changée', 'lignes changées')} de plus, non montrées ici.`) : null);
+}
+function vueComparer(D) {
+  D.classList.add('long'); const f = el('input'); f.type = 'file'; f.multiple = true; f.hidden = true; f.onchange = () => { const l = [...f.files]; f.value = ''; if (l.length) chargerRef(l); };
+  const cote = (t, n, ...k) => el('li', '', el('div', '', el('b', '', t), el('div', 'mute', n)), ...k), R = refc ? refc.nom : 'Aucune. Garder la conversion en cours, puis la modifier, ou charger une deuxième conf.', cours = `Conversion en cours : ${res.nom}`, seg = [cote('Ancienne', cinv ? cours : R), cote('Nouvelle', cinv ? R : cours)];
+  const autreM = refc && refc.meme !== meme, pareil = refc && refc.q === res.demande, go = marquer(bouton('Comparer', comparer, 'pri'), 'comparer'); go.disabled = !refc || autreM || pareil;
+  const inv = marquer(bouton('Inverser', () => { cinv = !cinv; cres = null; redessiner(); }), 'inverser'); inv.disabled = !refc;
+  const c = el('input'); c.type = 'checkbox'; c.checked = cops; marquer(c, 'cops'); c.onchange = () => { cops = c.checked; cres = null; redessiner(); };
+  D.append(el('section', 'box', el('div', 'bar', el('h2', '', 'Conversions comparées')), el('ul', 'liste points', ...seg), el('div', 'appl outils', marquer(bouton('Garder cette conversion comme référence', garderRef), 'garder'), marquer(bouton('Charger une deuxième conf', () => choisirFichier(f, 'conf')), 'charger'), f, refc && refc.charge && !meme && res.envoi.length ? el('label', '', c, 'Appliquer les retouches aussi à la deuxième conf') : null, el('span', 'sp'), inv, go)));
+  if (stale) D.append(etat('La conversion en cours date d\'avant les dernières modifications : cliquer sur Convertir.', 'warn'));
+  if (autreM) return D.append(etat('La référence et la conversion en cours n\'ont pas la même destination : les deux ne se comparent pas.', 'warn'));
+  if (pareil) return D.append(el('p', 'mute', 'La référence est la conversion en cours. La modifier, convertir, puis revenir ici.'));
+  if (refc && !meme && (refc.q.vdom || '') !== (res.demande.vdom || '')) D.append(etat(`La référence porte sur le VDOM « ${court(refc.q.vdom || '')} », la conversion en cours sur « ${court(vactif)} ».`, 'warn'));
+  if (!cres) return; if (cres.d !== res.demande) return D.append(etat('Conversion modifiée depuis la dernière comparaison : comparer de nouveau.', 'warn'));
+  const j = cres.j, F = j.flows, sorties = () => [bouton('Exporter la comparaison (CSV)', () => save(j.report.name, j.report.text, 'text/csv;charset=utf-8')), boutonPdf('Rapport PDF', 'comparer', () => cres.q)];
+  const A = acces(F, 'Accès', F.n ? `${pl(F.n, 'flux', 'flux')} d'essai rejoués sur les deux conversions : ${nb(F.same)} de même issue.` : 'Aucun flux d\'essai à rejouer.', 'l\'ancienne', false); A.classList.add('resultat'); A.querySelector('.bar').append(el('span', 'sp'), ...sorties()); D.append(A);
+  for (const x of j.notes || []) D.append(etat(x, 'warn'));
+  if (j.same) return D.append(boite('Changements', el('p', 'lus', 'Aucune différence.')));
+  const T = el('div', 'tab'); D.append(el('h2', '', 'Changements par catégorie'), T); const C = x => Object.hasOwn(CAT, x.cat) ? CAT[x.cat] : x.cat;
+  tableau(T, { id: 'compare', titre: 'Changements', rows: j.items, vide: 'Aucun changement.', large: 760, groupe: C, ordre: Object.values(CAT), plus: x => x.fields.flatMap(f => [f.field, f.before, f.after]),
+    filtres: [['Tout'], ...Object.keys(CHG).filter(k => j.items.some(x => x.change === k)).map(k => [CHG[k][0], x => x.change === k]), ...Object.keys(CAT).filter(k => j.items.some(x => x.cat === k)).map(k => [CAT[k], x => x.cat === k])],
+    cols: [{ t: 'Changement', w: 130, v: x => niv(CHG, x.change)[0], c: x => etat(...niv(CHG, x.change)) }, ...(j.items.some(x => x.vdom) ? [{ t: 'VDOM', w: 110, v: x => x.vdom || '' }] : []), { t: 'Nom', w: 190, v: x => x.name }, { t: 'Avant', v: x => x.before || x.fields.map(f => f.before).join(' '), c: x => x.fields.length ? lines(x.fields.map(f => `${f.field} : ${f.before || '–'}`)) : x.before || '–' }, { t: 'Après', v: x => x.after || x.fields.map(f => f.after).join(' '), c: x => x.fields.length ? lines(x.fields.map(f => `${f.field} : ${f.after || '–'}`)) : x.after || '–' }] });
+  const P = (t, l, rien) => boite(`${t} : ${nb(l.length)}`, l.length ? puces([...l].sort((a, b) => !!b.risk - !!a.risk).slice(0, 200).map(p => { const [n, c] = p.risk ? ['Risque', 'bad'] : niv(NIV, p.sev); return [c, `${n}, ${p.vdom ? `VDOM ${p.vdom}, ` : ''}${p.where} : ${p.msg}`]; }).concat(l.length > 200 ? [['mute', `et ${pl(l.length - 200, 'autre')}, dans le rapport.`]] : [])) : el('p', 'lus mute', rien));
+  D.append(P('Points apparus', j.points.new, 'Aucun point de plus.'), P('Points disparus', j.points.gone, 'Aucun point de moins.'), boite('Fichiers', el('ul', 'liste', ...j.files.map(differences))));
+}
+
+// ---- Rapport PDF, écrit par sw1tch à partir de la demande de la conversion affichée.
+function boutonPdf(t, genre, q) {
+  const b = bouton(t, async () => {
+    b.disabled = true; msg('Préparation du PDF…');
+    try { const j = await api('/api/pdf', { ...q(), kind: genre }); save(genre === 'convertir' ? nomF(j.name) : j.name, Uint8Array.from(atob(j.b64), c => c.charCodeAt(0)), j.name.endsWith('.zip') ? 'application/zip' : 'application/pdf'); msg(stale ? 'Rapport PDF téléchargé. Il date d\'avant les dernières modifications.' : 'Rapport PDF téléchargé.', stale ? 'warn' : 'ok'); }
+    catch (e) { msg('Le rapport PDF n\'a pas pu être fait : ' + e.message, 'bad'); }
+    b.disabled = false; if (b.isConnected && document.activeElement === document.body) b.focus();
+  }); return b;
+}
+
 // ---- Conversion
 const setRows = l => { ifs = l.map(r => ({ vdom: r.vdom || '', src: r.src || '', dst: r.dst || '', ip: r.ip || '', wan: !!r.wan, kind: r.kind || '', avis: r.flags || [], offre: r.offer || null })); };
 const PERIME = 'Modifications non prises en compte : cliquer sur Convertir.';
@@ -722,7 +1069,7 @@ function setDest(m) {
 function setDir(d, keep) {
   if (!keep) meme = false;
   nommer(d);
-  if (!keep) { cible = null; $('mod').value = ''; $('in').value = ''; $('noms').textContent = ''; setRows([]); oublier(); } clear();
+  if (!keep) { cible = null; $('mod').value = ''; $('in').value = ''; $('noms').textContent = ''; setRows([]); oublier(); } clear(); if (!keep) autreConf();
 }
 function clear() { turn++; res = lot = null; stale = false; for (const e of parV.values()) e.res = null; for (const k in G) delete G[k]; msg(''); if (vue.startsWith('fichier-') || vue === 'tunnels' || vue === 'vdom' || vue === 'secrets') aller('source'); else dessiner(); }
 
@@ -787,25 +1134,29 @@ async function api(path, body) {
 }
 // `v` : VDOM à afficher. L'écran ne change de VDOM qu'une fois son résultat reçu.
 async function run(v = vactif) {
+  if (question) { $('quest').hidden = false; $('quest').querySelector('button').focus(); return; }
   const text = $('in').value; if (!text.trim()) return msg('Coller une conf ou charger un exemple.', 'warn', vue === 'source' ? null : ['Conf source', 'source']);
   if (meme) return runMeme(text);
   const faux = ifs.find(r => r.ip.trim() && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(r.ip.trim()));
   if (faux) {
-    faux.err = true; msg('Adresse d\'interface invalide : ' + faux.ip.trim() + '. Format attendu : 10.0.0.1/24.', 'bad');
+    faux.err = true; if (occupe) { msg(`Retouche non faite. Adresse d'interface invalide : ${faux.ip.trim()}.`, 'bad', ['Interfaces', 'interfaces']); return 'refus'; } msg('Adresse d\'interface invalide : ' + faux.ip.trim() + '. Format attendu : 10.0.0.1/24.', 'bad');
     vue = 'interfaces'; history.pushState(null, '', '#interfaces'); dessiner(); const tr = grille.voir(faux); if (tr) tr.querySelector('[data-k=ip]').focus(); return;
   }
-  const me = encours = ++turn, E = etatV(v), change = v !== vactif, garde = change && lot && !lot.erreur && !stale; let j, l = null, vrai = ''; msg('Conversion en cours…');
+  const me = encours = ++turn, E = etatV(v), change = v !== vactif, garde = change && lot && !lot.erreur && !stale, envoi = ops.filter(x => vds.length < 2 || !x.o.vdom || x.o.vdom === v); let j, l = null, vrai = ''; msg('Conversion en cours…');
   const q = { text, dir, slot: +$('slot').value || 9, keep: $('keep').checked, fortios: $('fos').value.trim(), model: $('mod').value.trim(), sns: $('sns').value.trim() };
   // À plusieurs VDOM, seul un tableau modifié à la main est envoyé : l'écran et les fichiers de tous les VDOM disent la même chose.
   const propre = e => ({ ifaces: vds.length < 2 || e.edite ? e.ifs.map(r => ({ src: r.src.trim(), dst: r.dst.trim(), ip: r.ip.trim(), wan: r.wan })).filter(r => r.src) : [], target: e.cible ? e.cible.text : '' }), ici = propre(E);
   try {
-    j = await api('/api/convertir', { ...q, vdom: v, ...ici });
+    const demande = { ...q, vdom: v, ...ici, ...(envoi.length ? { edits_ops: envoi.map(x => x.o) } : {}) };
+    j = await api('/api/convertir', demande);
     if (me === turn && j.vdoms.length > 1) {
       vrai = j.vdoms.includes(v) ? v : j.vdoms[0]; if (v && vrai !== v) return run(vrai);
       const edits = j.vdoms.map(x => x === vrai ? { name: x, ...ici } : { name: x, ...propre(etatV(x)) }).filter(x => x.ifaces.length || x.target);
-      l = garde ? lot : await api('/api/vdoms', { ...q, dir: j.dir, edits }).catch(e => ({ erreur: e.message }));
+      const tous = { ...q, dir: j.dir, edits, ...(ops.length ? { edits_ops: ops.map(x => x.o) } : {}) };
+      l = garde ? lot : await api('/api/vdoms', tous).then(x => ({ ...x, demande: tous })).catch(e => ({ erreur: e.message }));
     }
-  } catch (e) { if (me === turn) { clear(); msg('La conversion a échoué : ' + e.message, 'bad', e.message.includes('« Load balancer »') ? ['Load balancer', 'lb'] : null); } return; }
+    j.res.demande = { ...demande, dir: j.dir, vdom: vrai || v }; j.res.envoi = envoi;
+  } catch (e) { if (me === turn) { if (occupe) { msg('Retouche non faite : ' + e.message, 'bad'); return 'refus'; } clear(); msg('La conversion a échoué : ' + e.message, 'bad', e.message.includes('« Load balancer »') ? ['Load balancer', 'lb'] : null); } return; }
   // Une saisie ou une autre conversion est passée entre-temps : ce résultat est périmé.
   if (me !== turn) { if (encours === me) { $('vdom').value = vactif; if ($('msg').textContent === 'Conversion en cours…') msg(PERIME, 'warn'); } return; }
   const inverse = j.dir !== dir, multi = j.vdoms.length > 1; if (inverse) setDir(j.dir, true);
@@ -815,11 +1166,12 @@ async function run(v = vactif) {
   vds = multi ? j.vdoms : []; vactif = vrai; cible = E.cible; edite = multi && ici.ifaces.length > 0; lot = l; majV();
   const s = j.res.stats; setRows(j.res.ifaces);
   if (!multi && !s.rules && !s.addr && !s.svc && !s.routes && !s.ifaces && !j.res.trace.length) { const i = j.res.issues[0]; clear(); return msg(i ? i.msg : 'Aucun objet ni règle reconnu dans ce texte.', 'bad'); }
-  res = j.res; stale = false;
-  if (multi) { if (garde) direV(); else direLot(inverse ? `Conf ${lu} reconnue, sens corrigé. ` : ''); return true; }
+  res = j.res; stale = false; res.nom = nomConv(); appliquees = ops.length > 0;
+  if (multi) { if (garde) direV(); else if (refusees()) msg(REFUS(), 'bad', ['Liste des retouches', 'retouches']); else direLot(inverse ? `Conf ${lu} reconnue, sens corrigé. ` : ''); return true; }
   const { w, o } = attenteVerif(), todo = res.trace.filter(t => t.todo), k = todo.length, kv = todo.filter(estVpn).length, quoi = !kv ? `${pl(k, 'règle')}` : kv === k ? pl(k, 'tunnel') + ' VPN' : `${nb(k)} règles et tunnels VPN`;
   const pre = inverse ? `Conf ${lu} reconnue, sens corrigé. ` : j.source ? `Sauvegarde ${lu} reconnue. ` : '';
   if (w) msg(`${pre}Accès élargi possible sur ${pl(w, 'règle')} : ne pas importer avant d'avoir lu la contre-vérification.`, 'bad', ['Contre-vérification', 'verification']);
+  else if (refusees()) msg(pre + REFUS(), 'bad', ['Liste des retouches', 'retouches']);
   else if (o) msg(`${pre}Conversion terminée, avec ${pl(o, 'écart')} à vérifier.${res.verify.blind ? ' Compléter d\'abord le tableau des interfaces.' : ''}`, 'warn', res.verify.blind ? ['Interfaces', 'interfaces'] : ['Contre-vérification', 'verification']);
   else if (k) msg(`${pre}Conversion terminée. ${quoi} à régler avant la mise en production${k > kv && todo.some(ouvre) ? ', avec accès élargi' : ''}.`, 'warn', ['À régler', 'a-regler']);
   else if (aCorriger()) msg(`${pre}Conversion terminée. ${pl(aCorriger(), 'interface')} avec un port cible à corriger.`, 'warn', vue === 'interfaces' ? null : ['Interfaces', 'interfaces']);
@@ -837,7 +1189,7 @@ async function runMeme(text) {
     clear(); return msg('La conversion a échoué : ' + e.message, 'bad');
   }
   if (me !== turn) { if (encours === me && $('msg').textContent === 'Conversion en cours…') msg(PERIME, 'warn'); return; }
-  res = { ...j, rapport: j.report.text }; stale = false; nommer('fgt'); setRows(j.ifaces);
+  res = { ...j, rapport: j.report.text, demande: q, envoi: [] }; res.nom = nomConv(); stale = false; nommer('fgt'); setRows(j.ifaces);
   const s = j.stats;
   if (s.risks) msg(`${pl(s.risks, 'risque')} à lire avant tout import.`, 'bad', ['Synthèse', 'synthese']);
   else if (s.ports) msg(`Conversion terminée. ${pl(s.ports, 'port cible', 'ports cibles')} à corriger.`, 'warn', ['Interfaces', 'interfaces']);
@@ -863,7 +1215,7 @@ async function read(files) {
 }
 async function load(files) {
   const t = await textes(files);
-  if (t === undefined) return; setRows([]); oublier(); clear(); $('in').value = t; $('noms').textContent = $('noms').title = files.map(f => f.name).join(', '); await convertir();
+  if (t === undefined) return; setRows([]); oublier(); clear(); $('in').value = t; $('noms').textContent = $('noms').title = files.map(f => f.name).join(', '); autreConf(); await convertir();
 }
 async function texteDe(f) { const b = new Uint8Array(await f.arrayBuffer()), s = new TextDecoder('utf-8').decode(b); return s.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(b) : s; }
 async function textes(files) {
@@ -1027,11 +1379,11 @@ $('ad-sample').onclick = async () => { try { asaisie((await api('/api/exemple/ap
 
 for (const o in V) $('d-' + o).onclick = () => origine !== o && setDir(o);
 $('v-sns').onclick = () => setDest(false); $('v-fgt').onclick = () => setDest(true);
-$('sample').onclick = async () => { try { const s = await api('/api/exemple/' + origine); setRows(meme ? [] : s.ifaces); oublier(); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; await convertir(); } catch (e) { msg(e.message, 'bad'); } };
+$('sample').onclick = async () => { try { const s = await api('/api/exemple/' + origine); setRows(meme ? [] : s.ifaces); oublier(); clear(); $('in').value = s.text; $('noms').textContent = $('noms').title = 'Exemple'; autreConf(); await convertir(); } catch (e) { msg(e.message, 'bad'); } };
 $('go').onclick = convertir; let toutRemplace = false;
 // Tout le texte (ou presque) est remplacé, ou vidé, après une conversion : c'est une autre conf, rien de l'ancienne ne doit y entrer.
 $('in').onbeforeinput = e => { const t = e.target; toutRemplace = t.value.length > 0 && t.selectionEnd - t.selectionStart > .9 * t.value.length; };
-$('in').oninput = () => { $('noms').textContent = $('noms').title = ''; if ((toutRemplace || !$('in').value.trim()) && (res || parV.size || ifs.length)) { cible = null; setRows([]); oublier(); clear(); } else touched(); toutRemplace = false; };
+$('in').oninput = () => { $('noms').textContent = $('noms').title = ''; if ((toutRemplace || !$('in').value.trim()) && (res || parV.size || ifs.length)) { cible = null; setRows([]); oublier(); clear(); autreConf(); } else touched(); toutRemplace = false; };
 $('slot').onchange = $('fos').onchange = $('mod').onchange = $('sns').onchange = $('keep').onchange = reconvertir; $('vdom').onchange = () => ouvrirV($('vdom').value);
 $('pick').onclick = () => $('file').click(); $('file').onchange = e => { read([...e.target.files]); e.target.value = ''; };
 // Les fichiers peuvent être déposés n'importe où dans la page.

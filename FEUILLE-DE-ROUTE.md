@@ -82,8 +82,16 @@ Pour envoyer une maquette, voir [comment fournir un fichier](#fournir-un-fichier
 |---|---|
 | Masquage d'une conf | Remplacer adresses, noms et secrets avant de partager un fichier. Disponible dans l'interface et en ligne de commande (`sw1tch masquer`). |
 | Installation simple | [Fichiers prêts](https://github.com/samhan-io/sw1tch/releases/tag/v0.4.0) pour Windows, Linux et macOS, avec leur empreinte SHA-256. Disponible. |
-| Modifier dans l'outil | Renommer en lot, fusionner les doublons, corriger une règle. Prévu. |
-| Rapport PDF et comparaison | Un rapport à joindre au dossier, et l'écart entre deux conversions. Prévu. |
+| Modifier dans l'outil | Renommer un objet ou une règle, renommer en lot, fusionner les doublons, modifier une règle. Disponible dans la prochaine version, absent de la 0.4.0. Pas de retouche de FortiGate vers FortiGate, des load balancers ni de F5 APM. |
+| Rapport PDF et comparaison | Un rapport PDF à joindre au dossier, et la comparaison de deux conversions : accès ouvert ou fermé, changements. Disponible dans la prochaine version, absent de la 0.4.0. Pas pour les load balancers ni F5 APM. |
+
+## Prévu ensuite
+
+| Fonction | Contenu |
+|---|---|
+| Cisco ASA | Dès qu'un export de maquette est fourni. |
+| Check Point | Dès qu'un export de maquette est fourni. |
+| IPv6 | Ensuite. |
 
 L'ordre peut changer selon les fichiers reçus. Aucune date n'est promise.
 

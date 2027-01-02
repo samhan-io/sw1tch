@@ -1,5 +1,30 @@
 # Nouveautés
 
+## À venir
+
+Absent de la version 0.4.0.
+
+**Retouches**
+
+- Renommer un objet ou une règle, renommer en lot, fusionner les doublons, modifier une règle : menu « Retouche », ou `--retouches FICHIER` avec la liste exportée en JSON.
+- Renommer ou fusionner ne change aucun flux, sinon c'est refusé. Une règle qui ouvre un accès de plus est un risque, avec le code 2. Si sw1tch ne peut pas démontrer qu'une modification n'ouvre rien, il le signale aussi comme un risque.
+- Une retouche impossible est ignorée et citée dans le rapport, avec le code 2.
+- Pas encore de FortiGate vers FortiGate, ni pour les load balancers et F5 APM.
+
+**Comparaison de deux conversions**
+
+- `sw1tch comparer ancienne.conf nouvelle.conf --sortie resultat`, ou l'écran « Comparer ».
+- Accès ouverts et fermés, puis règles, objets, NAT, routes, interfaces et tunnels. Fichiers `comparaison.csv`, et `comparaison.pdf` avec `--pdf`.
+- Code 2 si un accès s'ouvre ou si un risque apparaît.
+
+**Rapport PDF**
+
+- `--pdf` écrit `rapport-migration.pdf`, un par VDOM. Bouton « Rapport PDF » dans l'interface.
+
+**Correction**
+
+- Un service de la conf qui porte le nom d'un service créé par sw1tch (`tcp_443`), avec un autre port, n'est plus utilisé à sa place.
+
 ## 0.4.0 (1er janvier 2027)
 
 **FortiGate vers FortiGate : nouveau modèle ou nouvelle version de FortiOS**

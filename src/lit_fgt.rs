@@ -33,6 +33,8 @@ impl Noeud {
 pub(crate) struct Arbre {
     pub(crate) n: Vec<Noeud>,
     mal_fermes: usize,
+    /// Version annoncée par le fichier.
+    pub(crate) version: Option<(u32, u32, u32)>,
     /// Commandes qui changent ce qui précède, et dont l'effet n'est pas sûr.
     doutes: Vec<String>,
 }
@@ -111,6 +113,11 @@ fn mots(l: &str) -> Vec<String> {
     o
 }
 
+/// « 7.4.4 » ; « 7.6 » est la dernière version de sa branche.
+fn numero(v: &str) -> Option<(u32, u32, u32)> {
+    let mut l = v.trim().split('.').map(|x| x.parse().ok());
+    Some((l.next()??, l.next()??, l.next().flatten().unwrap_or(99)))
+}
 impl Arbre {
     pub(crate) fn lire(texte: &str) -> Arbre {
         let mut n = vec![Noeud::default()];
@@ -118,7 +125,7 @@ impl Arbre {
         // Une section ou une entrée citée deux fois est la même : (parent, est un « edit », nom).
         let mut connus: HashMap<(usize, bool, String), usize> = HashMap::new();
         let (mut doutes, mut effaces): (Vec<String>, Vec<(usize, String, String)>) = (vec![], vec![]);
-        let mut entetes = 0;
+        let (mut entetes, mut version) = (0, None);
         let mut bad = 0;
         let lignes: Vec<&str> = texte.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
         let mut i = 0;
@@ -129,6 +136,8 @@ impl Arbre {
             i += 1;
             if ln.is_empty() || ln.starts_with('#') {
                 entetes += usize::from(ln.starts_with("#config-version="));
+                let annonce = ln.strip_prefix("#config-version=").and_then(|r| r.split('-').nth(1)).or(ln.strip_prefix("# Syntaxe : FortiOS "));
+                version = version.or(annonce.and_then(numero));
                 continue;
             }
             if guillemet_ouvert(&ln) {
@@ -294,7 +303,7 @@ impl Arbre {
         if entetes > 1 {
             doutes.push("plusieurs sauvegardes complètes (« #config-version »)".into());
         }
-        Arbre { mal_fermes: bad + pile.len() - 1, n, doutes: uniq(doutes) }
+        Arbre { mal_fermes: bad + pile.len() - 1, n, version, doutes: uniq(doutes) }
     }
     pub(crate) fn vdoms(&self) -> Vec<String> {
         uniq(
@@ -609,6 +618,7 @@ pub(crate) fn lire_arbre(t: &Arbre, vdom: &str) -> Ir {
     }
     crate::acces::finir_fgt(&mut ir);
     reseau::finir_fgt(&mut ir, &fgt);
+    crate::compare::definitions_fgt(t, &voulu, &mut ir);
     ir.verifier_refs();
     exceptions_utiles(&mut ir);
     non_repris(&mut ir, t, &secs);
@@ -1143,6 +1153,17 @@ fn politique(ir: &mut Ir, e: &Noeud, zones: &HashMap<String, Vec<String>>, vips:
     }
 }
 
+/// Après une retouche : les exceptions « sans NAT » dépendent des règles, elles sont refaites puis triées comme à la lecture.
+pub(crate) fn refaire_exceptions(ir: &mut Ir, touchees: &std::collections::HashSet<usize>) {
+    ir.nats.retain(|n| !(n.keep && n.regle.is_some_and(|k| touchees.contains(&k))));
+    let avec: std::collections::HashSet<usize> = ir.nats.iter().filter_map(|n| n.regle).collect();
+    let perdu = |r: &Regle| r.flags.iter().any(|f| f.msg.starts_with("NAT vers « any » : interface de sortie inconnue"));
+    let neuves: Vec<Regle> = ir.rules.iter().enumerate().filter(|(k, r)| r.pass && !r.vide && !avec.contains(k) && !perdu(r))
+        .map(|(k, r)| Regle { flags: vec![], name: String::new(), comment: format!("Politique {}", r.id), regle: Some(k), keep: true, ..r.clone() }).collect();
+    ir.nats.extend(neuves);
+    ir.nats.sort_by_key(|n| n.regle);
+    exceptions_utiles(ir);
+}
 /// Une exception « sans NAT » n'est utile que si une règle de NAT plus bas attraperait le même flux.
 fn exceptions_utiles(ir: &mut Ir) {
     let garde: Vec<bool> = {
@@ -1181,6 +1202,13 @@ fn non_repris(ir: &mut Ir, t: &Arbre, secs: &[&(String, usize)]) {
         let k: usize = secs.iter().filter(|c| c.0 == *p).map(|c| &t.n[c.1]).map(|n| if n.edits.is_empty() { usize::from(!n.sets.is_empty()) } else { n.edits.len() }).sum();
         if k > 0 {
             ir.skipped.push((l.to_string(), k));
+        }
+    }
+    // Une sauvegarde complète contient toujours ces sections : elles ne comptent que si un réseau ou une interface y est cité.
+    for (p, l, sous) in [("router rip", "Routage dynamique RIP", ["network", "interface"]), ("router isis", "Routage dynamique IS-IS", ["isis-net", "isis-interface"])] {
+        let k: usize = secs.iter().filter(|c| c.0 == p).flat_map(|c| &t.n[c.1].cfg).filter(|c| sous.contains(&c.0.as_str())).map(|c| t.n[c.1].edits.len()).sum();
+        if k > 0 {
+            ir.skipped.push((l.into(), k));
         }
     }
     let autres = uniq(secs.iter().map(|c| c.0.clone()).filter(|p| !CONNUS.contains(&p.as_str()) && !LIBELLES.iter().any(|x| x.0 == p)));

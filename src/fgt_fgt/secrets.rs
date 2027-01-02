@@ -323,11 +323,13 @@ fn nettoyer(b: &mut Bloc, haut: &Lieu, connus: &Connus, j: &mut Journal) -> bool
         match s {
             Suite::Garde(m) => noter(ote, m, j),
             Suite::Eteint(k, v, m) if b.edit => {
-                if !b.est(k, v) {
+                let deja = b.est(k, v);
+                if !deja {
                     j.change(&l.vdom, &l.chemin, k, v);
                     b.poser(Reglage::neuf(k, &[v], false));
                 }
-                noter(ote, m, j);
+                // Une entrée déjà éteinte doit le rester : ne pas dire de la rallumer.
+                noter(ote, if deja { "Déjà désactivé dans la conf lue : il le reste, même avec son secret ressaisi." } else { m }, j);
             }
             Suite::Eteint(_, _, m) => noter(ote, m, j),
             Suite::Omise(m) => {

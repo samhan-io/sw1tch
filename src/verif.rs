@@ -29,27 +29,27 @@ pub struct Verif {
     pub aveugle: bool,
 }
 
-struct Ligne<'a> {
-    r: &'a Regle,
-    i: usize,
-    s: Cote,
-    d: Cote,
-    v: Services,
+pub(crate) struct Ligne<'a> {
+    pub(crate) r: &'a Regle,
+    pub(crate) i: usize,
+    pub(crate) s: Cote,
+    pub(crate) d: Cote,
+    pub(crate) v: Services,
     /// Adresse source traduite, sous une forme comparable des deux côtés.
     ts: String,
     td: Option<Iv>,
     tp: Option<Vec<Atom>>,
 }
-struct Cible<'a> {
-    ir: &'a Ir,
-    rules: Vec<Ligne<'a>>,
-    nats: Vec<Ligne<'a>>,
+pub(crate) struct Cible<'a> {
+    pub(crate) ir: &'a Ir,
+    pub(crate) rules: Vec<Ligne<'a>>,
+    pub(crate) nats: Vec<Ligne<'a>>,
     /// Renommage des interfaces à appliquer au flux.
     rev: Option<&'a HashMap<String, String>>,
 }
 /// Point d'un flux : une adresse, ou un nom sans adresse connue.
 #[derive(Clone, Debug)]
-enum Bout {
+pub(crate) enum Bout {
     Ip(i64),
     Nom(String),
 }
@@ -61,23 +61,23 @@ impl Bout {
         }
     }
 }
-struct Flux {
-    s: Bout,
-    d: Bout,
-    p: i64,
-    port: i64,
-    si: Option<String>,
-    di: Option<String>,
+pub(crate) struct Flux {
+    pub(crate) s: Bout,
+    pub(crate) d: Bout,
+    pub(crate) p: i64,
+    pub(crate) port: i64,
+    pub(crate) si: Option<String>,
+    pub(crate) di: Option<String>,
 }
 impl Flux {
-    fn exemple(&self) -> String {
+    pub(crate) fn exemple(&self) -> String {
         let p = pname(self.p).map_or(format!("IP {}", self.p), str::to_string);
         let port = if self.p == 6 || self.p == 17 { format!("/{}", self.port) } else { String::new() };
         format!("{} vers {}, {p}{port}", self.s.texte(), self.d.texte())
     }
 }
 
-fn compiler<'a>(ir: &'a Ir, rev: Option<&'a HashMap<String, String>>, noms: &HashMap<String, String>) -> Cible<'a> {
+pub(crate) fn compiler<'a>(ir: &'a Ir, rev: Option<&'a HashMap<String, String>>, noms: &HashMap<String, String>) -> Cible<'a> {
     let r = Resolveur::new(ir);
     // « Tout sauf ces réseaux » couvre aussi un nom DNS, dont l'adresse n'est pas connue ici.
     let cote = |l: &[String], neg: bool| {
@@ -124,13 +124,13 @@ impl Cible<'_> {
             && c.v.as_ref().is_none_or(|v| v.iter().any(|a| a.p == k.p && k.port >= a.a && k.port <= a.b))
             && self.touche(&c.s, &k.s, i1) && self.touche(&c.d, &k.d, i2)
     }
-    fn decider(&self, k: &Flux) -> Option<&Ligne<'_>> {
+    pub(crate) fn decider(&self, k: &Flux) -> Option<&Ligne<'_>> {
         let i = self.ifaces(k);
         self.rules.iter().find(|c| self.correspond(c, k, i))
     }
     /// Translation subie par un flux autorisé. FortiGate : celle de la politique retenue ;
     /// Stormshield : première règle de NAT qui correspond.
-    fn traduire(&self, h: &Ligne, k: &Flux) -> String {
+    pub(crate) fn traduire(&self, h: &Ligne, k: &Flux) -> String {
         let i = self.ifaces(k);
         let Some(x) = self.nats.iter().find(|c| (!self.ir.fgt || c.r.regle == Some(h.i)) && self.correspond(c, k, i)).filter(|x| !x.r.keep) else { return "aucune".into() };
         let mut o = vec![];
@@ -155,19 +155,19 @@ impl Cible<'_> {
 }
 
 /// Tirage reproductible : une même conf donne toujours les mêmes flux.
-struct Hasard(f64);
+pub(crate) struct Hasard(pub(crate) f64);
 impl Hasard {
-    fn n(&mut self, n: i64) -> i64 {
+    pub(crate) fn n(&mut self, n: i64) -> i64 {
         self.0 = (self.0 * 1103515245.0 + 12345.0) % 2147483648.0;
         (self.0 / 2147483648.0 * n as f64).floor() as i64
     }
-    fn dans<'a, T>(&mut self, l: &'a [T]) -> &'a T {
+    pub(crate) fn dans<'a, T>(&mut self, l: &'a [T]) -> &'a T {
         &l[self.n(l.len() as i64) as usize]
     }
-    fn un(&mut self, l: &[String]) -> Option<String> {
+    pub(crate) fn un(&mut self, l: &[String]) -> Option<String> {
         if l.is_empty() { None } else { Some(self.dans(l).clone()) }
     }
-    fn bout(&mut self, c: &Cote, nets: &[(i64, i64)]) -> Option<Bout> {
+    pub(crate) fn bout(&mut self, c: &Cote, nets: &[(i64, i64)]) -> Option<Bout> {
         // Pour « any », viser aussi les réseaux connus : un flux doit pouvoir venir d'une interface que la règle exclut.
         if c.all && !nets.is_empty() && self.n(3) == 0 {
             let (a, l) = *self.dans(nets);
@@ -181,7 +181,7 @@ impl Hasard {
         if l.is_empty() { None } else { Some(self.dans(&l).clone()) }
     }
     /// Adresse juste à côté d'un intervalle.
-    fn voisin(&mut self, c: &Cote) -> Option<Bout> {
+    pub(crate) fn voisin(&mut self, c: &Cote) -> Option<Bout> {
         let i = self.n(c.iv.len().max(1) as i64) as usize;
         let v = c.iv.get(i)?;
         let n = if self.n(2) == 1 { v.0 - 1 } else { v.1 + 1 };

@@ -17,6 +17,8 @@ L'interface s'affiche dans le navigateur, mais elle ne parle qu'à sw1tch, sur l
 
 On peut aussi [masquer une conf](../partager/masquer.md) avant de la partager.
 
+Dans la version qui suivra la 0.4.0, on pourra aussi [retoucher la conf](../outils/retouches.md), [comparer deux conversions](../outils/comparaison.md) et produire un [rapport PDF](../outils/rapport-pdf.md).
+
 ## Trois principes
 
 1. **La conf reste sur le PC.**

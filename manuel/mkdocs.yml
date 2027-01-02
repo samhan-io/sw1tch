@@ -78,6 +78,10 @@ nav:
       - Vers FortiADC: load-balancers/fortiadc.md
   - Partager une conf:
       - Masquer une conf: partager/masquer.md
+  - Outils:
+      - Retoucher la conf: outils/retouches.md
+      - Comparer deux conversions: outils/comparaison.md
+      - Rapport PDF: outils/rapport-pdf.md
   - Référence:
       - Ligne de commande: reference/ligne-de-commande.md
       - Fichiers produits: reference/fichiers.md

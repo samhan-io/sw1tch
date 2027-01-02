@@ -24,10 +24,12 @@ pub struct Options {
     pub cible: Option<Cible>,
     /// Version de SNS visée : elle décide de la syntaxe de BIRD. Vide : récente.
     pub sns: String,
+    /// Retouches demandées, rejouées dans l'ordre sur la conf lue.
+    pub retouches: Vec<crate::retouche::Op>,
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { ifaces: vec![], vdom: String::new(), slot: 9, garder: false, fortios: String::new(), modele: String::new(), cible: None, sns: String::new() }
+        Options { ifaces: vec![], vdom: String::new(), slot: 9, garder: false, fortios: String::new(), modele: String::new(), cible: None, sns: String::new(), retouches: vec![] }
     }
 }
 #[derive(Clone, Debug, Default)]
@@ -60,6 +62,9 @@ pub struct Resultat {
     /// Remarques sur les noms cibles, ligne par ligne.
     pub avis: Vec<Avis>,
     pub propositions: Vec<Proposition>,
+    /// Conf lue et retouchée, avant toute adaptation à la cible.
+    pub lu: Ir,
+    pub retouche: crate::retouche::Bilan,
 }
 
 /// `Some(true)` pour FortiGate, `Some(false)` pour Stormshield.
@@ -157,6 +162,11 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
         }
     }
     ir.ports_cible = cible.as_ref().map(Cible::physiques).unwrap_or_default();
+    let retouche = if opt.retouches.is_empty() { Default::default() } else {
+        let vdoms = if de_fgt { arbre.map_or_else(|| lit_fgt::vdoms(texte), lit_fgt::Arbre::vdoms) } else { lit_panos::vsys(texte) };
+        let choisi = vdoms.iter().find(|v| **v == opt.vdom).or(vdoms.first()).cloned().unwrap_or_default();
+        crate::retouche::appliquer(&mut ir, &opt.retouches, !de_fgt, &vdoms, &choisi)
+    };
     let lu = ir.clone();
     reseau::adapter(&mut ir);
     acces_cible::juger(&mut ir, !de_fgt, &opt.sns);
@@ -198,6 +208,7 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
         }
     }
     ir.issues.extend(s.points);
+    ir.issues.extend(crate::retouche::relire(&retouche, &ir, &s.fichiers[0].texte, !de_fgt, opt.garder));
     let (avis, propositions) = cible::verifier(&ir, cible.as_ref());
     ir.issues.extend(avis.iter().filter(|a| a.point).map(|a| point(a.sev, format!("Interface {}", a.iface), a.msg.clone())));
     ir.issues.extend(propositions.iter().map(|p| point("info", format!("Interface {}", p.iface), format!("Port proposé : « {} » ({}). Rien n'est appliqué : l'indiquer dans « Nom cible » s'il convient.", p.port, p.raison))));
@@ -240,7 +251,7 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
         addr: ir.addr.len() + ir.agrp.len(), svc: ir.svc.values().filter(|s| !s.auto).count() + ir.sgrp.len(),
         nats: ir.nats.iter().filter(|x| !x.keep).count(), routes: ir.routes.len(), ifaces: ir.ifaces.values().filter(|i| !matches!(i.genre, TypeIf::Inconnu | TypeIf::Tunnel)).count(), tunnels: ir.tunnels.len(),
     };
-    Resultat { ir, ifaces, fichiers: s.fichiers, trace: s.trace, renommes: s.renommes, audit, verif, stats, hors_branche, cible, avis, propositions }
+    Resultat { ir, ifaces, fichiers: s.fichiers, trace: s.trace, renommes: s.renommes, audit, verif, stats, hors_branche, cible, avis, propositions, lu, retouche }
 }
 
 fn etat(t: &Trace) -> &'static str {
@@ -318,6 +329,7 @@ impl Resultat {
         for t in self.trace.iter().filter(|t| t.a_regler()) {
             ligne(["À régler avant la mise en production", &t.de, &t.nom, &t.vers, t.effet, &t.flux]);
         }
+        self.retouche.lignes().iter().for_each(|x| ligne(x.each_ref().map(String::as_str)));
         for t in &self.trace {
             ligne([if t.tunnel() { "Tunnel VPN" } else { "Règle" }, &t.de, &t.nom, &t.vers, etat(t), &t.flags.iter().map(|f| f.msg.clone()).collect::<Vec<_>>().join(" | ")]);
         }
@@ -336,7 +348,9 @@ impl Resultat {
         let s = &self.stats;
         let avis = |n: &str| J::L(self.avis.iter().filter(|a| a.iface == n).map(|a| J::O(vec![("sev", t(a.sev)), ("msg", t(&a.msg))])).collect());
         let offre = |n: &str| self.propositions.iter().find(|p| p.iface == n).map_or(J::Nul, |p| J::O(vec![("port", t(&p.port)), ("why", t(&p.raison))]));
+        let [objets, regles, doubles] = crate::retouche::inventaire(&self.lu, !self.lu.fgt);
         J::O(vec![
+            objets, regles, doubles, ("edits", self.retouche.json()),
             ("target", self.cible.as_ref().map_or(J::Nul, Cible::json)),
             ("ifaces", J::L(self.ifaces.iter().map(|(i, a)| J::O(vec![("flags", avis(&i.src)), ("offer", offre(&i.src)), ("src", t(&i.src)), ("kind", t(a)), ("dst", t(&i.dst)), ("ip", t(&i.ip)), ("wan", J::B(i.wan))])).collect())),
             ("files", J::L(self.fichiers.iter().map(|f| J::O(vec![("id", t(f.id)), ("name", t(f.nom)), ("label", t(f.label)), ("text", t(&f.texte))])).collect())),

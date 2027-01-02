@@ -144,6 +144,8 @@ pub struct Resultat {
     pub points: Vec<Point>,
     pub regles: Vec<Ligne>,
     pub secrets: Vec<Ressaisir>,
+    /// VDOM et nom des comptes actifs dans la conf lue et écrits désactivés.
+    pub comptes_eteints: Vec<(String, String)>,
     /// VDOM, ligne du tableau, nature.
     pub ifaces: Vec<(String, LigneIface, String)>,
     pub avis: Vec<Avis>,
@@ -293,9 +295,10 @@ pub fn convertir(texte: &str, opt: &Options) -> Result<Resultat, String> {
     };
     let poids = |s: &Point| if s.msg.starts_with(RISQUE) { 0 } else { match s.sev { "manual" => 1, "verify" => 2, _ => 3 } };
     j.points.sort_by_key(poids);
+    let comptes_eteints = j.changes.iter().filter(|(c, v)| c.2 == "status" && *v == "disable").filter_map(|(c, _)| Some((c.0.clone(), c.1.strip_prefix("user local|")?.to_string()))).collect();
     Ok(Resultat {
         fichiers: vec![Fichier { id: "conf", nom: FICHIER, label: "Conf FortiGate", texte: sortie }],
-        points: j.points, regles, secrets: j.secrets, ifaces, avis, propositions, vdoms: if c.avec_vdom { c.vdoms.clone() } else { vec![] }, inconnues,
+        points: j.points, regles, secrets: j.secrets, comptes_eteints, ifaces, avis, propositions, vdoms: if c.avec_vdom { c.vdoms.clone() } else { vec![] }, inconnues,
         de: de.map_or(String::new(), texte_version), vers: texte_version(vers), hors_branche, cible, stats,
     })
 }
@@ -371,7 +374,7 @@ impl Resultat {
         self.stats.sections == 0
     }
     /// Ce qui est à faire pour un secret : endroit, réglages, conséquence.
-    fn ressaisies(&self) -> impl Iterator<Item = (String, String)> + '_ {
+    pub(crate) fn ressaisies(&self) -> impl Iterator<Item = (String, String)> + '_ {
         self.secrets.iter().map(|s| (endroit(&s.vdom, &s.section, &s.entree), format!("À ressaisir : {}. {}", s.attributs.join(", "), s.effet)))
     }
     /// Rapport CSV, avec les mêmes colonnes que les autres conversions.
