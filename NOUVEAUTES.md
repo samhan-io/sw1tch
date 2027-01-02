@@ -19,6 +19,10 @@
 - Un service `PING6` faisait passer les services d'une règle à `any`. C'était annoncé aussi.
 - pfSense et OPNsense : une règle ou un NAT qui excluait une adresse IPv6 s'ouvrait à tout l'IPv4, sans message. L'autorisation n'est plus ouverte, le NAT n'est plus repris, et le rapport le dit.
 - pfSense et OPNsense : une règle ou un NAT qui excluait à la fois un alias vide et une adresse s'appliquait à tout le monde, sans message. L'adresse reste maintenant exclue, et le rapport nomme l'alias vide.
+- pfSense et OPNsense : une exception de redirection illisible (alias, port ou protocole inconnu, liste téléchargée, nom DNS, alias avec exclusions) était oubliée, et les redirections suivantes étaient publiées en entier. Celles qu'elle peut concerner ne sont plus converties, et le rapport le dit.
+- Stormshield vers FortiGate : une règle sur « internet » ou « tout sauf internet » tient compte des adresses secondaires des interfaces internes. Si l'adresse d'une interface interne est inconnue (DHCP par exemple), un accès élargi ou un blocage incomplet est annoncé, avec le code 2.
+- Stormshield vers FortiGate : une règle qui vise un groupe contenant « internet » était écrite avec l'adresse provisoire A_COMPLETER, sans remarque. Elle garde maintenant son sens, et ce qui ne se traduit pas est annoncé.
+- Comparaison : en NAT central, une redirection IPv6 changée est signalée comme un risque.
 
 ## 0.5.0 (2 janvier 2027)
 

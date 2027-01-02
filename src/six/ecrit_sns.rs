@@ -44,7 +44,7 @@ pub fn ecrire(ir: &Ir, s: &mut Sortie, garder: bool, slot: i64) {
         neufs.push(point("verify", "Tunnels IPsec", "Règle 1 ajoutée : elle bloque les réseaux IPv6 joints par un tunnel, dont la partie IPv6 n'est pas reprise. Ce trafic partirait en clair. La retirer une fois le tunnel refait."));
     }
     let mut typees = false;
-    let (wans, inconnus) = (ir.wans(), internes_inconnus(ir, six));
+    let inconnus = internes_inconnus(ir, six);
     for x in &six.rules {
         let mut r = x.clone();
         let mut bouts = [ob.bout(&r.src, r.src_neg, false), if r.base.vide { Bout::default() } else { ob.bout(&r.dst, r.dst_neg, false) }];
@@ -57,10 +57,9 @@ pub fn ecrire(ir: &Ir, s: &mut Sortie, garder: bool, slot: i64) {
                 }
                 bouts[i] = Bout { tout: true, ..Default::default() };
             } else if !bouts[i].tout && bouts[i].rien.is_none() && !r.base.vide {
-                let (l, neg, par) = if i == 0 { (&r.src, r.src_neg, &r.base.sif) } else { (&r.dst, r.dst_neg, &r.base.dif) };
-                let bornee = !par.is_empty() && par.iter().all(|n| wans.contains(n) && !ir.ifaces.get(n).is_some_and(|i| i.mixte));
+                let (l, neg, par) = if i == 0 { (&r.src, r.src_neg, r.base.sif.clone()) } else { (&r.dst, r.dst_neg, r.base.dif.clone()) };
                 if ob.cite_internet(l) {
-                    douter(&mut r, nom, neg, bornee, &inconnus);
+                    douter(&mut r, nom, neg, &par, &inconnus);
                 }
             }
             if let Some(m) = bouts[i].rien.filter(|_| !r.base.vide) {

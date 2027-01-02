@@ -325,3 +325,213 @@ pub(crate) fn verifier_lu(src: &Ir, mut dst: Ir, vers_fgt: bool, tbl: &[LigneIfa
     o.nat_diffs = ecarts_nat.values().cloned().collect();
     o
 }
+
+/* ---------- « internet » et réseaux internes inconnus ---------- */
+
+fn cite(ir: &Ir, n: &str, vus: &mut Vec<String>) -> bool {
+    if n == "internet" || vus.iter().any(|v| v == n) {
+        return n == "internet";
+    }
+    vus.push(n.into());
+    ir.agrp.get(n).is_some_and(|g| g.members.iter().any(|m| cite(ir, m, vus)))
+}
+/// Règles qui peuvent toucher une adresse donnée derrière une interface donnée, d'un côté du flux. Celles qui ne visent de
+/// l'autre côté que quelques adresses sont rangées par adresse : la première règle se trouve sans les relire toutes.
+struct Tri {
+    precises: HashMap<i64, Vec<u32>>,
+    larges: Vec<u32>,
+}
+impl Tri {
+    fn new(c: &Cible, dest: bool, y: &Bout, iface: &str) -> Self {
+        let i = c.rev.and_then(|m| m.get(iface)).map_or(iface, String::as_str);
+        let mut o = Tri { precises: HashMap::new(), larges: vec![] };
+        for (k, r) in c.rules.iter().enumerate().filter(|x| x.1.r.on) {
+            let (ici, ifs, autre) = if dest { (&r.d, &r.r.dif, &r.s) } else { (&r.s, &r.r.sif, &r.d) };
+            if !(ifs.is_empty() || ifs.iter().any(|x| x == i)) || !c.touche(ici, y, Some(i)) {
+                continue;
+            }
+            if !autre.all && !autre.ext && autre.op.is_empty() && autre.iv.len() <= 8 && autre.iv.iter().all(|v| v.0 == v.1) {
+                autre.iv.iter().for_each(|v| o.precises.entry(v.0).or_default().push(k as u32));
+            } else {
+                o.larges.push(k as u32);
+            }
+        }
+        o
+    }
+    /// Même réponse que `Cible::decider`.
+    fn decider<'a>(&self, c: &'a Cible, dest: bool, k: &Flux) -> Option<&'a Ligne<'a>> {
+        let i = c.ifaces(k);
+        let premiere = |l: &[u32]| l.iter().copied().find(|&n| c.correspond(&c.rules[n as usize], k, i));
+        let precise = match if dest { &k.s } else { &k.d } {
+            Bout::Ip(n) => self.precises.get(n).and_then(|l| premiere(l)),
+            Bout::Nom(_) => None,
+        };
+        let large = premiere(&self.larges);
+        precise.into_iter().chain(large).min().map(|n| &c.rules[n as usize])
+    }
+}
+/// Les règles écrites, avec leurs listes d'origine là où la conversion a remplacé « internet ». `quand` : choisit les listes lues à reprendre.
+fn sens_lu(lu: &Ir, ir: &Ir, quand: impl Fn(&[String]) -> bool) -> Ir {
+    let mut o = ir.clone();
+    let lues: HashMap<&str, &Regle> = lu.rules.iter().chain(&lu.nats).rev().map(|x| (x.id.as_str(), x)).collect();
+    for r in o.rules.iter_mut().chain(&mut o.nats) {
+        let Some(x) = lues.get(r.id.as_str()) else { continue };
+        for (l, nie, la, na) in [(&mut r.src, &mut r.src_neg, &x.src, x.src_neg), (&mut r.dst, &mut r.dst_neg, &x.dst, x.dst_neg)] {
+            if quand(la) && la.iter().any(|n| cite(lu, n, &mut vec![])) {
+                (*l, *nie) = (la.clone(), na);
+            }
+        }
+    }
+    o
+}
+/// Comme `verifier`, mais un groupe qui contient « internet » garde le sens de la conf lue (`lu`), pas celui de sa réécriture.
+pub(crate) fn verifier_origine(lu: &Ir, ir: &Ir, texte: &str, vers_fgt: bool, tbl: &[LigneIface]) -> Verif {
+    let groupe = |l: &[String]| l.iter().any(|n| n != "internet" && cite(lu, n, &mut vec![]));
+    if !vers_fgt || !lu.rules.iter().chain(&lu.nats).any(|r| groupe(&r.src) || groupe(&r.dst)) {
+        return verifier(ir, texte, vers_fgt, tbl);
+    }
+    verifier(&sens_lu(lu, ir, groupe), texte, vers_fgt, tbl)
+}
+/// Accès ouverts vers une interface interne dont le réseau n'est pas connu, ou depuis elle. Son réseau n'est pas « internet »,
+/// mais les deux modèles le croient : `verifier` n'y voit donc rien. Ici, chaque règle est lue dans `lu`, la conf d'avant toute
+/// adaptation, et jugée avec l'interface. `ir` : modèle écrit. `texte` : conf FortiGate produite.
+pub fn internet_inconnu(lu: &Ir, ir: &Ir, texte: &str, tbl: &[LigneIface]) -> Vec<Ecart> {
+    fn feuilles(ir: &Ir, n: &str, vus: &mut Vec<String>, o: &mut Vec<String>) {
+        match ir.agrp.get(n) {
+            Some(_) if vus.iter().any(|v| v == n) => {}
+            Some(g) => {
+                vus.push(n.into());
+                g.members.iter().for_each(|m| feuilles(ir, m, vus, o));
+            }
+            None => o.push(n.into()),
+        }
+    }
+    let cites = |ir: &Ir, r: &Regle| r.src.iter().chain(&r.dst).any(|n| cite(ir, n, &mut vec![]));
+    let porteur = |n: &str| ir.ifaces.values().any(|i| i.parent == n || i.membres.iter().any(|m| m == n));
+    let flou = |i: &Iface| {
+        let recue = i.dhcp || i.pppoe.is_some() || i.notes.iter().any(|m| m.starts_with("adresse ") && m.contains("sans masque"));
+        !i.wan && !i.off && !i.dans_pont && i.ip.is_none() && (recue || (i.genre == TypeIf::Inconnu && !tunnel_sns(&i.name) && lu.rules.iter().any(|r| r.on && r.sif.iter().chain(&r.dif).any(|n| *n == i.name)) && !porteur(&i.name)))
+    };
+    let flous: Vec<&String> = ir.ifaces.iter().filter(|(n, i)| flou(i) && ir.tunnel(n).is_none()).map(|x| x.0).collect();
+    if flous.is_empty() || !lu.rules.iter().any(|r| r.on && cites(lu, r)) {
+        return vec![];
+    }
+    let origine = sens_lu(lu, ir, |_| true);
+    let citees: Vec<bool> = origine.rules.iter().map(|r| cites(&origine, r)).collect();
+    // D'un côté du flux, l'interface au réseau inconnu : là, « internet » ne vise rien et « tout sauf internet » vise tout.
+    let sans = |dest: bool| {
+        let mut o = origine.clone();
+        for r in &mut o.rules {
+            let (l, nie) = if dest { (&mut r.dst, &mut r.dst_neg) } else { (&mut r.src, &mut r.src_neg) };
+            if !l.iter().any(|n| cite(&origine, n, &mut vec![])) {
+                continue;
+            }
+            let mut f = vec![];
+            let mut vus = vec![];
+            l.iter().for_each(|n| feuilles(&origine, n, &mut vus, &mut f));
+            f.retain(|n| n != "internet");
+            // Tous les réseaux internes, celui-ci compris.
+            if vus.iter().any(|n| n == "Network_internals") {
+                f = vec!["any".into()];
+            }
+            if f.is_empty() {
+                r.on &= *nie;
+                (f, *nie) = (vec!["any".into()], false);
+            }
+            *l = f;
+        }
+        o
+    };
+    let retour = inverse(tbl);
+    let mut dst = lit_fgt::lire(texte, "");
+    dst.appliquer_ifaces(&retour);
+    let rev: HashMap<String, String> = tbl.iter().zip(&retour).map(|(t, r)| (t.src.clone(), r.src.clone())).collect();
+    let (ecrite, croyance, rt) = (compiler(&dst, Some(&rev), &HashMap::new()), compiler(ir, None, &rev), Routage::new(ir));
+    let connus: Vec<(i64, i64)> = ir.ifaces.values().flat_map(|i| i.ip.iter().chain(&i.secondaires)).map(|&(a, l)| (net_start(a, l), l)).chain(ir.routes_lues().filter(|r| r.len > 0).map(|r| (r.net, r.len))).collect();
+    let libre = |n: &i64| !connus.iter().any(|&(a, l)| *n >= a && *n < a + taille(l));
+    let noms: Vec<String> = ir.ifaces.values().filter(|i| !i.off && !i.dans_pont).map(|i| i.name.clone()).collect();
+    const PORTS: [(i64, i64); 6] = [(6, 80), (6, 443), (6, 22), (17, 53), (1, 8), (47, 0)];
+    let mut h = Hasard(11.0);
+    let mut o: Carte<Ecart> = Carte::new();
+    for dest in [false, true] {
+        let modele = sans(dest);
+        let vraie = compiler(&modele, None, &rev);
+        // Adresses possibles du réseau inconnu : rien de connu, et celles que les règles nomment.
+        let cote = |c: &Ligne| if dest { c.d.iv.clone() } else { c.s.iv.clone() };
+        let mut la: Vec<i64> = ["10.77.77.10", "172.27.77.10", "192.168.77.10", "100.77.77.10"].iter().filter_map(|t| ip2n(t)).filter(libre).take(2).collect();
+        la.extend(vraie.rules.iter().flat_map(&cote).map(|v| v.0).filter(|n| *n > 0 && libre(n)).take(20));
+        let mut tris: HashMap<(i64, &String), [Tri; 3]> = HashMap::new();
+        for c in vraie.rules.iter().chain(&ecrite.rules).filter(|c| c.r.on) {
+            // Une règle limitée à une interface se joue avec une adresse de cette interface.
+            let (autre, ici, la_bas) = if dest { (&c.s, &c.r.sif, &c.r.dif) } else { (&c.d, &c.r.dif, &c.r.sif) };
+            let vise: Vec<&String> = flous.iter().copied().filter(|n| la_bas.contains(n)).collect();
+            let vise = if vise.is_empty() { &flous } else { &vise };
+            for essai in 0..10 {
+                let reseau = ir.ifaces.get(ici.get(essai % ici.len().max(1)).map_or("", String::as_str)).and_then(|i| i.ip).filter(|_| autre.all && essai % 3 != 2);
+                let Some(x) = reseau.map(|(a, l)| Bout::Ip(net_start(a, l) + h.n(taille(l)))).or_else(|| h.bout(autre, &connus)) else { continue };
+                let (p, port) = match sl(&c.v) {
+                    Some(v) if !v.is_empty() => { let a = h.dans(v); (a.p, if essai % 2 == 0 { a.a } else { a.b }) }
+                    _ => *h.dans(&PORTS),
+                };
+                let ix = if let Bout::Ip(n) = x { rt.iface(n, n) } else { None }.or_else(|| h.un(ici)).or_else(|| h.un(&noms));
+                if la.is_empty() {
+                    continue;
+                }
+                let (ny, fy) = (*h.dans(&la), *h.dans(vise));
+                let (y, iy) = (Bout::Ip(ny), Some(fy.clone()));
+                let [ta, tc, te] = tris.entry((ny, fy)).or_insert_with(|| [&vraie, &croyance, &ecrite].map(|c| Tri::new(c, dest, &y, fy)));
+                let k = if dest { Flux { s: x, d: y, p, port, si: ix, di: iy } } else { Flux { s: y, d: x, p, port, si: iy, di: ix } };
+                let passe = |x: Option<&Ligne>| x.is_some_and(|x| x.r.pass);
+                let (avant, cru) = (ta.decider(&vraie, dest, &k), tc.decider(&croyance, dest, &k));
+                // Un écart que `verifier` peut voir n'est pas répété.
+                if passe(avant) || !passe(cru) || !passe(te.decider(&ecrite, dest, &k)) {
+                    continue;
+                }
+                let Some(r) = avant.filter(|x| citees[x.i]).or(cru) else { continue };
+                let id = r.r.id.clone();
+                noter(&mut o, &id.clone(), || Ecart { id, de: "block".into(), vers: "pass".into(), count: 0, ex: format!("{} (réseau interne inconnu)", k.exemple()), elargi: true, attendu: false });
+            }
+        }
+    }
+    o.values().cloned().collect()
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    /// Le tri ne change aucune décision, quel que soit le côté.
+    #[test]
+    fn regles_triees_meme_decision() {
+        let mut t = String::from("[ethernet0]\nname=out\nstate=1\nprotected=0\naddress=203.0.113.2\nmask=255.255.255.0\n[ethernet1]\nname=in\nstate=1\nprotected=1\naddress=10.0.2.1\nmask=255.255.255.0\n[ethernet2]\nname=dmz1\nstate=1\nprotected=1\naddress=DHCP\nCONFIG OBJECT FQDN NEW name=www.example.com ip=198.51.100.7\n");
+        (1..7).for_each(|k| t += &format!("CONFIG OBJECT HOST NEW name=h{k} ip=10.{}.2.{k} resolve=static\n", 7 * (k % 2)));
+        let mut h = Hasard(3.0);
+        let bouts = ["any", "h1", "h2", "h3", "h4", "h5,h6", "!h1", "internet", "!internet", "Network_in", "www.example.com", "!www.example.com"];
+        for _ in 0..300 {
+            let (a, s, d, p, i) = (*h.dans(&["pass", "block"]), *h.dans(&bouts), *h.dans(&bouts), *h.dans(&["ssh", "http", "any"]), *h.dans(&["", " srcif=in", " dstif=dmz1", " dstif=in,out", " srcif=dmz1"]));
+            t += &format!("CONFIG FILTER RULE INSERT index=9 type=filter position=end state={} action={a} srctarget={s} dsttarget={d} dstport={p}{i}\n", h.dans(&["on", "on", "off"]));
+        }
+        let ir = lit_sns::lire(&t, &[]);
+        assert_eq!(ir.rules.len(), 300);
+        let c = compiler(&ir, None, &HashMap::new());
+        let ips: Vec<i64> = ["10.7.2.1", "10.0.2.2", "10.7.2.3", "10.0.2.4", "10.7.2.5", "10.0.2.6", "10.0.2.77", "10.77.77.10", "8.8.8.8"].iter().filter_map(|t| ip2n(t)).collect();
+        let mut vues = std::collections::HashSet::new();
+        for dest in [false, true] {
+            for &y in &ips {
+                for f in ["in", "out", "dmz1"] {
+                    let tri = Tri::new(&c, dest, &Bout::Ip(y), f);
+                    for x in ips.iter().map(|&n| Bout::Ip(n)).chain([Bout::Nom("fqdn:www.example.com".into())]) {
+                        for (port, autre) in [(22, Some("in")), (80, Some("dmz1")), (9, None), (80, Some("out"))] {
+                            let (y, iy, ix) = (Bout::Ip(y), Some(f.to_string()), autre.map(str::to_string));
+                            let k = if dest { Flux { s: x.clone(), d: y, p: 6, port, si: ix, di: iy } } else { Flux { s: y, d: x.clone(), p: 6, port, si: iy, di: ix } };
+                            let (a, b) = (c.decider(&k).map(|l| l.i), tri.decider(&c, dest, &k).map(|l| l.i));
+                            assert_eq!(a, b, "{} {:?} {:?}", k.exemple(), k.si, k.di);
+                            vues.insert(a);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(vues.len() > 15, "{}", vues.len());
+    }
+}

@@ -258,6 +258,79 @@ fn nat_et_exclusion_d_un_alias_vide() {
         assert!(r.rapport().contains("Redirection non convertie : Objet non résolu : Exclusion_multiple"), "{}", r.rapport());
     }
 }
+/// Une règle sans famille, écartée avant la fin de sa lecture, ne change pas celle du NAT.
+#[test]
+fn nat_apres_une_regle_sans_famille_ecartee() {
+    let nat = "<rule><interface>wan</interface><source><network>any</network></source><destination><address>SIX</address><not>1</not></destination><target/></rule>";
+    for fin in ["<rule><type>match</type><interface>lan</interface><source><any>1</any></source><destination><any>1</any></destination></rule>", ""] {
+        let t = opn(&format!("{}<filter>{}{fin}</filter>", alias(&[("SIX", "2001:db8:7::/48")]), regle("pass", "", "any", "any")), &[]).replace("<mode>disabled</mode>", "<mode>advanced</mode>").replace("</outbound>", &format!("{nat}</outbound>"));
+        let ir = lit_pf::lire(&t, &[]);
+        assert!(ir.nats.len() == 1 && ir.nats[0].dst == ["any"] && !ir.nats[0].dst_neg && marque(&ir.nats[0].flags, "« SIX »"), "{:?} {:?}", ir.nats, ir.issues);
+    }
+}
+/// Une exception de redirection illisible peut retirer une partie des suivantes : elles le disent.
+#[test]
+fn exception_de_redirection_illisible() {
+    const M: &str = "Une exception de redirection placée avant en retire une partie.";
+    let suite = |port: u16| format!("<rule><interface>wan</interface><protocol>tcp</protocol><source><any>1</any></source><destination><network>wanip</network><port>{port}</port></destination><target>192.168.1.10</target><local-port>{port}</local-port></rule>");
+    // Redirections qui portent la remarque, après cette exception : ports 443, puis 8443.
+    let vues = |ifc: &str, src: &str, dst: &str, plus: &str, k: usize| {
+        let bout = |x: &str, port: &str| { let (n, x) = x.strip_prefix('!').map_or(("", x), |x| ("<not>1</not>", x)); format!("{}{n}{port}", if x == "any" { "<any>1</any>".into() } else { format!("<address>{x}</address>") }) };
+        let e = format!("<rule><nordr>1</nordr><interface>{ifc}</interface><protocol>tcp</protocol><source>{}</source><destination>{}</destination>{plus}</rule>", bout(src, ""), bout(dst, if plus.contains("sansport") { "<port>PERDU</port>" } else { "<port>443</port>" }));
+        let t = exclusions(&[], "")[k].replace("</nat>", &format!("{e}{}{}</nat>", suite(443), suite(8443)));
+        let ir = lit_pf::lire(&t, &[]);
+        let n = |id: &str| ir.nats.iter().find(|n| n.id == id).map(|n| marque(&n.flags, M)).unwrap_or_else(|| panic!("{id} : {:?}", ir.nats));
+        (n("NAT2"), n("NAT3"))
+    };
+    for k in 0..2 {
+        for (src, dst) in [("any", "!VIDE,INCONNU"), ("any", "INCONNU"), ("any", "INCONNU,198.51.100.7"), ("any", "!INCONNU"), ("INCONNU", "any"), ("any", "!2001:db8:7::/48")] {
+            assert_eq!(vues("wan", src, dst, "", k), (true, false), "{src} {dst}");
+        }
+        assert_eq!(vues("wan", "any", "any", "<sansport/>", k), (true, true), "ports illisibles : tous");
+        assert_eq!(vues("perdue", "any", "any", "", k), (true, false), "interface illisible : toutes");
+        // Lisible, coupée, sans effet, ou ailleurs : rien à dire de plus qu'avant.
+        assert_eq!(vues("wan", "any", "any", "", k), (true, false));
+        assert_eq!(vues("wan", "any", "INCONNU", "<disabled>1</disabled>", k), (false, false));
+        assert_eq!(vues("wan", "any", "VIDE", "", k), (false, false));
+        assert_eq!(vues("lan", "any", "INCONNU", "", k), (false, false));
+        assert_eq!(vues("openvpn", "any", "INCONNU", "", k), (false, false));
+        assert_eq!(vues("wan", "INCONNU", "198.51.100.7", "", k), (false, false), "sa destination, lisible, n'est pas celle des autres");
+    }
+}
+/// Une destination dont le contenu n'est pas dans la sauvegarde peut recouper toutes les autres, d'un côté comme de l'autre.
+#[test]
+fn exception_de_redirection_au_contenu_illisible() {
+    const M: &str = "Une exception de redirection placée avant en retire une partie.";
+    let objets = alias(&[("DNS", "www.example.com"), ("MIXTE", "198.51.100.7 www.example.com"), ("HORS", "198.51.100.0/24 !198.51.100.7"), ("DANS", "LISTE"), ("CLAIR", "198.51.100.7 198.51.100.8")]).replacen("<aliases>", "<aliases><alias><name>LISTE</name><type>urltable</type><address>https://example.com/l</address><content>https://example.com/l</content></alias>", 1);
+    let bout = |x: &str, port: &str| {
+        let (n, x) = x.strip_prefix('!').map_or(("", x), |x| ("<not>1</not>", x));
+        format!("{}{n}{port}", if x == "any" { "<any>1</any>".into() } else { format!("<address>{x}</address>") })
+    };
+    let lue = |k: usize, src: &str, exc: &str, red: &str, fixe: bool| {
+        let n = |tete: &str, src: &str, dst: &str, fin: &str| format!("<rule>{tete}<interface>wan</interface><protocol>tcp</protocol><source>{}</source><destination>{}</destination>{fin}</rule>", bout(src, ""), bout(dst, "<port>443</port>"));
+        let nat = n("<nordr>1</nordr>", src, exc, "") + &n("", "any", red, "<target>192.168.1.10</target><local-port>443</local-port><associated-rule-id>pass</associated-rule-id>");
+        let t = [pf(&objets), opn(&objets, &[])][k].replace("ipaddrv6", "sans").replace("</outbound>", &format!("</outbound>{nat}"));
+        let r = conv(&if fixe { t } else { t.replace("<ipaddr>203.0.113.2</ipaddr>", "<ipaddr>dhcp</ipaddr>") }, false);
+        let dite = marque(&r.ir.nats.iter().find(|n| n.id == "NAT2").unwrap_or_else(|| panic!("{:?}", r.ir.nats)).flags, M);
+        (dite, r.fichiers.iter().any(|f| f.texte.contains("set extip 203.0.113.9")))
+    };
+    for k in 0..2 {
+        for exc in ["LISTE", "DANS", "DNS", "MIXTE", "HORS", "!LISTE", "!DNS", "!198.51.100.7,203.0.113.9", "198.51.100.7,LISTE", "virusprot"] {
+            assert_eq!(lue(k, "any", exc, "203.0.113.9", true), (true, false), "{k} {exc}");
+            assert_eq!(lue(k, "INCONNU", exc, "203.0.113.9", true), (true, false), "{k} source illisible, {exc}");
+        }
+        // Lisible et ailleurs, ou adresse non fixe du pare-feu : la redirection reste publiée.
+        for src in ["any", "INCONNU"] {
+            for (exc, fixe) in [("198.51.100.7", true), ("CLAIR", true), ("!203.0.113.9", true), ("wanip", true), ("wanip", false)] {
+                assert_eq!(lue(k, src, exc, "203.0.113.9", fixe), (false, true), "{k} {src} {exc} {fixe}");
+            }
+        }
+        // Dans l'autre sens : la destination de la redirection est illisible, celle de l'exception se lit.
+        for red in ["LISTE", "DANS", "DNS", "MIXTE", "HORS"] {
+            assert_eq!(lue(k, "any", "203.0.113.9", red, true), (true, false), "{k} redirection vers {red}");
+        }
+    }
+}
 /// Point 3. « Écrite que pour IPv4 » et « pas écrite du tout » sont deux choses.
 #[test]
 fn regle_ipv6_seule_dans_le_doute() {

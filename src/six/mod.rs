@@ -359,7 +359,8 @@ pub fn completer6(ir: &mut Ir) {
         completer_regle(ir, &six, r);
         for (nie, nom) in [(nies.get(k).is_some_and(|x| x.0), "source"), (nies.get(k).is_some_and(|x| x.1), "destination")] {
             if nie {
-                douter(r, nom, true, false, &inconnus);
+                let par = if nom == "source" { r.base.sif.clone() } else { r.base.dif.clone() };
+                douter(r, nom, true, &par, &inconnus);
             }
         }
     }
@@ -403,14 +404,17 @@ pub(crate) fn internes_inconnus(ir: &Ir, six: &Ir6) -> Vec<String> {
     ir.ifaces.iter().filter(|(n, i)| !i.wan && !i.off && (inconnu(n, i) || illisible(n, i))).map(|x| x.0.clone()).collect()
 }
 /// « internet » est écrit comme « tout sauf les réseaux internes connus » : dit ce que valent les réseaux `inconnus`.
-/// `bornee` : de ce côté, la règle ne vaut que pour des interfaces externes.
-pub(crate) fn douter(r: &mut Regle6, nom: &str, nie: bool, bornee: bool, inconnus: &[String]) {
+/// `par` : interfaces de la règle de ce côté. Vide : toutes. Un réseau qui n'est derrière aucune d'elles n'est ni ouvert ni perdu.
+pub(crate) fn douter(r: &mut Regle6, nom: &str, nie: bool, par: &[String], inconnus: &[String]) {
     if inconnus.is_empty() || r.base.vide {
         return;
     }
-    let l = premiers(inconnus, 5);
+    let vus: Vec<String> = inconnus.iter().filter(|n| par.is_empty() || par.contains(n)).cloned().collect();
+    let atteint = !vus.is_empty();
+    let l = premiers(if atteint { &vus } else { inconnus }, 5);
     match (r.base.pass, nie) {
-        (true, false) if !bornee => {
+        (_, true) if !atteint => {}
+        (true, false) if atteint => {
             r.base.flag("manual", format!("ACCÈS ÉLARGI : « internet » en {nom} compte comme externe le réseau de {l}, dont l'adresse IPv6 n'est pas connue. La règle ouvre donc ce réseau interne. À restreindre."));
             r.base.effet = "Accès élargi";
         }

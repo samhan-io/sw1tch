@@ -5,7 +5,7 @@ use crate::cible::{self, Avis, Cible, Proposition};
 use crate::json::J;
 use crate::modele::*;
 use crate::outils::*;
-use crate::verif::{verifier, Ecart, Verif};
+use crate::verif::{Ecart, Verif};
 use crate::{acces_cible, controle, ecrit_fgt, ecrit_ifs, ecrit_sns, fortios, juge_panos, juge_vip, lit_fgt, lit_panos, lit_pf, lit_sns, modeles, reseau, routage, sdwan, six, utilisateurs, vpn};
 use std::collections::HashSet;
 
@@ -232,7 +232,10 @@ pub(crate) fn convertir_lu(texte: &str, de_fgt: bool, opt: &Options, arbre: Opti
     )).collect();
     let tbl: Vec<LigneIface> = ifaces.iter().map(|x| x.0.clone()).collect();
     let mut verif = (!ir.rules.is_empty()).then(|| {
-        let mut v = verifier(&ir, &s.fichiers[0].texte, !de_fgt, &tbl);
+        let mut v = crate::verif::verifier_origine(&lu, &ir, &s.fichiers[0].texte, !de_fgt, &tbl);
+        if !de_fgt {
+            v.diffs.extend(crate::verif::internet_inconnu(&lu, &ir, &s.fichiers[0].texte, &tbl));
+        }
         let off: HashSet<&str> = s.trace.iter().filter(|t| t.off).map(|t| t.de.as_str()).collect();
         // Un blocage qui laisse passer n'est annoncé que si le rapport le dit.
         let muets: HashSet<&str> = s.trace.iter().filter(|t| t.off && !t.pass && !t.effet.starts_with("Blocage")).map(|t| t.de.as_str()).collect();

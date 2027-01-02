@@ -327,8 +327,11 @@ pub fn definitions_fgt(t: &Arbre, vdom: &str, ir: &mut Ir) {
     }
     // NAT central : toutes les VIP s'appliquent, sans qu'aucune politique les cite.
     if l.secs.iter().any(|c| c.0 == "system settings" && t.n[c.1].est("central-nat", "enable")) {
-        for e in l.secs.iter().filter(|c| c.0 == "firewall vip").flat_map(|c| &t.n[c.1].edits).filter(|&&e| !t.n[e].est("status", "disable")) {
-            ir.definir('v', &t.n[*e].nom, l.noeud(*e));
+        // Une VIP et une VIP IPv6 peuvent porter le même nom.
+        for (sec, suite) in [("firewall vip", ""), ("firewall vip6", " (IPv6)")] {
+            for &e in l.secs.iter().filter(|c| c.0 == sec).flat_map(|c| &t.n[c.1].edits).filter(|&&e| !t.n[e].est("status", "disable")) {
+                ir.definir('v', &format!("{}{suite}", t.n[e].nom), l.noeud(e));
+            }
         }
     }
     let admis: HashMap<&str, Vec<String>> = l.entrees("firewall policy").map(|e| (e.nom.as_str(), ["groups", "users", "fsso-groups"].iter().flat_map(|k| e.liste(k).into_iter().map(move |n| format!("{k} {n}"))).collect())).collect();

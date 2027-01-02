@@ -328,6 +328,7 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
     let (vips, perdues) = redirections(ir, &r, &mut points);
     let wans = ir.wans();
     let mixte = |n: &String| ir.ifaces.get(n).is_some_and(|i| i.mixte);
+    let inconnus = ir.internes_inconnus();
     let internes: Vec<String> = merge(&ir.internes()).iter().filter_map(|v| ir.addr.values().find(|o| o.genre == Genre::Ip(v.0, v.1)).map(|o| o.name.clone())).collect();
     let mut ports_vip: Carte<Atom> = Carte::new();
     let panos = ir.source == crate::lit_panos::NOM;
@@ -462,6 +463,17 @@ pub fn ecrire(ir: &Ir, garder: bool) -> Sortie {
                 // « all » ouvrirait aussi les machines internes branchées sur ce pont.
                 (*l, *neg) = (internes.clone(), true);
                 marque(&mut p.flags, "verify", format!("« internet » en {nom} passe par un pont qui a aussi des ports internes ({}) : traduit par « tout sauf les réseaux internes ».", i.join(", ")));
+                // Les autres interfaces au réseau inconnu restent fermées : la politique ne vaut que pour ce pont.
+                let flous: Vec<String> = i.iter().filter(|n| mixte(n) && inconnus.contains(n)).cloned().collect();
+                if !flous.is_empty() {
+                    let m = format!("le réseau interne du pont {} n'est pas connu", flous.join(", "));
+                    if x.pass {
+                        p.effet = "Accès élargi";
+                        marque(&mut p.flags, "manual", format!("ACCÈS ÉLARGI : {m}, et « internet » en {nom} l'ouvre aussi. À restreindre, ou donner l'adresse du pont dans le tableau des interfaces, puis convertir à nouveau."));
+                    } else {
+                        marque(&mut p.flags, "verify", format!("Pour ce blocage, {m} : la règle le bloque aussi."));
+                    }
+                }
             } else {
                 *l = vec!["any".into()];
                 marque(&mut p.flags, "info", format!("« internet » en {nom} traduit par « all » limité à l'interface WAN."));

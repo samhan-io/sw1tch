@@ -495,25 +495,207 @@ impl Ir {
         let g = r.gw?;
         self.ifaces.values().find(|i| i.ip.is_some_and(|(a, l)| net_start(a, l) == net_start(g, l))).map(|i| i.name.clone())
     }
+    /// Réseaux derrière les interfaces internes, adresses secondaires comprises. Voir aussi `internes_inconnus`.
     pub fn internes(&self) -> Vec<Iv> {
         let mut o = vec![];
         let mut inn = HashSet::new();
+        let mut secondaires = vec![];
         for i in self.ifaces.values().filter(|i| !i.wan) {
-            if let Some((a, l)) = i.ip {
+            let plage = |(a, l): (i64, i64)| (net_start(a, l), net_start(a, l) + taille(l) - 1);
+            // Une adresse reçue du réseau n'est pas connue, mais l'interface est bien interne.
+            if i.ip.is_some() || (i.adressee() && i.genre != TypeIf::Tunnel) {
                 inn.insert(i.name.clone());
-                let s = net_start(a, l);
-                o.push((s, s + taille(l) - 1));
             }
+            o.extend(i.ip.map(plage));
+            secondaires.extend(i.secondaires.iter().copied().map(plage));
         }
+        o.extend(&secondaires);
         if o.is_empty() {
             return o;
         }
         for r in self.routes_lues().filter(|r| r.on && r.len > 0) {
-            if self.route_if(r).is_some_and(|i| inn.contains(&i)) {
+            if self.route_if(r).map_or_else(|| r.gw.is_some_and(|g| secondaires.iter().any(|v| v.0 <= g && g <= v.1)), |i| inn.contains(&i)) {
                 o.push((r.net, r.net + taille(r.len) - 1));
             }
         }
         o
+    }
+    /// Interfaces internes dont le réseau IPv4 n'est pas connu : « internet » est défini sans elles. Un port sans aucune
+    /// adresse dans la conf lue n'en est pas une, sauf s'il n'est cité que par les règles.
+    pub(crate) fn internes_inconnus(&self) -> Vec<String> {
+        let porte = |n: &str| self.ifaces.values().any(|i| i.parent == n || i.membres.iter().any(|m| m == n));
+        let citee = |n: &String| self.rules.iter().any(|r| r.on && (r.sif.contains(n) || r.dif.contains(n)));
+        self.ifaces.values().filter(|i| !i.wan && !i.off && !i.dans_pont && i.ip.is_none() && i.genre != TypeIf::Tunnel && self.tunnel(&i.name).is_none())
+            .filter(|i| i.dhcp || i.pppoe.is_some() || i.notes.iter().any(|m| m.contains("sans masque")) || (i.genre == TypeIf::Inconnu && !tunnel_sns(&i.name) && citee(&i.name) && !porte(&i.name)))
+            .map(|i| i.name.clone()).collect()
+    }
+    /// Une liste cite-t-elle « internet », seul ou dans un groupe ?
+    pub(crate) fn cite_internet(&self, noms: &[String]) -> bool {
+        let (r, mut o) = (Resolveur::new(self), vec![]);
+        noms.iter().for_each(|n| r.feuilles(n, &mut HashSet::new(), &mut o));
+        o.iter().any(|n| n == "internet")
+    }
+    /// « internet » n'est pas un objet de FortiGate : un groupe ne peut pas le contenir. Chaque règle qui vise un tel groupe
+    /// reçoit sa propre liste, de même sens. Le groupe lui-même ne change pas.
+    fn deplier_internet(&mut self) -> Deplies {
+        let mut o = Deplies::default();
+        if self.fgt || !self.source.is_empty() || self.addr.has("internet") || !self.agrp.keys().any(|n| self.cite_internet(std::slice::from_ref(n))) {
+            return o;
+        }
+        let internes = merge(&self.internes());
+        let (mut regles, mut nats) = (std::mem::take(&mut self.rules), std::mem::take(&mut self.nats));
+        let publiees: Vec<Cote> = { let res = Resolveur::new(self); nats.iter().filter(|n| n.on && n.to_dst.is_some()).map(|n| res.cote(&n.dst, n.dst_neg)).collect() };
+        // « Network_internals » vaut tous les réseaux internes, connus ou non : avec « internet », c'est tout.
+        fn internes_dedans(ir: &Ir, n: &str, vus: &mut HashSet<String>) -> bool {
+            n == "Network_internals" || (vus.insert(n.into()) && ir.agrp.get(n).is_some_and(|g| g.members.iter().any(|m| internes_dedans(ir, m, vus))))
+        }
+        let mut ecrits: HashMap<Vec<Iv>, Vec<String>> = HashMap::new();
+        let mut nommer = |ir: &mut Ir, base: &str, l: Vec<Iv>| -> Vec<String> {
+            ecrits.entry(l).or_insert_with_key(|l| l.iter().enumerate().map(|(i, v)| ir.nouvelle_addr(&format!("{base}_{}", i + 1), v.0, v.1)).collect()).clone()
+        };
+        let n = regles.len();
+        for (k, r) in regles.iter_mut().chain(nats.iter_mut()).enumerate() {
+            let nat = k >= n;
+            let flux = Trace::flux(r);
+            for dest in [false, true] {
+                let (l, neg) = if dest { (r.dst.clone(), r.dst_neg) } else { (r.src.clone(), r.src_neg) };
+                if l.iter().all(|n| n == "internet") || !self.cite_internet(&l) {
+                    continue;
+                }
+                let (autres, c) = {
+                    let res = Resolveur::new(self);
+                    let mut f = vec![];
+                    // Un groupe sans « internet » garde son nom.
+                    l.iter().for_each(|n| if self.cite_internet(std::slice::from_ref(n)) { res.feuilles(n, &mut HashSet::new(), &mut f) } else { f.push(n.clone()) });
+                    f.retain(|n| n != "internet");
+                    let f = uniq(f);
+                    let c = res.liste(&f);
+                    (f, c)
+                };
+                let seul = || vec!["internet".to_string()];
+                // Un élément illisible est dit ailleurs : l'autorisation devient « any », et un blocage nié est perdu.
+                let perdu = c.missing && (r.pass || neg);
+                let total = !perdu && (c.all || l.iter().any(|n| internes_dedans(self, n, &mut HashSet::new())));
+                // Une négation ne vise aucune VIP : le blocage la raterait, et l'accès au serveur publié serait coupé.
+                let vip = dest && publiees.iter().any(|p| !r.pass || (!neg && overlaps(p, &c)));
+                let (liste, nie) = if total {
+                    (vec!["any".into()], neg)
+                } else if (autres.is_empty() && !(vip && !neg)) || internes.is_empty() || perdu || (nat && !neg) {
+                    (seul().into_iter().chain(autres).collect(), neg)
+                } else {
+                    // Réseaux internes que la liste ne vise pas : « internet » et le reste, c'est tout sauf eux.
+                    let reste = crate::vpn::inter(&internes, &invert(&c.iv));
+                    if neg {
+                        o.nies.push((k, dest));
+                    } else {
+                        o.ouverts.push((k, dest));
+                    }
+                    // Un nom DNS ne se retranche pas, et la politique d'une VIP a besoin d'une liste d'adresses.
+                    let entier = !c.op.is_empty() || c.missing || (neg && reste.is_empty()) || vip;
+                    if entier {
+                        // La plage qui commence à 0.0.0.0 est écrite en réseaux.
+                        let dehors: Vec<Iv> = invert(&internes).into_iter().flat_map(|v| if v.0 == 0 { crate::vpn::reseaux(v).into_iter().map(|(a, l)| (a, a + taille(l) - 1)).collect() } else { vec![v] }).collect();
+                        let noms = nommer(self, "Hors_interne", dehors);
+                        (uniq(noms.into_iter().chain(autres)), neg)
+                    } else if reste.is_empty() {
+                        (vec!["any".into()], neg)
+                    } else {
+                        (nommer(self, "Reseau_interne", reste), !neg)
+                    }
+                };
+                r.origine = flux.clone();
+                r.flag("info", format!("« internet » fait partie d'un groupe en {} : la liste est écrite sans ce groupe, avec le même sens.", if dest { "destination" } else { "source" }));
+                *(if dest { &mut r.dst } else { &mut r.src }) = liste;
+                *(if dest { &mut r.dst_neg } else { &mut r.src_neg }) = nie;
+            }
+        }
+        (self.rules, self.nats) = (regles, nats);
+        o.ouverts.retain(|x| x.0 < n);
+        o
+    }
+    /// « Tout sauf internet » est devenu la liste des réseaux internes connus. Dit ce qui manque derrière les interfaces
+    /// au réseau inconnu, quand cela change quelque chose. Dit aussi les listes avec « internet » qui ouvrent ces réseaux.
+    fn sans_les_inconnus(&mut self, listes: &Deplies) {
+        let inconnus = self.internes_inconnus();
+        if inconnus.is_empty() {
+            return;
+        }
+        let n = self.rules.len();
+        let cote = |dest: bool| if dest { "destination" } else { "source" };
+        let derriere = |r: &Regle, dest: bool| { let ifs = if dest { &r.dif } else { &r.sif }; inconnus.iter().filter(|n| ifs.is_empty() || ifs.contains(n)).cloned().collect::<Vec<_>>() };
+        for &(k, dest) in &listes.ouverts {
+            let r = &mut self.rules[k];
+            let l = derriere(r, dest);
+            if r.pass && !r.vide && !l.is_empty() {
+                r.flag("manual", format!("ACCÈS ÉLARGI : « internet » en {} compte comme externe le réseau de {}, dont l'adresse n'est pas connue. La règle ouvre donc ce réseau interne. À restreindre, ou donner cette adresse dans le tableau des interfaces, puis convertir à nouveau.", cote(dest), premiers(&l, 5)));
+                r.effet = "Accès élargi";
+            }
+        }
+        // Une règle de NAT n'ouvre rien : seule la traduction peut changer.
+        for &(k, dest) in listes.nies.iter().filter(|x| x.0 >= n) {
+            let r = &self.nats[k - n];
+            let (l, lieu) = (derriere(r, dest), format!("Règle {}", r.id));
+            if r.on && !l.is_empty() {
+                self.point("verify", lieu, format!("« Tout sauf internet » en {} ne couvre pas le réseau de {}, dont l'adresse n'est pas connue : vérifier la traduction d'adresse de ce trafic.", cote(dest), premiers(&l, 5)));
+            }
+        }
+        let nies: Vec<(usize, bool)> = listes.nies.iter().copied().filter(|x| x.0 < n).collect();
+        let mut dits = vec![];
+        {
+            let (res, rt) = (Resolveur::new(self), Routage::new(self));
+            let ailleurs = invert(&merge(&self.internes().into_iter().chain(self.ifaces.values().filter(|i| i.wan).filter_map(|i| i.ip).map(|(a, l)| (net_start(a, l), net_start(a, l) + taille(l) - 1))).collect::<Vec<_>>()));
+            let par = |r: &Regle, dest: bool| if dest { r.dif.clone() } else { r.sif.clone() };
+            let bout = |r: &Regle, dest: bool| if dest { res.cote(&r.dst, r.dst_neg) } else { res.cote(&r.src, r.src_neg) };
+            // Une autorisation mène-t-elle à un réseau inconnu derrière `n` ? « internet » n'y mène pas.
+            let mene = |p: &Regle, dest: bool, n: &String| {
+                let (l, nie) = if dest { (&p.dst, p.dst_neg) } else { (&p.src, p.src_neg) };
+                let hors: Vec<String> = l.iter().filter(|n| *n != "internet").cloned().collect();
+                let mut ifs = par(p, dest);
+                if ifs.is_empty() {
+                    ifs = rt.deduire(self, &res, l, nie);
+                }
+                let c = if nie { res.cote(l, true) } else { res.cote(&hors, false) };
+                (ifs.is_empty() || ifs.contains(n)) && (c.missing || !c.op.is_empty() || !crate::vpn::inter(&c.iv, &ailleurs).is_empty())
+            };
+            // Autorisations qui mènent à un réseau inconnu, avec leurs interfaces : calculées une fois par côté.
+            struct Suivante<'a> {
+                k: usize,
+                p: &'a Regle,
+                vers: Vec<&'a String>,
+                autre: Cote,
+                svc: Services,
+            }
+            let suivantes = [false, true].map(|dest| {
+                if !nies.iter().any(|x| x.1 == dest) {
+                    return vec![];
+                }
+                self.rules.iter().enumerate().filter(|(_, p)| p.on && p.pass && !p.vide).filter_map(|(k, p)| {
+                    let vers: Vec<&String> = inconnus.iter().filter(|n| mene(p, dest, n)).collect();
+                    (!vers.is_empty()).then(|| Suivante { k, p, vers, autre: bout(p, !dest), svc: res.svcs(&p.svc) })
+                }).collect::<Vec<_>>()
+            });
+            for (k, dest) in nies {
+                let r = &self.rules[k];
+                let ifs = par(r, dest);
+                let (autre, svc) = (bout(r, !dest), res.svcs(&r.svc));
+                let ici = |r: &'_ Regle| par(r, !dest);
+                let suivie = |n: &String| suivantes[usize::from(dest)].iter().any(|x| x.k > k && x.vers.contains(&n) && s_over(sl(&svc), sl(&x.svc)) && overlaps(&autre, &x.autre) && if_over(&ici(r), &ici(x.p)));
+                let l: Vec<String> = inconnus.iter().filter(|n| (ifs.is_empty() || ifs.contains(n)) && (r.pass || suivie(n))).cloned().collect();
+                if !r.vide && !l.is_empty() {
+                    dits.push((k, if dest { "destination" } else { "source" }, premiers(&l, 5)));
+                }
+            }
+        }
+        for (k, nom, l) in dits {
+            let r = &mut self.rules[k];
+            let m = format!("« tout sauf internet » en {nom} ne couvre pas le réseau de {l}, dont l'adresse n'est pas connue");
+            if r.pass {
+                r.flag("verify", format!("Accès coupé en partie : {m}. Donner cette adresse dans le tableau des interfaces, puis convertir à nouveau."));
+            } else {
+                r.flag("manual", format!("Blocage incomplet : {m}. Une règle placée plus bas peut laisser passer ce trafic. Donner cette adresse dans le tableau des interfaces, puis convertir à nouveau."));
+                r.effet = "Blocage incomplet";
+            }
+        }
     }
     /// Ce qu'une règle cite et que la conf ne définit pas, ou que rien ne traduit.
     pub(crate) fn refs(&self, r: &Regle) -> Vec<String> {
@@ -613,11 +795,13 @@ impl Ir {
             let bons: Vec<String> = l.iter().zip(&v).filter(|(_, v)| v.0 > 0).map(|(n, _)| n.clone()).collect();
             (l.is_empty() || v.iter().any(|v| v.1 > 0), bons)
         };
+        let mut listes = self.deplier_internet();
         // « Tout sauf internet » : ce sont les réseaux internes, quand ils sont connus.
         let internes = merge(&self.internes());
         let nie = |l: &[String], neg: bool| neg && l.len() == 1 && l[0] == "internet";
         if !internes.is_empty() && self.rules.iter().chain(&self.nats).any(|r| nie(&r.src, r.src_neg) || nie(&r.dst, r.dst_neg)) {
             let noms: Vec<String> = internes.iter().enumerate().map(|(i, v)| self.nouvelle_addr(&format!("Reseau_interne_{}", i + 1), v.0, v.1)).collect();
+            listes.nies.extend(self.rules.iter().chain(&self.nats).enumerate().flat_map(|(k, r)| [(nie(&r.src, r.src_neg), (k, false)), (nie(&r.dst, r.dst_neg), (k, true))]).filter(|x| x.0).map(|x| x.1));
             for r in self.rules.iter_mut().chain(self.nats.iter_mut()) {
                 if nie(&r.src, r.src_neg) || nie(&r.dst, r.dst_neg) {
                     r.origine = Trace::flux(r);
@@ -685,6 +869,7 @@ impl Ir {
             }
         }
         self.rules = regles;
+        self.sans_les_inconnus(&listes);
     }
     /// Les mêmes services sans leur port source, si c'est la seule chose qui manque : bien plus étroit que « any ».
     pub(crate) fn sans_port_source(&mut self, noms: &[String]) -> Option<Vec<String>> {
@@ -813,6 +998,13 @@ pub fn if_cov(a: &[String], b: &[String]) -> bool {
 }
 pub fn if_over(a: &[String], b: &[String]) -> bool {
     a.is_empty() || b.is_empty() || a.iter().any(|x| b.contains(x))
+}
+
+/// Listes où « internet » a été remplacé : rang de la règle, NAT compris à la suite, et vrai pour la destination.
+#[derive(Default)]
+struct Deplies {
+    nies: Vec<(usize, bool)>,
+    ouverts: Vec<(usize, bool)>,
 }
 
 pub struct Resolveur<'a> {

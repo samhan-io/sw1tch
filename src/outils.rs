@@ -224,6 +224,10 @@ pub fn sans_prefixe<'a>(s: &'a str, p: &str) -> Option<&'a str> {
 pub fn a_prefixe(s: &str, l: &[&str]) -> bool {
     l.iter().any(|p| sans_prefixe(s, p).is_some())
 }
+/// Interface de tunnel ou de modem chez Stormshield : ce qu'il y a derrière n'est pas un réseau interne raccordé.
+pub fn tunnel_sns(n: &str) -> bool {
+    a_prefixe(n, &["ipsec", "sslvpn", "gretun", "gretap", "dialup", "usbethernet"])
+}
 /// Objets propres à Stormshield : `Firewall_x`, `Network_x`.
 pub fn implicite(n: &str) -> bool {
     n.starts_with("Firewall_") || n.starts_with("Network_")

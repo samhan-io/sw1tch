@@ -484,8 +484,7 @@ pub fn ecrire(ir: &Ir, s: &mut Sortie, garder: bool, branche: (u32, u32)) {
                     *par = wans.clone();
                 }
                 r.base.flag("info", format!("« internet » en {nom} traduit par tout IPv6 sauf les réseaux internes connus."));
-                let bornee = !par.is_empty() && par.iter().all(|n| wans.contains(n) && !mixte(n));
-                douter(&mut r, nom, neg, bornee, &inconnus);
+                douter(&mut r, nom, neg, par, &inconnus);
             }
             if let Some(m) = b.rien.filter(|_| !r.base.vide) {
                 vider(&mut r, &format!("{nom}, {m}"));

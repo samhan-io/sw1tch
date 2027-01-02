@@ -1018,3 +1018,36 @@ fn icmpv6_precis_vers_stormshield() {
     let r = convertir(t, true, &Options::default());
     assert!(r.fichiers[0].texte.contains("icmptype=128") && r.ir.issues.iter().any(|p| p.msg.contains("icmptype") && p.msg.contains("laisse passer tout ICMPv6")));
 }
+/// Une règle limitée à des interfaces connues ne perd rien derrière une interface inconnue.
+#[test]
+fn reseau_inconnu_hors_des_interfaces_de_la_regle() {
+    for d in ["!dedans", "!internet"] {
+        for (i, perdu) in [("out", false), ("in", false), ("dmz1", true), ("out,dmz1", true)] {
+            for action in ["block", "pass"] {
+                let r = sns6("", RECUE, &[&format!("action={action} srctarget=any dsttarget={d} dstif={i}"), "action=pass srctarget=any dsttarget=any"]);
+                let t = lignes(&r, "1")[0];
+                assert_eq!(t.flags.iter().any(|f| f.msg.contains("dmz1")), perdu, "{action} {d} {i} {t:#?}");
+                assert_eq!(t.effet == "Blocage incomplet" && t.a_regler(), perdu && action == "block", "{action} {d} {i} {t:#?}");
+                assert!(rejeu(&r).is_empty());
+            }
+        }
+    }
+    // Vers « internet », par une interface interne connue : le réseau inconnu reste fermé.
+    let r = sns6("", RECUE, &["action=pass srctarget=lan6 dsttarget=dehors dstif=in"]);
+    assert!(!lignes(&r, "1")[0].a_regler() && rejeu(&r).is_empty(), "{:#?}", lignes(&r, "1"));
+}
+/// En NAT central, une redirection IPv6 vaut sans qu'aucune politique la cite.
+#[test]
+fn vip6_en_nat_central_dans_la_comparaison() {
+    let conf = |central: &str, vip: &str| {
+        let t = format!("config system settings\n set central-nat {central}\nend\nconfig system interface\n edit \"port1\"\n  set ip 203.0.113.2 255.255.255.0\n  set role wan\n  config ipv6\n   set ip6-address 2001:db8:f::2/64\n  end\n next\nend\nconfig firewall vip\n edit \"V\"\n  set extip 203.0.113.9\n  set mappedip \"10.0.1.9\"\n next\nend\nconfig firewall vip6\n edit \"V\"\n  set extip 2001:db8:f::10\n{vip} next\nend\nconfig firewall policy\n edit 1\n  set srcintf \"port1\"\n  set dstintf \"any\"\n  set action accept\n  set srcaddr6 \"all\"\n  set dstaddr6 \"all\"\n  set service \"ALL\"\n next\nend\n");
+        compare::Conversion::Seule(convertir(&t, true, &Options::default()))
+    };
+    let code = |c: &str, a: &str, b: &str| compare::comparer(&conf(c, a), &conf(c, b), ["", ""]).unwrap().code();
+    let base = "  set mappedip 2001:db8:3::1\n";
+    assert_eq!(code("enable", base, base), 0);
+    assert_eq!(code("enable", base, &format!("  set comment \"autre\"\n  set color 3\n{base}")), 0);
+    assert_eq!(code("enable", base, "  set mappedip 2001:db8:3::2\n"), 2);
+    // Sans NAT central, une redirection que rien ne cite n'ouvre rien.
+    assert_eq!(code("disable", base, "  set mappedip 2001:db8:3::2\n"), 0);
+}

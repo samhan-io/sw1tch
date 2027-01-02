@@ -101,6 +101,17 @@ impl From<Refus> for String {
 fn echec<T>(sorte: Sorte, msg: impl Into<String>) -> Result<T, Refus> {
     Err(Refus { sorte, msg: msg.into() })
 }
+/// Protocoles et ports publics d'une redirection. `None` : tous.
+fn atomes_publics(ps: &Option<Vec<i64>>, ports: &Option<Ports>) -> Option<Vec<Atom>> {
+    match (ps, ports) {
+        (None, None) => None,
+        (None, Some(p)) => Some(p.iter().map(|x| Atom::new(6, x.0, x.1)).collect()),
+        (Some(l), p) => {
+            let p = p.clone().unwrap_or(vec![(1, 65535)]);
+            Some(l.iter().flat_map(|q| if [6, 17, 132].contains(q) { p.iter().map(|x| Atom::new(*q, x.0, x.1)).collect() } else { vec![Atom::new(*q, 0, if *q == 1 { 255 } else { 65535 })] }).collect())
+        }
+    }
+}
 /// Source ou destination d'une règle.
 #[derive(Clone, Default)]
 struct Bout {
@@ -818,7 +829,7 @@ impl<'a> Pf<'a> {
     /// Même lecture pour le NAT, où une exclusion incertaine ne doit rien publier.
     fn bout_sur(&mut self, l: &str, neg: bool) -> Result<Bout, Refus> {
         match self.bout(l, neg)? {
-            b if b.doute => echec(Sorte::SansEffet, format!("{}, exclue dans une règle IPv4", b.sans.join(", "))),
+            b if b.doute => echec(Sorte::Inconnu, format!("{}, exclue dans une règle IPv4", b.sans.join(", "))),
             b => Ok(b),
         }
     }
@@ -932,6 +943,8 @@ impl<'a> Pf<'a> {
         for (k, n) in x.chemin("filter/rule").into_iter().enumerate() {
             l.extend(self.regle(n, (k + 1).to_string(), false));
         }
+        // Une règle écartée en chemin a pu le laisser : le NAT se lit ensuite.
+        self.sans_famille = false;
         l
     }
     fn regle(&mut self, n: &Noeud, id: String, mvc: bool) -> Option<Lue> {
@@ -1271,6 +1284,22 @@ impl<'a> Pf<'a> {
 
     /* ---------- NAT entrant ---------- */
 
+    /// Vrai si une partie de ces adresses n'est pas connue : liste téléchargée, nom DNS, exclusions.
+    fn floue(&self, noms: &[String]) -> bool {
+        let c = Resolveur::new(&self.ir).cote(noms, false);
+        c.missing || !c.op.is_empty()
+    }
+    /// Destination d'une exception de redirection, et sa négation. Dès qu'une partie est illisible, elle vaut pour tout,
+    /// sauf l'adresse non fixe du pare-feu, seule : ce n'est pas celle d'une autre redirection.
+    fn exemptee(&self, b: Bout) -> (Vec<String>, bool) {
+        if b.noms.is_empty() && !b.mobiles.is_empty() && b.inconnus.is_empty() && !b.creuse {
+            return (b.mobiles, b.neg);
+        }
+        if b.noms.is_empty() || !b.mobiles.is_empty() || !b.inconnus.is_empty() || b.creuse || self.floue(&b.noms) {
+            return (vec!["any".into()], false);
+        }
+        (b.noms, b.neg)
+    }
     /// Redirections et NAT un pour un, dans l'ordre d'évaluation, plus les règles qu'OPNsense crée pour elles.
     fn redirections(&mut self) -> (Vec<Fwd>, Vec<Lue>) {
         let x = self.x;
@@ -1292,20 +1321,27 @@ impl<'a> Pf<'a> {
             let on = !self.vrai(n, "disabled");
             let cle = if n.t("interface").is_empty() && !self.opn { "wan" } else { n.t("interface") };
             let (s, d) = (self.champ(n.enfant("source")), self.champ(n.enfant("destination")));
-            let lu = (|| -> Result<_, String> {
+            let lu = (|| -> Result<_, Refus> {
                 let (sif, vpn, _) = self.ifs(cle)?;
                 if sif.is_empty() && !vpn.is_empty() {
-                    return Err(format!("elle vise le trafic d'un VPN ({}), non repris", vpn.join(", ")));
+                    return echec(Sorte::SansEffet, format!("elle vise le trafic d'un VPN ({}), non repris", vpn.join(", ")));
                 }
                 if !self.filtre_vti && !sif.is_empty() && sif.iter().all(|i| self.est_vti(i)) {
-                    return Err("elle est posée sur un tunnel IPsec routé, où pf n'agit pas avec ce réglage".into());
+                    return echec(Sorte::SansEffet, "elle est posée sur un tunnel IPsec routé, où pf n'agit pas avec ce réglage");
                 }
-                Ok((sif, self.bout_sur(if s.0.is_empty() { "any" } else { &s.0 }, s.1)?, self.bout_sur(&d.0, d.1)?, Self::protocoles(n.t("protocol"))?, self.ports_de(&s.2)?, self.ports_de(&d.2)?))
+                Ok((sif, self.bout_sur(if s.0.is_empty() { "any" } else { &s.0 }, s.1)?, self.bout_sur(&d.0, d.1)?, Self::protocoles(n.t("protocol")).or_else(|m| echec(Sorte::Inconnu, m))?, self.ports_de(&s.2)?, self.ports_de(&d.2)?))
             })();
             let (sif, src, dst, ps, sport, ports) = match lu {
                 Ok(x) => x,
-                Err(m) => {
-                    self.ir.point(if on { "manual" } else { "info" }, lieu, format!("Non reprise : {}.", m));
+                Err(e) => {
+                    // Une exception illisible vaut pour tout ce qui n'a pas pu être lu.
+                    if on && self.vrai(n, "nordr") && e.sorte != Sorte::SansEffet {
+                        let sif = self.ifs(cle).map_or(vec![], |x| x.0);
+                        let (ext, neg) = self.bout_sur(&d.0, d.1).map_or((vec!["any".into()], false), |b| self.exemptee(b));
+                        let at = Self::protocoles(n.t("protocol")).ok().zip(self.ports_de(&d.2).ok()).and_then(|(ps, ports)| atomes_publics(&ps, &ports));
+                        sans.push((sif, ext, neg, at));
+                    }
+                    self.ir.point(if on { "manual" } else { "info" }, lieu, format!("Non reprise : {}.", e.msg));
                     continue;
                 }
             };
@@ -1316,14 +1352,7 @@ impl<'a> Pf<'a> {
             if !src.mobiles.is_empty() {
                 marque(&mut flags, "manual", "Limitée à une adresse non fixe du pare-feu.");
             }
-            let publics: Option<Vec<Atom>> = match (&ps, &ports) {
-                (None, None) => None,
-                (None, Some(p)) => Some(p.iter().map(|x| Atom::new(6, x.0, x.1)).collect()),
-                (Some(l), p) => {
-                    let p = p.clone().unwrap_or(vec![(1, 65535)]);
-                    Some(l.iter().flat_map(|q| if [6, 17, 132].contains(q) { p.iter().map(|x| Atom::new(*q, x.0, x.1)).collect() } else { vec![Atom::new(*q, 0, if *q == 1 { 255 } else { 65535 })] }).collect())
-                }
-            };
+            let publics = atomes_publics(&ps, &ports);
             for m in src.inconnus.iter().chain(&dst.inconnus) {
                 marque(&mut flags, "verify", format!("Élément non trouvé, laissé de côté : {m}."));
             }
@@ -1331,16 +1360,16 @@ impl<'a> Pf<'a> {
                 marque(&mut flags, "verify", m);
             }
             // Une exception ne rétrécit pas : elle écarte les redirections qu'elle recoupe.
-            let dst = if dst.creuse && self.vrai(n, "nordr") { Bout { noms: vec!["any".into()], ..Default::default() } } else { dst };
-            let mobile = dst.noms.is_empty();
-            let ext = if mobile { dst.mobiles.clone() } else { dst.noms.clone() };
             if self.vrai(n, "nordr") {
                 if on {
                     self.ir.point("verify", lieu, "Exception de redirection : un FortiGate n'en a pas. Les redirections qui la recoupent ne sont pas converties.");
-                    sans.push((sif, ext, dst.neg, publics));
+                    let (ext, neg) = self.exemptee(dst);
+                    sans.push((sif, ext, neg, publics));
                 }
                 continue;
             }
+            let mobile = dst.noms.is_empty();
+            let ext = if mobile { dst.mobiles.clone() } else { dst.noms.clone() };
             // Ports internes : même rang et même étendue que les ports publics.
             let lp = n.t("local-port");
             let loc = match self.ports_de(lp) {
@@ -1379,7 +1408,9 @@ impl<'a> Pf<'a> {
                 let r = Resolveur::new(&p.ir);
                 if_over(si, &sif) && overlaps(&r.cote(de, neg), &r.cote(&ext, dst.neg)) && s_over(at.as_deref(), publics.as_deref())
             };
-            if on && sans.iter().any(|(a, b, c, e)| recoupe(self, a, b, *c, e)) {
+            // Destination au contenu illisible : toute exception posée sur les mêmes ports peut la toucher.
+            let floue = !mobile && self.floue(&ext);
+            if on && sans.iter().any(|(a, b, c, e)| recoupe(self, a, b, *c, e) || (floue && if_over(a, &sif) && s_over(e.as_deref(), publics.as_deref()))) {
                 marque(&mut flags, "manual", "Une exception de redirection placée avant en retire une partie.");
             }
             if on {
